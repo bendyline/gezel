@@ -33,8 +33,6 @@
  *     read the same rule.
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import {
@@ -69,7 +67,6 @@ import {
 } from '../../models/native-context-window.js';
 import {
   type IncompleteModelDownloadInfo,
-  MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
   type UnrecognizedModelInfo,
   assertModelStorePathSafe,
@@ -93,8 +90,6 @@ import { sha256File } from '../../utils/sha256-file.js';
 import { currentLlamaCppBackend } from './backend-health.js';
 import { ggufQuantizationTag, readGgufSummary } from './gguf-metadata.js';
 import { backfillGgufQuantization } from './gguf-quantization-backfill.js';
-
-export type { IncompleteModelDownloadInfo } from '../../models/storage-roots.js';
 
 export interface InstalledLlamaCppModel {
   id: string;
@@ -149,8 +144,6 @@ export interface InstalledLlamaCppModel {
   ggufQuantization?: string;
   /** Empty when `tokenizer.chat_template` is missing — surfaced in the UI as a warning. */
   chatTemplatePresent: boolean;
-  /** Complete payload hashes used when adopting a read-only machine model. */
-  fileSha256?: Record<string, string>;
   /**
    * The architecture string from the GGUF metadata (qwen2 / llama / gemma3 / …).
    * Lets the UI surface a hint when a model claims a family llama.cpp doesn't
@@ -1564,11 +1557,4 @@ function isSafeId(id: string): boolean {
   if (id.length === 0 || id.length > 64) return false;
   if (id.includes('/') || id.includes('\\') || id.startsWith('.')) return false;
   return /^[a-z0-9][a-z0-9.\-:]{0,63}$/i.test(id);
-}
-
-// Local DOM-free type so we don't drag in lib.dom.d.ts.
-interface ReadableStreamLike<T> {
-  getReader(): {
-    read(): Promise<{ value: T | undefined; done: boolean }>;
-  };
 }

@@ -16,11 +16,9 @@ import type { Store } from '@bendyline/gezel-service';
 
 export interface SeedWorld {
   gezelIds: { ada: string; bram: string; cleo: string; noor: string };
-  meesterId: string | null;
   projectId: string;
   taskRefs: string[];
   sessionId: string;
-  meesterSessionId: string | null;
   docPaths: string[];
   craftbookId: string | null;
 }
@@ -60,7 +58,7 @@ export async function seed(
   // Pin the displayed meester/klerk to deterministic gezels so the prominent
   // home / composer / greeting frames don't churn on the auto-provisioned
   // (randomly-named) meester. updateConfig merges, so this is a safe partial
-  // patch. Reassigning (vs renaming) sidesteps the renameGezel id-reslug bug.
+  // patch.
   await client
     .updateConfig({
       meesterGezelId: ada.id,
@@ -155,28 +153,19 @@ export async function seed(
   await waitForMemory(client, ada.id, SEEDED_ADA_MEMORY);
 
   // Seed a meester exchange so the Home workshop conversation has content.
-  // NB: don't rename the auto-provisioned meester/klerk — renameGezel reslugs
-  // the gezel id and moves its dir, but config.meesterGezelId isn't repointed,
-  // which orphans the meester (session creation then 500s). Their random names
-  // are fine for the regenerated, gitignored gallery.
-  const meesterId = ada.id; // pinned above
-  let meesterSessionId: string | null = null;
   try {
-    const ms = await client.createChatSession({ gezelId: meesterId });
+    const ms = await client.createChatSession({ gezelId: ada.id });
     await client.sendToChatSession(ms.id, 'What should we build today?');
     await waitForReply(client, ms.id);
-    meesterSessionId = ms.id;
   } catch {
     /* meester exchange is best-effort */
   }
 
   return {
     gezelIds: { ada: ada.id, bram: bram.id, cleo: cleo.id, noor: noor.id },
-    meesterId,
     projectId: project.id,
     taskRefs,
     sessionId: session.id,
-    meesterSessionId,
     docPaths,
     craftbookId,
   };

@@ -1,6 +1,8 @@
 import { fireEvent, render, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { StatusReportPanel } from '../views/home/StatusReportPanel.js';
 import { ReportDocument } from './ReportDocument.js';
+import { gezelReadingSurfaceForMode } from './chat-theme.js';
 
 vi.mock('../api.js', () => ({
   api: { readProjectArtifact: vi.fn() },
@@ -45,5 +47,48 @@ describe('a report read in place', () => {
     );
     await findByText('/repo/src/save.ts:12');
     expect(container.querySelector('a[href^="gezel-nav:"]')).toBeNull();
+  });
+});
+
+// With the app light and the computer dark, a report was a near-black slab on
+// Home's paper (2026-12-22): Squisq asks the computer unless it is told.
+describe('the paper a report is on', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete document.documentElement.dataset.theme;
+  });
+
+  it.each(['light', 'dark'] as const)('is the app’s when the app is %s', async (mode) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('dark') === (mode === 'light'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    document.documentElement.dataset.theme = mode;
+    readArtifact.mockResolvedValue({ content: REPORT } as never);
+    const paper = (root: HTMLElement) =>
+      root.querySelector<HTMLElement>('.squisq-linear')?.style.background;
+    const expected = document.createElement('i');
+    expected.style.background = gezelReadingSurfaceForMode(mode).background;
+
+    expect(expected.style.background).not.toBe('');
+    const report = render(<ReportDocument projectId="p1" path="reports/notes.md" />);
+    await report.findByText('Flagged overnight.');
+    expect(paper(report.container)).toBe(expected.style.background);
+
+    const status = render(
+      <StatusReportPanel
+        mode={mode}
+        running={false}
+        report={{
+          headline: 'All quiet',
+          report: REPORT,
+          generatedAt: new Date().toISOString(),
+          trigger: 'auto',
+          actions: [],
+        }}
+      />,
+    );
+    expect(paper(status.container)).toBe(expected.style.background);
   });
 });

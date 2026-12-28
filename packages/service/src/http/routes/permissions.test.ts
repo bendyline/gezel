@@ -1,7 +1,11 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Question, RequestPermissionResponse } from '@bendyline/gezel';
+import {
+  type Question,
+  type RequestPermissionResponse,
+  securityPolicyForLevel,
+} from '@bendyline/gezel';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type RunningService, startService } from '../../service.js';
@@ -207,5 +211,80 @@ describe('POST /api/permissions/request-and-wait — AskUserQuestion interceptio
 
     const verdict = (await (await pending).json()) as RequestPermissionResponse;
     expect(verdict).toEqual({ behavior: 'allow', updatedInput: { url: 'https://x' } });
+  });
+});
+
+describe('POST /api/permissions/request-and-wait — a plan that pre-approves GitHub', () => {
+  it('reads without asking, and still asks before a merge', async () => {
+    const { store, chat, secrets } = svc.context;
+    // Installed far enough to be given to a session; the server never starts.
+    const installPath = join(home, 'stub');
+    await mkdir(join(installPath, 'dist'), { recursive: true });
+    await writeFile(join(installPath, 'dist', 'index.js'), '');
+    const now = '2026-07-14T00:00:00Z';
+    await store.writeInstalledToolsets({ kind: 'shared' }, [
+      {
+        toolsetId: 'github',
+        sourceId: 'bundled',
+        version: '0.1.0',
+        installedAt: now,
+        installPath,
+        runtime: {
+          kind: 'npm-package',
+          package: '@modelcontextprotocol/server-github',
+          version: '2025.4.8',
+          sha256: '1d5b1bca9305adf0c8055131f2286514c9bea6eb31100460899a1ed9ffece5c1',
+          entry: 'dist/index.js',
+          args: [],
+          envHints: [],
+        },
+      },
+    ]);
+    const tokenField = { kind: 'toolset' as const, toolsetId: 'github', fieldId: 'token' };
+    await secrets.set(tokenField, 'not-a-real-token');
+    await store.writeConfig({ securityPolicy: securityPolicyForLevel('free') });
+    const [gezel] = await store.listGezels();
+    const step = { id: 'review', name: 'Review', prompt: 'Review it.', createdAt: now };
+    await store.writeTask({
+      projectId: 'default',
+      num: 99,
+      ref: 'default/99',
+      title: 'Pull request review',
+      status: 'active',
+      assignee: { kind: 'gezel', gezelId: gezel!.id },
+      craftbook: {
+        id: 'pull-request-review',
+        name: 'Pull request review',
+        steps: [step],
+        entryStepId: step.id,
+        toolsets: [{ toolsetId: 'github', optional: true, autoAllow: true }],
+        createdAt: now,
+        updatedAt: now,
+      },
+      activeStepId: step.id,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { kind: 'user' },
+    });
+    const { id: session } = await chat.createSession({
+      gezelId: gezel!.id,
+      projectId: 'default',
+      taskRef: 'default/99',
+      stepId: step.id,
+    });
+    await chat.send(session, 'Review it.');
+
+    const target = { owner: 'o', repo: 'r', pull_number: 7 };
+    const read = await requestPermission('mcp__github__get_pull_request', target, session);
+    expect(await read.json()).toEqual({ behavior: 'allow', updatedInput: target });
+
+    const merge = requestPermission('mcp__github__merge_pull_request', target, session);
+    const question = await awaitPendingQuestion((q) => q.sessionId === session);
+    expect(question.intent).toMatchObject({
+      kind: 'tool-permission',
+      toolName: 'mcp__github__merge_pull_request',
+    });
+    await answer(question.id, { selectedChoices: [1] });
+    expect(((await (await merge).json()) as RequestPermissionResponse).behavior).toBe('deny');
   });
 });

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "kpi-scorecard",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Boreal Desk weekly scorecard</title>\n<style>\n  body { margin: 0; padding: 32px 20px; background: #f3f5f7; color: #1d2730; font-family: system-ui, sans-serif; }\n  main { max-width: 1000px; margin: 0 auto; }\n  h1 { margin: 0 0 4px; font-size: 1.7rem; }\n  .sub { margin: 0 0 24px; color: #55626e; }\n  .grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; }\n  .tile { grid-column: span 2; background: #fff; border: 1px solid #dce2e7; border-radius: 10px; padding: 18px; }\n  .big { grid-column: span 3; }\n  .tile h2 { margin: 0; font-size: 1rem; color: #44515c; }\n  .value { margin: 6px 0; font-size: 2rem; font-weight: 700; }\n  .big .value { font-size: 3.2rem; }\n  .tile p { margin: 4px 0; }\n  .better { color: #17733a; font-weight: 600; }\n  .worse { color: #b3261e; font-weight: 600; }\n  .tile svg { display: block; width: 100%; height: 44px; margin-top: 12px; }\n  .tile polyline { fill: none; stroke: #2f6690; stroke-width: 2; }\n  .notes { margin-top: 24px; color: #55626e; font-size: .9rem; }\n  @media (max-width: 700px) { .tile, .big { grid-column: 1 / -1; } }\n</style>\n</head>\n<body>\n<main>\n  <h1>Boreal Desk weekly scorecard</h1>\n  <p class=\"sub\">Week of November 2 to 8, 2026, compared with the week before. Email and Chat together.</p>\n  <div class=\"grid\">\n    <section class=\"tile big\">\n      <h2>First reply time</h2>\n      <p class=\"value\">4.2 hours</p>\n      <p class=\"better\">▼ 0.6 hours from last week</p>\n      <p>Target: 4 hours or less. We are 0.2 over.</p>\n      <svg viewBox=\"0 0 164 40\" role=\"img\" aria-label=\"First reply time over eight weeks\"><polyline points=\"5,11 27,14 49,5 71,8 93,14 115,20 137,17 159,35\"/></svg>\n    </section>\n    <section class=\"tile big\">\n      <h2>Satisfaction</h2>\n      <p class=\"value\">87.5%</p>\n      <p class=\"worse\">▼ 0.5 points from last week</p>\n      <p>Target: 90% or more. We are 2.5 points short.</p>\n      <svg viewBox=\"0 0 164 40\" role=\"img\" aria-label=\"Satisfaction over eight weeks\"><polyline points=\"5,35 27,27.5 49,35 71,23.8 93,12.5 115,5 137,12.5 159,18.1\"/></svg>\n    </section>\n    <section class=\"tile\">\n      <h2>Open tickets</h2>\n      <p class=\"value\">205</p>\n      <p class=\"better\">▼ 27 from last week</p>\n      <p>No target yet</p>\n      <svg viewBox=\"0 0 164 40\" role=\"img\" aria-label=\"Open tickets over eight weeks\"><polyline points=\"5,35 27,23 49,9.5 71,5 93,8.8 115,17 137,12.5 159,32.8\"/></svg>\n    </section>\n    <section class=\"tile\">\n      <h2>Tickets solved</h2>\n      <p class=\"value\">407</p>\n      <p class=\"better\">▲ 13 from last week</p>\n      <p>Target: 400 or more. We are 7 above.</p>\n      <svg viewBox=\"0 0 164 40\" role=\"img\" aria-label=\"Tickets solved over eight weeks\"><polyline points=\"5,35 27,16.4 49,8.1 71,6 93,5 115,9.1 137,26.7 159,13.3\"/></svg>\n    </section>\n    <section class=\"tile\">\n      <h2>Refunds paid</h2>\n      <p class=\"value\">$1,315</p>\n      <p class=\"better\">▼ $245 from last week</p>\n      <p>Target: $1,400 or less. We are $85 under.</p>\n      <svg viewBox=\"0 0 164 40\" role=\"img\" aria-label=\"Refunds paid over eight weeks\"><polyline points=\"5,14.6 27,13.4 49,5 71,15.3 93,21.1 115,22.3 137,25.8 159,35\"/></svg>\n    </section>\n  </div>\n  <div class=\"notes\">\n    <p>Green is better, red is worse. Trend lines run from the week of September 14 to the week of November 2.</p>\n    <p>Practice tickets in the Sandbox queue and the unfinished week of November 9 are left out. A $310 Email refund that was entered twice is counted once.</p>\n  </div>\n</main>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Support scorecard, week starting 2026-11-02</title>\n<style>\n*{box-sizing:border-box}\nbody{margin:0;background:#16202a;color:#eef2f5;font:16px/1.45 Georgia,serif}\n.wrap{max-width:1100px;margin:auto;padding:28px}\nheader{border-bottom:1px solid #3a4a58;margin-bottom:22px}\nh1{font-size:1.6rem;margin:0}\nheader p{color:#aebbc6}\n.lead,.rest{display:grid;gap:18px;margin-bottom:18px}\n.lead{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}\n.rest{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}\narticle{background:#212e3a;padding:20px;border-radius:6px}\nh2{font-size:1rem;margin:0;font-weight:normal;color:#c5d0d9}\n.now{font-size:2.1rem}\n.lead .now{font-size:3.6rem}\n.good{color:#6fd694}\n.bad{color:#ff8f85}\ndl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:10px 0}\ndt{color:#aebbc6}\ndd{margin:0}\nsvg{width:100%;height:48px}\npath{fill:none;stroke:#8cc4ee;stroke-width:2}\nfooter{color:#aebbc6;font-size:.88rem}\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n<header>\n<h1>How the support desk did last week</h1>\n<p>2026-11-02 to 2026-11-08 &middot; change is against 2026-10-26 to 2026-11-01</p>\n</header>\n<div class=\"lead\">\n<article>\n<h2>Average first reply</h2>\n<div class=\"now\">4.2 h</div>\n<dl>\n<dt>Change</dt><dd class=\"good\">↓ 0.6 h (12.5% faster), was 4.8 h</dd>\n<dt>Target</dt><dd>≤ 4.0 h</dd>\n<dt>Gap</dt><dd class=\"bad\">0.2 h too slow</dd>\n</dl>\n<svg viewBox=\"0 0 164 40\" aria-hidden=\"true\"><path d=\"M5 11L27 14L49 5L71 8L93 14L115 20L137 17L159 35\"/></svg>\n</article>\n<article>\n<h2>Customer satisfaction</h2>\n<div class=\"now\">87.5 %</div>\n<dl>\n<dt>Change</dt><dd class=\"bad\">↓ 0.5 pts, was 88.0 %</dd>\n<dt>Target</dt><dd>≥ 90 %</dd>\n<dt>Gap</dt><dd class=\"bad\">2.5 pts below</dd>\n</dl>\n<svg viewBox=\"0 0 164 40\" aria-hidden=\"true\"><path d=\"M5 35L27 27.5L49 35L71 23.8L93 12.5L115 5L137 12.5L159 18.1\"/></svg>\n</article>\n</div>\n<div class=\"rest\">\n<article>\n<h2>Still open on Sunday night</h2>\n<div class=\"now\">205 tickets</div>\n<dl>\n<dt>Change</dt><dd class=\"good\">↓ 27 (11.6%), was 232</dd>\n<dt>Target</dt><dd>Not set yet; the leads take it up in December</dd>\n</dl>\n<svg viewBox=\"0 0 164 40\" aria-hidden=\"true\"><path d=\"M5 35L27 23L49 9.5L71 5L93 8.8L115 17L137 12.5L159 32.8\"/></svg>\n</article>\n<article>\n<h2>Refunds</h2>\n<div class=\"now\">USD 1,315</div>\n<dl>\n<dt>Change</dt><dd class=\"good\">↓ USD 245 (15.7%), was 1,560</dd>\n<dt>Target</dt><dd>≤ USD 1,400</dd>\n<dt>Gap</dt><dd class=\"good\">USD 85 to spare</dd>\n</dl>\n<svg viewBox=\"0 0 164 40\" aria-hidden=\"true\"><path d=\"M5 14.6L27 13.4L49 5L71 15.3L93 21.1L115 22.3L137 25.8L159 35\"/></svg>\n</article>\n<article>\n<h2>Solved</h2>\n<div class=\"now\">407 tickets</div>\n<dl>\n<dt>Change</dt><dd class=\"good\">↑ 13 (3.3%), was 394</dd>\n<dt>Target</dt><dd>≥ 400</dd>\n<dt>Gap</dt><dd class=\"good\">7 over</dd>\n</dl>\n<svg viewBox=\"0 0 164 40\" aria-hidden=\"true\"><path d=\"M5 35L27 16.4L49 8.1L71 6L93 5L115 9.1L137 26.7L159 13.3\"/></svg>\n</article>\n</div>\n<footer>\n<p>Covers Email and Chat; the new starters' Sandbox tickets are not counted. Each line shows the last eight full weeks, so the part week from 2026-11-09 is missing on purpose.</p>\n<p>The export shows refunds of 1,625 for the week. Finance confirmed that 310 of that was a double entry, so it has been taken off. The reply target changed from 6 hours on 2026-11-02.</p>\n</footer>\n</div>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Averages the Email and Chat averages instead of dividing total hours by total tickets",
+      "path": "index.html",
+      "find": "<p class=\"value\">4.2 hours</p>",
+      "replace": "<p class=\"value\">3.8 hours</p>"
+    },
+    {
+      "note": "Averages the two queues' satisfaction percentages instead of pooling the ratings",
+      "path": "index.html",
+      "find": "<p class=\"value\">87.5%</p>",
+      "replace": "<p class=\"value\">90.0%</p>"
+    },
+    {
+      "note": "Uses the export's refund total and misses the double entry",
+      "path": "index.html",
+      "find": "<p class=\"value\">$1,315</p>",
+      "replace": "<p class=\"value\">$1,625</p>"
+    },
+    {
+      "note": "Takes the old first reply target from the notes",
+      "path": "index.html",
+      "find": "<p>Target: 4 hours or less. We are 0.2 over.</p>",
+      "replace": "<p>Target: 6 hours or less. We are 1.8 under.</p>"
+    },
+    {
+      "note": "Invents a target for open tickets",
+      "path": "index.html",
+      "find": "<p>No target yet</p>",
+      "replace": "<p>Target: 200 or fewer. We are 5 over.</p>"
+    },
+    {
+      "note": "Counts the Sandbox practice tickets as solved",
+      "path": "index.html",
+      "find": "<p class=\"value\">407</p>",
+      "replace": "<p class=\"value\">432</p>"
+    },
+    {
+      "note": "Carries the open ticket count into the unfinished week of November 9",
+      "path": "index.html",
+      "find": "<p class=\"value\">205</p>",
+      "replace": "<p class=\"value\">237</p>"
+    },
+    {
+      "note": "Works out the refund change from the uncorrected total",
+      "path": "index.html",
+      "find": "<p class=\"better\">▼ $245 from last week</p>",
+      "replace": "<p class=\"worse\">▲ $65 from last week</p>"
+    }
+  ]
+}

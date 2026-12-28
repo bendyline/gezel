@@ -31,19 +31,18 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-/** A chat stub: translate path returns a valid SDK script; throws if unexpectedly called. */
-function fakeChat(translation?: string): ChatManager {
+/** A chat stub that throws if the import ever asks a model. */
+function fakeChat(): ChatManager {
   return {
     async oneShotCompletion() {
-      if (!translation) throw new Error('oneShotCompletion should not have been called');
-      return translation;
+      throw new Error('oneShotCompletion should not have been called');
     },
   } as unknown as ChatManager;
 }
 
-/** Assemble the import-sync deps with the shared store/catalog and a chat stub. */
-function deps(chat?: ChatManager): ImportSyncDeps {
-  return { store, chat: chat ?? fakeChat(), home, catalog };
+/** Assemble the import-sync deps with the shared store/catalog and the chat stub. */
+function deps(): ImportSyncDeps {
+  return { store, chat: fakeChat(), home, catalog };
 }
 
 /**

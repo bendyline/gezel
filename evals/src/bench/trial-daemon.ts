@@ -22,7 +22,6 @@ export interface TrialEndpointOptions {
   /** The llama-server binary; required for llama.cpp models only. */
   readonly llamaBin?: string;
   readonly daemonLogPath: string;
-  readonly extraEnv?: Readonly<Record<string, string>>;
   readonly log: (line: string) => void;
 }
 
@@ -50,7 +49,6 @@ export async function startTrialEndpoint(options: TrialEndpointOptions): Promise
       ...(options.provider === 'apple-foundation-models'
         ? { GEZEL_APPLE_FM_BIN: appleFmHelperPath() ?? '' }
         : {}),
-      ...options.extraEnv,
     },
   });
   try {

@@ -79,8 +79,6 @@ interface WikipediaSearchResponse {
 export interface WikipediaSearchProviderOptions {
   /** Override for tests. */
   fetchImpl?: typeof fetch;
-  /** Override for tests. */
-  userAgent?: string;
 }
 
 export const WIKIPEDIA_USER_AGENT =
@@ -89,11 +87,9 @@ export const WIKIPEDIA_USER_AGENT =
 export class WikipediaSearchProvider implements SearchProvider {
   readonly name = 'wikipedia' as const;
   private readonly fetchImpl: typeof fetch;
-  private readonly userAgent: string;
 
   constructor(opts: WikipediaSearchProviderOptions = {}) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
-    this.userAgent = opts.userAgent ?? WIKIPEDIA_USER_AGENT;
   }
 
   async search(input: SearchProviderInput, signal: AbortSignal): Promise<SearchResult[]> {
@@ -128,7 +124,7 @@ export class WikipediaSearchProvider implements SearchProvider {
     url.searchParams.set('exchars', String(EXTRACT_CHAR_CAP));
 
     const res = await this.fetchImpl(url.toString(), {
-      headers: { 'User-Agent': this.userAgent, Accept: 'application/json' },
+      headers: { 'User-Agent': WIKIPEDIA_USER_AGENT, Accept: 'application/json' },
       signal,
     });
     if (!res.ok) {
@@ -174,7 +170,6 @@ export async function fetchWikipediaArticle(
   opts: WikipediaSearchProviderOptions = {},
 ): Promise<{ title: string; url: string; content: string; truncated: boolean }> {
   const fetchImpl = opts.fetchImpl ?? fetch;
-  const userAgent = opts.userAgent ?? WIKIPEDIA_USER_AGENT;
   const lang = pickLanguage(input.language);
   const host = `${lang}.wikipedia.org`;
   const maxChars = input.maxChars ?? DEFAULT_ARTICLE_CHAR_CAP;
@@ -191,7 +186,7 @@ export async function fetchWikipediaArticle(
   url.searchParams.set('explaintext', '1');
 
   const res = await fetchImpl(url.toString(), {
-    headers: { 'User-Agent': userAgent, Accept: 'application/json' },
+    headers: { 'User-Agent': WIKIPEDIA_USER_AGENT, Accept: 'application/json' },
     signal,
   });
   if (!res.ok) {

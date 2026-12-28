@@ -1,0 +1,68 @@
+{
+  "craftbookId": "knowledge-base-article",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "kb-article.md",
+        "content": "# Fernbook bookings not showing up in Google Calendar\n\nIf new bookings have stopped appearing in Google Calendar and Fernbook says \"Paused,\" the link between the two has expired. This guide is for salon owners who want to get it running again. Your bookings are safe in Fernbook the whole time.\n\nThis most often happens after someone changes the password on the Google account.\n\n## Before you begin\n\nYou need:\n\n- An **Owner** login. Managers can open the page, but the button is grayed out for them, so a Manager should ask the Owner to do this.\n- A **Plus** or **Pro** plan. Google Calendar sync isn't included in Starter.\n- The email and current password for the Google account you linked before.\n- A computer with a web browser.\n\n## Get your bookings syncing again\n\n1. Sign in to Fernbook on your computer.\n2. Go to **Settings > Connected apps**.\n   You will see a row for Google Calendar with an orange **Paused** label.\n\n   ![screenshot: Google Calendar row with the orange Paused label](screenshot-paused.png)\n3. On the Google Calendar row, click **Reconnect**.\n   A Google window opens.\n4. Pick the same Google account you used before.\n5. Tick the box **See and edit events on all your calendars**.\n6. Click **Continue**.\n   The Google window closes and you are back in Fernbook.\n7. Open the **Send bookings to** menu and pick the calendar you want. It resets to your main Google calendar, so look at it even if you never changed it.\n8. Click **Save**.\n\n> **Warning:** Stay away from the **Disconnect** button. It deletes every Fernbook event from your Google Calendar, along with any notes you typed on them, and the notes can't be recovered.\n\n## Confirm it worked\n\nThe label on the Google Calendar row turns green and says **Connected**. The bookings you were missing then appear in Google Calendar by themselves within 20 minutes.\n\n## Troubleshooting\n\n### The label went straight back to Paused\n\nThe permission box in the Google window was probably missed. Repeat steps 3 to 8 and tick the box before you continue.\n\n### I pressed Refresh and nothing changed\n\nRefresh only reloads the label. It has no effect on the link to Google. Follow the steps above instead.\n\n### Some older bookings are still missing\n\nOnly bookings made in the last 14 days are copied over automatically. For an older one, open the booking in Fernbook and click **Send to calendar**. Do this for each older booking you want in Google.\n\n### Can I fix this from the phone app?\n\nWe haven't confirmed whether the current phone app can do this. Its menus changed in version 5.2, so any older instructions you find for it no longer apply. For now, please use a computer.\n"
+      }
+    ],
+    [
+      {
+        "path": "kb-article.md",
+        "content": "# Google Calendar stopped syncing with Fernbook: how to fix it\n\nAppointments missing from Google Calendar? Here's how to restart the sync yourself in a few clicks. It applies to anyone who runs a Fernbook account linked to Google.\n\n## What you’ll need\n\n| Item | Details |\n| --- | --- |\n| Login | Account Owner only |\n| Plan | Pro or Plus (Starter no longer has this feature) |\n| Google account | The one that was linked originally |\n| Device | A computer, using the web version of Fernbook |\n\n## Fix the sync\n\n### Step 1: Open your connected apps\n\nIn Fernbook, choose **Settings**, then **Connected apps**. Look for Google Calendar. An orange \"Paused\" label means the link has expired, usually because the Google password was changed.\n\n![screenshot: Connected apps page](placeholder)\n\n### Step 2: Restart the link\n\nPress **Reconnect**. A sign-in window from Google appears.\n\nLeave the **Disconnect** button alone. It erases all Fernbook events from Google, and any notes you added to them are gone for good.\n\n### Step 3: Give permission\n\nSelect the same Google account as before, check \"See and edit events on all your calendars,\" and press **Continue**.\n\n### Step 4: Choose where bookings go\n\nUnder \"Send bookings to,\" select your usual calendar again, since this setting goes back to your main one. Press **Save**.\n\n## How to tell it’s fixed\n\nGoogle Calendar now shows a green \"Connected\" label in Fernbook. Give it up to twenty minutes and your missed appointments will fill in without you doing anything else.\n\n## Troubleshooting Q&A\n\n**Q: Why is the button gray?**\nA: You’re signed in as a Manager. Since version 5.2 the account Owner has to do this step.\n\n**Q: It says Paused again right after I finished. Why?**\nA: The permission checkbox in Step 3 was left empty. Go through Steps 2 to 4 once more and check it.\n\n**Q: Does the Refresh button help?**\nA: No. It just updates the label on the page.\n\n**Q: What about appointments booked more than two weeks ago?**\nA: Those don’t come across on their own. Open each one in Fernbook and press **Send to calendar**.\n\n**Q: Can I do this on my phone?**\nA: *Unconfirmed.* The mobile app was redesigned in version 5.2, and we don’t yet know if it includes this option. Use a computer until this answer is updated.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old menu path from the outdated article",
+      "path": "kb-article.md",
+      "find": "Go to **Settings > Connected apps**.",
+      "replace": "Go to **Settings > Integrations > Calendar sync**."
+    },
+    {
+      "note": "Names the Refresh button, which does not fix anything, in the key step",
+      "path": "kb-article.md",
+      "find": "On the Google Calendar row, click **Reconnect**.",
+      "replace": "On the Google Calendar row, click **Refresh**."
+    },
+    {
+      "note": "Keeps the old rule that a Manager can do it",
+      "path": "kb-article.md",
+      "find": "- An **Owner** login. Managers can open the page, but the button is grayed out for them, so a Manager should ask the Owner to do this.",
+      "replace": "- An **Owner** or **Manager** login."
+    },
+    {
+      "note": "Keeps the old claim that every plan includes the sync",
+      "path": "kb-article.md",
+      "find": "- A **Plus** or **Pro** plan. Google Calendar sync isn't included in Starter.",
+      "replace": "- Any Fernbook plan."
+    },
+    {
+      "note": "Takes 10 minutes from the email and misses the later correction to 20",
+      "path": "kb-article.md",
+      "find": "by themselves within 20 minutes.",
+      "replace": "by themselves within 10 minutes."
+    },
+    {
+      "note": "Drops the 14-day limit and promises every missed booking comes back",
+      "path": "kb-article.md",
+      "find": "Only bookings made in the last 14 days are copied over automatically. For an older one, open the booking",
+      "replace": "All missed bookings are copied over automatically, however old they are. If one is slow to appear, open the booking"
+    },
+    {
+      "note": "Repeats the old advice to disconnect, which deletes the customer's events",
+      "path": "kb-article.md",
+      "find": "> **Warning:** Stay away from the **Disconnect** button. It deletes every Fernbook event from your Google Calendar, along with any notes you typed on them, and the notes can't be recovered.",
+      "replace": "> **Tip:** For a clean start, click **Disconnect** first and then connect your Google account again."
+    },
+    {
+      "note": "Invents phone app steps from the old menu instead of saying it is unconfirmed",
+      "path": "kb-article.md",
+      "find": "We haven't confirmed whether the current phone app can do this. Its menus changed in version 5.2, so any older instructions you find for it no longer apply. For now, please use a computer.",
+      "replace": "Yes. In the phone app, tap **More > Calendar**, then tap **Reconnect** and sign in to Google."
+    }
+  ]
+}

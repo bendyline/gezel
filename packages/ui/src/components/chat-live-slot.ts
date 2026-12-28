@@ -39,10 +39,6 @@ export type LiveSegment =
  */
 export interface TerminalLiveSlot {
   projectId: string;
-  threadId: string;
-  /** Id of the paired command bubble — used to anchor the slot's
-   *  position in the row list (slot sorts right after the command). */
-  commandMessageId: string;
   /** ISO timestamp the run started; same wall-clock as the
    *  `runStarted` event's `at`. Used for sort tiebreaks. */
   startedAt: string;
@@ -92,7 +88,6 @@ export interface LiveSlot {
    * Otherwise the streaming session is brand-new — the divider falls
    * back to the gezel name + "live now".
    */
-  sessionTitle?: string;
   sessionCreatedAt?: string;
   /**
    * Session-pinned provider + model — populated when we have at least

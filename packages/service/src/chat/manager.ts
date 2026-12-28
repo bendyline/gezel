@@ -1,22 +1,3 @@
-import type { SessionCacheController as InferenceSessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
-import type { EngineBinaryRegistry as InferenceEngineBinaryRegistry } from '@bendyline/gezel-inference/internal/engines/registry';
-import {
-  CACHE_TTL_MS as MODEL_INVENTORY_CACHE_TTL_MS,
-  cache as modelInventoryCache,
-} from '@bendyline/gezel-inference/internal/http/model-inventory-cache';
-import type { GpuArbiter as InferenceGpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
-import type { LlamaCppModelManager as InferenceLlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
-import type { MlxModelManager as InferenceMlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
-import type { EngineRouter as InferenceEngineRouter } from '@bendyline/gezel-inference/internal/providers/native/engine-router';
-import { resolveModelSessionDefaults } from '@bendyline/gezel-inference/internal/providers/session-defaults';
-import type { EnginePhaseEvent as InferenceEnginePhaseEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import type { TurnStatsEvent as InferenceTurnStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
-import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
-import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
-import { UNATTENDED_TOOL_ROUNDS, timeBudgetNotes } from '@bendyline/gezel/local-loop';
-export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -179,7 +160,6 @@ import {
   stepTurnSteering,
   taskContractMode,
   taskEffectiveStatus,
-  tierAtLeast,
   tuningForStepAction,
   turnCancelledMessage,
   usesLocalTurnLoop,
@@ -188,7 +168,13 @@ import {
 } from '@bendyline/gezel';
 import type { MessageImageDigest } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
+import type { SessionCacheController as InferenceSessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
+import type { EngineBinaryRegistry as InferenceEngineBinaryRegistry } from '@bendyline/gezel-inference/internal/engines/registry';
 import { resolveInside } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import {
+  CACHE_TTL_MS as MODEL_INVENTORY_CACHE_TTL_MS,
+  cache as modelInventoryCache,
+} from '@bendyline/gezel-inference/internal/http/model-inventory-cache';
 import { resolveProfileForCatalogId } from '@bendyline/gezel-inference/internal/model-profile/registry';
 import {
   applyBehaviorEnvOverrides,
@@ -202,20 +188,34 @@ import {
 import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/model-profile/types';
 import {
   resolveCatalogIdFromModelId,
-  resolveCatalogReasoningBudget,
   resolveSettingsCatalogEntry,
 } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 import { extractDirectFileWorkTargetPath } from '@bendyline/gezel-inference/internal/providers/direct-file-work-prompt';
 import {
   buildDs4Provider,
-  resolveDs4LaunchCtx,
   resolveDs4VisionLaunch,
 } from '@bendyline/gezel-inference/internal/providers/ds4/build-provider';
+import type { GpuArbiter as InferenceGpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
 import {
   buildLlamaCppProvider,
   ensureLlamaEngineStatus,
 } from '@bendyline/gezel-inference/internal/providers/llama-cpp/build-provider';
+import type { LlamaCppModelManager as InferenceLlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
+import type { MlxModelManager as InferenceMlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
+import type { EngineRouter as InferenceEngineRouter } from '@bendyline/gezel-inference/internal/providers/native/engine-router';
+import { resolveModelSessionDefaults } from '@bendyline/gezel-inference/internal/providers/session-defaults';
+import type { EnginePhaseEvent as InferenceEnginePhaseEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import type { TurnStatsEvent as InferenceTurnStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
+import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
+import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
 import { SCRIPT_DENY_NET_BOUNDARY_ENV, SCRIPT_NETWORK_ALLOWED_ENV } from '@bendyline/gezel-mcp';
+import {
+  UNATTENDED_TOOL_ROUNDS,
+  replaysReasoning,
+  timeBudgetNotes,
+} from '@bendyline/gezel/local-loop';
 import { gezelPaths } from '@bendyline/gezel/paths';
 import type { SessionQueueState } from '@bendyline/gezel/queue-status';
 import {
@@ -229,7 +229,13 @@ import {
   type AppToolRelayRegistry,
   appToolBindingsFingerprint,
 } from '../app-tools/relay-registry.js';
-import { autoAllowedToolsForToolsets, buildAutoAllowHook } from '../craftbook/auto-allow.js';
+import {
+  type SessionToolServer,
+  autoAllowedToolsForToolsets,
+  buildAutoAllowHook,
+  preApprovesServerTool,
+} from '../craftbook/auto-allow.js';
+import { preApprovedToolsets } from '../craftbook/plan-approvals.js';
 import { toolsetIdsExplicitlyDisabledForStep } from '../craftbook/step-toolsets.js';
 import type { Store } from '../fs/store.js';
 import { rankProjectsForGezel } from '../gezels/roster.js';
@@ -297,10 +303,7 @@ import {
   extractReasoning,
   stripReasoningTags,
 } from '@bendyline/gezel-inference/internal/providers/local-tool-call-salvage';
-import {
-  buildMlxProvider,
-  resolveMlxEffectiveNumCtx,
-} from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
+import { buildMlxProvider } from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
 import { mlxToolGrammarActive } from '@bendyline/gezel-inference/internal/providers/mlx/request-shape';
 import { type PageLibraryLine, pageLibrariesNote } from '@bendyline/gezel/pages';
 import { hostedProviderDefaultModel } from '../providers/hosted-default-models.js';
@@ -338,6 +341,7 @@ import {
   LocalEngineRuntime,
 } from '@bendyline/gezel-inference/internal/providers/native/local-engine-runtime';
 import type { EngineDrainWait } from '@bendyline/gezel-inference/internal/providers/native/provider-pool';
+import { patientFetch } from '@bendyline/gezel-inference/internal/providers/patient-fetch';
 import {
   ProviderDisposedError,
   ProviderDrainingError,
@@ -359,7 +363,6 @@ import {
   type TurnUsage,
   type WireTranscriptEntry,
 } from '@bendyline/gezel-inference/internal/providers/types';
-import type { MlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import { getPairedRemoteFetch } from '@bendyline/gezel-inference/internal/remotes/pinned-fetch';
 import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import type {
@@ -465,7 +468,6 @@ import {
 import {
   type LocalModelTier,
   classifyLocalModelTier,
-  parseBillionsFromModelId,
   parseBillionsFromParameterSize,
 } from '@bendyline/gezel-inference/internal/chat/local-model-tier';
 import type { RecognitionMode } from '@bendyline/gezel-inference/internal/chat/vision-capability';
@@ -591,7 +593,6 @@ import { sessionHoldsQueueSlot } from './one-shot-caller.js';
 import {
   liveTurnToolNames,
   resolveContinuationBudget,
-  resolveProfileTurnTimeoutMs,
   resolveUserPromptPrelude,
   runPostTurnDetectors,
 } from './profile-hooks.js';
@@ -605,11 +606,7 @@ import { proseChoiceQuestion } from './prose-choice-question.js';
 import { providerUsesManagedMcpBridge } from './provider-capabilities.js';
 import { isReadOnlyToolName } from './read-only-tools.js';
 import { spliceIntoText } from './recognition-splice.js';
-import {
-  collectMadePictures,
-  picturesOnlyReplyText,
-  relayedPicturesNote,
-} from './relayed-images.js';
+import { picturesOnlyReplyText, relayedPicturesNote } from './relayed-images.js';
 import {
   isRemoteOnlyModel,
   remoteFallbackNotice,
@@ -679,6 +676,7 @@ import {
   renderTurnIntentPrelude,
   resolveTurnIntentPlan,
 } from './turn-intent-plan.js';
+import { turnReply } from './turn-reply.js';
 import {
   isSuccessfulAsyncHandoffToolCall,
   isSuccessfulTaskLaunchToolCall,
@@ -906,8 +904,6 @@ export function taskRequestText(task: Task): string {
   const subject = key ? task.craftbookParams?.[key]?.trim() : undefined;
   return [task.title, subject || task.description?.split('\n')[0]].filter(Boolean).join('\n');
 }
-
-export type { TurnMessageOrigin };
 
 function resolveTurnMessageOrigin(
   opts:
@@ -1150,6 +1146,8 @@ interface LiveSessionState {
    * app just registered stays invisible until the session is reset.
    */
   appToolsSnapshot: string;
+  /** The tool servers this session was built with, beside Gezel's own. */
+  toolServers: readonly SessionToolServer[];
   /** Effective Codex execution mode baked into the live CLI session. */
   codexPermissionModeSnapshot?: CodexPermissionMode;
   /** Effective Claude CLI permission mode baked into the live CLI session. */
@@ -1549,32 +1547,11 @@ export interface ChatManagerOptions {
   engineRouter?: InferenceEngineRouter;
 }
 
-export type { UsageSummary } from './usage.js';
 export {
   classifyLocalModelTier,
   parseBillionsFromModelId,
-  type LocalModelTier,
 } from '@bendyline/gezel-inference/internal/chat/local-model-tier';
-export {
-  type BuildInstructionsOptions,
-  type BuiltInstructions,
-  type PromptTaskContext,
-  buildInstructions,
-  renderTraitsBlock,
-} from './instructions.js';
-export {
-  resolveCatalogIdFromModelId,
-  resolveCatalogReasoningBudget,
-} from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
-export {
-  buildDs4Provider,
-  resolveDs4LaunchCtx,
-} from '@bendyline/gezel-inference/internal/providers/ds4/build-provider';
-export { buildLlamaCppProvider } from '@bendyline/gezel-inference/internal/providers/llama-cpp/build-provider';
-export {
-  buildMlxProvider,
-  resolveMlxEffectiveNumCtx,
-} from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
+export { resolveCatalogReasoningBudget } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 export {
   claimsCompletion,
   isNoopConfirmationResponse,
@@ -1586,7 +1563,6 @@ export {
   deriveRepairClampNudge,
 } from './expected-deliverable.js';
 export {
-  fileHandoffIntentKey,
   isSubstantiveExistingWorkspaceFile,
   messageExpressesModifyIntent,
 } from './file-handoff-intent.js';
@@ -1617,6 +1593,19 @@ interface InflightAskEdge {
   targetSessionId: string;
   targetGezelId: string;
   startedAt: number;
+}
+
+/** How a gezel's wait for another gezel's answer ended. */
+type ConsultationWait =
+  | { kind: 'reply'; text: string }
+  | { kind: 'error'; error: string }
+  | { kind: 'timeout' }
+  | { kind: 'too-long' };
+
+/** Work parked until a session's turn ends. `discard` marks work an emergency stop drops. */
+interface AfterIdleAction {
+  run: () => void;
+  discard?: () => void;
 }
 
 export class ChatManager extends LocalEngineRuntime {
@@ -1797,7 +1786,7 @@ export class ChatManager extends LocalEngineRuntime {
    * same-session messages do not block these callbacks; the handoff must
    * land before the sender starts consuming follow-up nudges.
    */
-  private readonly afterSessionIdle = new Map<string, Array<() => void>>();
+  private readonly afterSessionIdle = new Map<string, AfterIdleAction[]>();
   /** Serializes read-modify-write on the whole-file parked-handoff queue. */
   private readonly pendingHandoffLock = new KeyedLock();
   private readonly activeHandoffs = new Set<string>();
@@ -3547,6 +3536,9 @@ export class ChatManager extends LocalEngineRuntime {
         // turn, reuses the half-torn-down session via ensureState, and
         // dies with "session already disconnected".
         const doomed = state.session;
+        if (HISTORY_HELD_BY_AGENT.has(state.record.providerName)) {
+          state.record.providerState = doomed.providerState();
+        }
         state.session = null;
         try {
           await doomed.disconnect();
@@ -3555,10 +3547,16 @@ export class ChatManager extends LocalEngineRuntime {
         }
       }
     } else {
-      // No live state — still publish to the session bus so any UI
-      // listener on the bare session stream stops spinning.
-      this.events.publishSessionOnly(sessionId, cancelledEvent);
-      this.events.publishSessionOnly(sessionId, doneEvent);
+      // No live state (a fixed-function gezel never has one). Publish with
+      // the turn's own scope so project timelines stop spinning too; without
+      // that, at least the bare session stream does.
+      const owner = entry.session;
+      for (const event of [cancelledEvent, doneEvent]) {
+        if (owner) {
+          const { gezelId, projectId } = owner;
+          this.events.publish({ sessionId, gezelId, projectId }, event);
+        } else this.events.publishSessionOnly(sessionId, event);
+      }
     }
     return { cancelled: true };
   }
@@ -3571,6 +3569,8 @@ export class ChatManager extends LocalEngineRuntime {
    * Pending user messages and after-idle handoffs are deliberately discarded:
    * leaving either queue intact would make an "emergency stop" immediately
    * restart work as soon as the cancelled provider call releases its slot.
+   * Parked housekeeping (a session reset, an engine teardown) starts no work
+   * and has callers awaiting it, so it still runs.
    *
    * The HTTP route persists the matching `reactive` config value. Keeping the
    * runtime transition here makes the stop ordering atomic from ChatManager's
@@ -3584,14 +3584,21 @@ export class ChatManager extends LocalEngineRuntime {
     this.engagementMode = 'reactive';
 
     const clearedQueuedMessages = this.sendQueue.totalDepth();
-    const clearedDeferredActions = Array.from(this.afterSessionIdle.values()).reduce(
-      (total, actions) => total + actions.length,
-      0,
-    );
-
-    // Clear deferred callbacks before cancelling live turns. A cancel frees
+    // Take the deferred callbacks before cancelling live turns. A cancel frees
     // the session slot synchronously, and the unwind path may otherwise drain
     // one of these callbacks before all cancellations have settled.
+    const housekeeping: Array<[sessionId: string, run: () => void]> = [];
+    let clearedDeferredActions = 0;
+    for (const [sessionId, actions] of this.afterSessionIdle) {
+      for (const { run, discard } of actions) {
+        if (!discard) {
+          housekeeping.push([sessionId, run]);
+          continue;
+        }
+        clearedDeferredActions += 1;
+        discard();
+      }
+    }
     this.afterSessionIdle.clear();
     for (const sessionId of this.sendQueue.sessionIds()) {
       this.rejectQueuedForSession(sessionId, 'emergency stop', 'emergency-stop');
@@ -3606,6 +3613,7 @@ export class ChatManager extends LocalEngineRuntime {
       (total, result) => total + (result.status === 'fulfilled' && result.value.cancelled ? 1 : 0),
       0,
     );
+    for (const [sessionId, run] of housekeeping) this.runAfterSessionIdle(sessionId, run);
 
     // A hard stop must release resident local engines, not merely interrupt
     // their current HTTP request — hence `engines: 'force'`, which a live
@@ -3945,22 +3953,20 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * The set of tool names a session's active craftbook pre-authorizes
-   * (its `autoAllow` toolsets' tools). The Claude-CLI permission broker
-   * (`/api/permissions/request-and-wait`) consults this to skip the
-   * approval prompt for pre-authorized tools, matching the in-process
-   * auto-allow hook so both paths behave identically. Empty when the
-   * session isn't task-scoped or its craftbook declares no auto-allow
-   * toolsets.
+   * Whether a session's active craftbook pre-authorizes a tool Claude Code
+   * asks about (an `autoAllow` toolset's tool). The Claude-CLI permission
+   * broker (`/api/permissions/request-and-wait`) consults this to skip the
+   * approval prompt. Only a live session can say which server a name belongs
+   * to, so without one, or without a task, the answer is no.
    */
-  async autoAllowedToolsForSession(sessionId: string): Promise<Set<string>> {
-    const record = await this.getSessionRecord(sessionId).catch(() => null);
-    if (!record?.taskRef) return new Set();
-    const parsed = parseTaskRef(record.taskRef);
-    if (!parsed) return new Set();
+  async planPreApprovesTool(sessionId: string, toolName: string): Promise<boolean> {
+    const live = this.states.get(sessionId);
+    const parsed = live?.record.taskRef ? parseTaskRef(live.record.taskRef) : null;
+    if (!live || !parsed) return false;
     const task = await this.store.readTask(parsed.projectId, parsed.num).catch(() => null);
-    if (!task) return new Set();
-    return autoAllowedToolsForToolsets(this.catalog, task.craftbook.toolsets);
+    if (!task) return false;
+    const toolsets = await preApprovedToolsets(this.store, task);
+    return preApprovesServerTool(this.catalog, toolsets, live.toolServers, toolName);
   }
 
   /** Runtime task read whose lifecycle includes recursive parent inheritance. */
@@ -4057,7 +4063,7 @@ export class ChatManager extends LocalEngineRuntime {
     // pre-spawn version.
     const toolsOverride =
       record.source?.kind !== 'external' && registeredTools.length > 0
-        ? await this.buildToolsOverrideForLiveSession(record, registeredTools)
+        ? this.liveToolInfos(registeredTools)
         : undefined;
     const cachedProvider = this.providers.get(record.providerName);
     const effectiveContextWindow = liveSession?.numCtx ?? cachedProvider?.getContextWindow?.();
@@ -4327,8 +4333,6 @@ export class ChatManager extends LocalEngineRuntime {
     routedModel?: {
       provider: ProviderName;
       model: string;
-      capabilityFloor?: ModelTier;
-      reason: string;
     };
     /** One question, one answer (`gezel run`); see `CreateChatSessionRequest.oneShot`. */
     oneShot?: boolean;
@@ -5111,10 +5115,11 @@ export class ChatManager extends LocalEngineRuntime {
      * preempts them; defaults to `'interactive'`.
      */
     lane?: Lane;
-    /** Ambient handoff (night shift) — held by local-engine admission
-     *  control until a quiet window with no user-facing activity. */
-    ambient?: boolean;
-    /** Apply Night Shift's provider/model defaults for this deferred handoff. */
+    /**
+     * A Night Shift handoff: apply its provider/model defaults, and have
+     * local-engine admission control hold the turn until a quiet window with
+     * no user-facing activity.
+     */
     nightShift?: boolean;
     /**
      * Effective capability floor for the step (derived by the TaskRunner at
@@ -5434,8 +5439,6 @@ export class ChatManager extends LocalEngineRuntime {
             routedModel: {
               provider: routed.provider,
               model: routed.model,
-              ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
-              reason: routed.reason,
             },
           }
         : {}),
@@ -5561,9 +5564,7 @@ export class ChatManager extends LocalEngineRuntime {
           // that produced the evidence has fully unwound. Never change the
           // prompt or bridge beneath that live turn; park until its slot is
           // released, then rebuild from the persisted transcript.
-          await new Promise<void>((resolve) =>
-            this.runAfterSessionIdle(handoffSession.id, resolve),
-          );
+          await this.untilSessionIdle(handoffSession.id);
           // A generalist task may have a send queued behind the turn that
           // just ended (the reuse gate admits that on purpose). Let it run
           // under the old step and settle before the prompt flips; each pass
@@ -5575,9 +5576,7 @@ export class ChatManager extends LocalEngineRuntime {
             waits += 1
           ) {
             await new Promise((resolve) => setTimeout(resolve, 200));
-            await new Promise<void>((resolve) =>
-              this.runAfterSessionIdle(handoffSession.id, resolve),
-            );
+            await this.untilSessionIdle(handoffSession.id);
           }
           // The wait can outlast this dispatch's pass: the step completed, or a
           // gate looped the task and a newer dispatch holds the step. Re-pinning
@@ -5625,7 +5624,7 @@ export class ChatManager extends LocalEngineRuntime {
         const sendOptions = {
           messageOrigin: 'system' as const,
           ...(args.lane ? { lane: args.lane } : {}),
-          ...(args.ambient ? { ambient: true } : {}),
+          ...(args.nightShift ? { ambient: true } : {}),
         };
         // startHandoffSession is intentionally fire-and-forget, so a provider
         // failure happens after TaskRunner has accepted the dispatch and
@@ -6131,11 +6130,6 @@ export class ChatManager extends LocalEngineRuntime {
       toGezelId: target.id,
       deliveryState: 'parked',
     };
-    // Re-check after the async session/config reads so simultaneous calls
-    // converge on whichever one registered first.
-    const racedHandoff = fileHandoffKey ? this.inflightFileHandoffs.get(fileHandoffKey) : undefined;
-    if (racedHandoff) return { ...racedHandoff, deduplicated: true };
-    if (fileHandoffKey) this.inflightFileHandoffs.set(fileHandoffKey, result);
     const deliverableAnnotation = formatExpectedDeliverableAnnotation(
       args.expectedDeliverable,
       args.expectedDeliverable
@@ -6144,11 +6138,19 @@ export class ChatManager extends LocalEngineRuntime {
       args.text,
     );
     const seed = `[Message from ${fromName}]: ${args.text}${deliverableAnnotation}`;
+    // Re-check after the async session/config reads so simultaneous calls
+    // converge on whichever one registered first. From here to the dispatch
+    // nothing may throw: only a dispatch or a discard releases the key, and a
+    // key left behind reports every retry as already parked.
+    const racedHandoff = fileHandoffKey ? this.inflightFileHandoffs.get(fileHandoffKey) : undefined;
+    if (racedHandoff) return { ...racedHandoff, deduplicated: true };
+    if (fileHandoffKey) this.inflightFileHandoffs.set(fileHandoffKey, result);
+    const releaseFileHandoff = () => {
+      if (fileHandoffKey && this.inflightFileHandoffs.get(fileHandoffKey) === result) {
+        this.inflightFileHandoffs.delete(fileHandoffKey);
+      }
+    };
 
-    // Shared once-guard between the reply listener's failure surfaces and
-    // the dispatch rejection handler below — both can observe the same
-    // dead handoff, and the sender should get exactly one failure notice.
-    const failureNotice = { sent: false };
     // Resolve the sender's session when the caller couldn't pass one — the
     // MCP `message_gezel` route and the task scheduler only know the
     // sender's gezel id. Without this, `from=—` handoffs had NO reply
@@ -6167,36 +6169,25 @@ export class ChatManager extends LocalEngineRuntime {
         : await this.ensureOrCreateSession({ gezelId: args.fromGezelId, projectId })
             .then((s) => s.id)
             .catch(() => null));
-    if (!args.suppressReply && resolvedFromSessionId && resolvedFromSessionId !== session.id) {
-      this.attachReplyListener({
-        targetSessionId: session.id,
-        fromSessionId: resolvedFromSessionId,
-        toGezelId: target.id,
-        // Sender-visible: the reply seed `[Message from <toName>]` lands
-        // in the SENDER's session, so it follows the sender's mode.
-        toName: targetDisplay(senderBoring),
-        toGender: target.gender,
-        fromGezelId: args.fromGezelId,
-        fromGezelName: fromName,
-        projectId,
-        failureNotice,
-      });
-    }
+    const replyToSessionId =
+      !args.suppressReply && resolvedFromSessionId !== session.id ? resolvedFromSessionId : null;
 
     if (this.historyManager) {
-      await this.historyManager.log({
-        kind: 'gezel.messaged',
-        projectId,
-        gezelId: args.fromGezelId,
-        summary: `${fromDisplay(configBoring)} messaged ${targetDisplay(configBoring)}`,
-        details: {
-          fromGezelId: args.fromGezelId,
-          toGezelId: target.id,
-          targetSessionId: session.id,
-          ...(resolvedFromSessionId ? { fromSessionId: resolvedFromSessionId } : {}),
-          preview: args.text.slice(0, 80),
-        },
-      });
+      await this.historyManager
+        .log({
+          kind: 'gezel.messaged',
+          projectId,
+          gezelId: args.fromGezelId,
+          summary: `${fromDisplay(configBoring)} messaged ${targetDisplay(configBoring)}`,
+          details: {
+            fromGezelId: args.fromGezelId,
+            toGezelId: target.id,
+            targetSessionId: session.id,
+            ...(resolvedFromSessionId ? { fromSessionId: resolvedFromSessionId } : {}),
+            preview: args.text.slice(0, 80),
+          },
+        })
+        .catch((err) => log.warn('[chat] history log of a gezel message failed:', err));
     }
 
     // Phase 4 — cross-session affinity. Pre-warm the target session's
@@ -6240,6 +6231,20 @@ export class ChatManager extends LocalEngineRuntime {
       dispatched = true;
       result.deliveryState = 'dispatched';
       log.info(`[chat] ${htag}: dispatching — recipient turn entering the provider queue`);
+      const replyListener = replyToSessionId
+        ? this.attachReplyListener({
+            targetSessionId: session.id,
+            fromSessionId: replyToSessionId,
+            toGezelId: target.id,
+            // Sender-visible: the reply seed `[Message from <toName>]` lands
+            // in the SENDER's session, so it follows the sender's mode.
+            toName: targetDisplay(senderBoring),
+            toGender: target.gender,
+            fromGezelId: args.fromGezelId,
+            fromGezelName: fromName,
+            projectId,
+          })
+        : null;
       const targetSend = this.sendWithBusyRetry(session.id, seed, {
         handoffId: parkedHandoffId,
         ...(args.fileTurnIntent ? { fileTurnIntent: args.fileTurnIntent } : {}),
@@ -6256,8 +6261,9 @@ export class ChatManager extends LocalEngineRuntime {
         ...(args.checkIn ? { checkIn: true } : {}),
       })
         .then(
-          async () => {
+          async (reply) => {
             log.info(`[chat] ${htag}: delivered — recipient turn ran to completion`);
+            replyListener?.deliver(reply);
             if (this.historyManager) {
               await this.historyManager.log({
                 kind: 'gezel.message.delivered',
@@ -6276,23 +6282,7 @@ export class ChatManager extends LocalEngineRuntime {
             log.error(
               `[chat] ${htag}: send FAILED — ${err instanceof Error ? err.message : String(err)}`,
             );
-            const senderSessionId =
-              resolvedFromSessionId !== session.id ? resolvedFromSessionId : null;
-            if (!args.suppressReply && senderSessionId) {
-              this.deliverHandoffFailureNotice({
-                once: failureNotice,
-                fromSessionId: senderSessionId,
-                fromGezelId: args.fromGezelId,
-                toGezelId: target.id,
-                toName: target.name,
-                projectId,
-                reason: describeDelegateFailureForAsker(
-                  target.name,
-                  err instanceof Error ? err.message : String(err),
-                  target.gender,
-                ),
-              });
-            }
+            replyListener?.fail(err);
             if (this.historyManager) {
               await this.historyManager.log({
                 kind: 'gezel.message.delivery_failed',
@@ -6311,11 +6301,19 @@ export class ChatManager extends LocalEngineRuntime {
         )
         .finally(() => {
           if (parkedHandoffId) this.activeHandoffs.delete(parkedHandoffId);
-          if (fileHandoffKey && this.inflightFileHandoffs.get(fileHandoffKey) === result) {
-            this.inflightFileHandoffs.delete(fileHandoffKey);
-          }
+          releaseFileHandoff();
         });
       this.trackBackground(targetSend);
+    };
+    const discardParkedSend = () => {
+      if (dispatched) return;
+      dispatched = true; // also stops the watchdog
+      log.info(`[chat] ${htag}: discarded before dispatch by an emergency stop`);
+      releaseFileHandoff();
+      if (parkedHandoffId) {
+        this.activeHandoffs.delete(parkedHandoffId);
+        this.trackBackground(this.clearPendingHandoff(parkedHandoffId));
+      }
     };
 
     if (args.fromSessionId && this.inflight.has(args.fromSessionId)) {
@@ -6324,12 +6322,16 @@ export class ChatManager extends LocalEngineRuntime {
       // hop of a handoff with no durable trace anywhere: past dispatch the
       // seed is a persisted user message on the recipient's session, which
       // boot recovery can finish. Record the intent so a restart can
-      // re-issue this exact call.
+      // re-issue this exact call. Without the record the message still goes
+      // out when the sender idles; only a restart before then would lose it.
       parkedHandoffId = await this.recordPendingHandoff(
         { ...args, projectId, toGezelIdOrName: target.id },
         session.id,
-      );
-      this.runAfterSessionIdle(args.fromSessionId, dispatchTargetSend);
+      ).catch((err) => {
+        log.warn(`[chat] ${htag}: could not save the parked handoff: ${String(err)}`);
+        return undefined;
+      });
+      this.runAfterSessionIdle(args.fromSessionId, dispatchTargetSend, discardParkedSend);
       // Watchdog for the parked-callback hop — the one place a handoff
       // can strand silently (sender's idle-flush missed → recipient
       // never queued, the exact "didn't get in the queue" symptom). Poll
@@ -6574,9 +6576,6 @@ export class ChatManager extends LocalEngineRuntime {
       // Pre-warm the target's worker (no-op for non-anthropic-cli providers).
       void this.prewarmSession(session.id);
 
-      // Race: target's `complete` event vs `error` event vs timeout.
-      const replyPromise = this.waitForNextTurnComplete(session.id, timeoutMs);
-
       // Deliver the seed. `[Question from A]` instead of `[Message from A]`
       // signals to the target's model that a reply is being awaited.
       // The expected-deliverable annotation (when set) lands in the
@@ -6590,30 +6589,20 @@ export class ChatManager extends LocalEngineRuntime {
         args.text,
       );
       const seed = `[Question from ${fromName}]: ${args.text}${deliverableAnnotation}`;
-      try {
-        await this.sendWithBusyRetry(session.id, seed, {
+      const result = await this.waitForConsultationReply(
+        session.id,
+        this.sendWithBusyRetry(session.id, seed, {
           from: {
             gezelId: args.fromGezelId,
             gezelName: fromName,
             sessionId: args.fromSessionId,
             kind: 'consultation',
           },
-        });
-      } catch (err) {
-        return {
-          outcome: 'error',
-          reason: 'delivery-failed',
-          message: describeDelegateFailureForAsker(
-            targetDisplayName,
-            err instanceof Error ? err.message : String(err),
-            target.gender,
-          ),
-        };
-      }
-
-      const result = await replyPromise;
+        }),
+        timeoutMs,
+      );
       switch (result.kind) {
-        case 'complete':
+        case 'reply':
           return {
             outcome: 'reply',
             text:
@@ -6626,12 +6615,18 @@ export class ChatManager extends LocalEngineRuntime {
         case 'error':
           return {
             outcome: 'error',
-            reason: 'target-error',
+            reason: 'delivery-failed',
             message: describeDelegateFailureForAsker(
               targetDisplayName,
               result.error,
               target.gender,
             ),
+          };
+        case 'too-long':
+          return {
+            outcome: 'error',
+            reason: 'timeout',
+            message: `${targetDisplayName} was still working after ${MAX_ASK_TIMEOUT_MS / 60_000} minutes, the longest a question waits, so there is no answer to use.`,
           };
         case 'timeout':
           return {
@@ -6644,14 +6639,6 @@ export class ChatManager extends LocalEngineRuntime {
             // actively working.
             message: `${targetDisplayName} went quiet for ${Math.round(timeoutMs / 1000)} s with no progress and may be stuck mid-answer.`,
           };
-        case 'session-gone': {
-          const targetPronouns = pronounFormsForGender(target.gender);
-          return {
-            outcome: 'error',
-            reason: 'target-deleted',
-            message: `${targetDisplayName}'s session was deleted before ${targetPronouns.subject} could reply.`,
-          };
-        }
       }
     } finally {
       releaseAudience();
@@ -6730,26 +6717,20 @@ export class ChatManager extends LocalEngineRuntime {
     );
     const timeoutMs = await this.resolveConsultationIdleTimeoutMs(session, args.timeoutMs);
     void this.prewarmSession(session.id);
-    const replyPromise = this.waitForNextTurnComplete(session.id, timeoutMs);
-    try {
-      await this.sendWithBusyRetry(session.id, args.text, {
+    const result = await this.waitForConsultationReply(
+      session.id,
+      this.sendWithBusyRetry(session.id, args.text, {
         from: {
           gezelId: gezel.id,
           gezelName: name,
           sessionId: args.fromSessionId,
           kind: 'consultation',
         },
-      });
-    } catch (err) {
-      return {
-        outcome: 'error',
-        reason: 'delivery-failed',
-        message: `The review could not start: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    const result = await replyPromise;
+      }),
+      timeoutMs,
+    );
     switch (result.kind) {
-      case 'complete':
+      case 'reply':
         return {
           outcome: 'reply',
           text: (await this.keptLocalReply(session.id, args.fromSessionId, name)) ?? result.text,
@@ -6758,18 +6739,22 @@ export class ChatManager extends LocalEngineRuntime {
           sessionId: session.id,
         };
       case 'error':
-        return { outcome: 'error', reason: 'target-error', message: result.error };
+        return {
+          outcome: 'error',
+          reason: 'delivery-failed',
+          message: `The review could not finish: ${result.error}`,
+        };
+      case 'too-long':
+        return {
+          outcome: 'error',
+          reason: 'timeout',
+          message: `The review was still running after ${MAX_ASK_TIMEOUT_MS / 60_000} minutes.`,
+        };
       case 'timeout':
         return {
           outcome: 'error',
           reason: 'timeout',
           message: `The review went quiet for ${Math.round(timeoutMs / 1000)} s with no progress.`,
-        };
-      case 'session-gone':
-        return {
-          outcome: 'error',
-          reason: 'target-deleted',
-          message: 'The review session was deleted before it replied.',
         };
     }
   }
@@ -6840,14 +6825,11 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * Subscribe to a target session's events and resolve with the next
-   * `complete` (success) or `error` (target's turn failed) event, or
-   * with a `timeout` after `timeoutMs`. Used by `askGezelAndWait` to
-   * synchronously block until the target finishes whatever turn the
-   * asker's seed kicked off.
-   */
-  /**
-   * Park until the target session's turn completes (or errors).
+   * Park until `send`, the turn the asker's question started, ends.
+   *
+   * The answer is what that send resolves with. One turn publishes a
+   * `complete` event for every pass a gate or nudge asked for, so the first
+   * event can be the very claim the gate went on to reject.
    *
    * `idleTimeoutMs` is an **idle** budget, NOT a wall-clock cap: the
    * deadline resets on every activity event the target emits (delta
@@ -6860,28 +6842,21 @@ export class ChatManager extends LocalEngineRuntime {
    * mid-answer and threw their finished reply away — the exact failure
    * the async reply listener already avoids (see `attachReplyListener`'s
    * "slow local models" note). `MAX_ASK_TIMEOUT_MS` remains an absolute
-   * ceiling so a target stuck in a token loop still unblocks the asker.
+   * ceiling so a target stuck in a token loop still unblocks the asker
+   * (`too-long`). The target's turn runs on after either timeout; its answer
+   * stays in the consultation session.
    */
-  private waitForNextTurnComplete(
+  private waitForConsultationReply(
     sessionId: string,
+    send: Promise<ChatMessage>,
     idleTimeoutMs: number,
-  ): Promise<
-    | { kind: 'complete'; text: string }
-    | { kind: 'error'; error: string }
-    | { kind: 'timeout' }
-    | { kind: 'session-gone' }
-  > {
+  ): Promise<ConsultationWait> {
+    this.trackBackground(send);
     return new Promise((resolve) => {
       let settled = false;
       let idleTimer: ReturnType<typeof setTimeout>;
       let busyIdleExtensions = 0;
-      const finish = (
-        v:
-          | { kind: 'complete'; text: string }
-          | { kind: 'error'; error: string }
-          | { kind: 'timeout' }
-          | { kind: 'session-gone' },
-      ) => {
+      const finish = (v: ConsultationWait) => {
         if (settled) return;
         settled = true;
         clearTimeout(idleTimer);
@@ -6913,20 +6888,25 @@ export class ChatManager extends LocalEngineRuntime {
         }, idleTimeoutMs);
         idleTimer.unref?.();
       };
-      const unsub = this.events.subscribe(sessionId, (event) => {
-        if (event.type === 'complete') finish({ kind: 'complete', text: event.message.content });
-        else if (event.type === 'error') finish({ kind: 'error', error: event.error });
-        // Any other event (delta, tool, heartbeat, engine_phase, intent,
-        // wire_pulse, gpu_swap, queued, …) means the target is alive and
-        // working — push the idle deadline back.
-        else armIdle();
-      });
+      // Any event (delta, tool, heartbeat, engine_phase, intent, wire_pulse,
+      // gpu_swap, queued, …) means the target is alive and working, so push
+      // the idle deadline back.
+      const unsub = this.events.subscribe(sessionId, () => armIdle());
       // Absolute ceiling, independent of activity: a target that streams
       // forever (or loops) still releases the parked asker eventually.
-      const hardCapTimer = setTimeout(() => finish({ kind: 'timeout' }), MAX_ASK_TIMEOUT_MS);
+      const hardCapTimer = setTimeout(() => finish({ kind: 'too-long' }), MAX_ASK_TIMEOUT_MS);
       hardCapTimer.unref?.();
       armIdle();
+      send.then(
+        (reply) => finish({ kind: 'reply', text: this.replyOf(sessionId, reply).text }),
+        (err) => finish({ kind: 'error', error: err instanceof Error ? err.message : String(err) }),
+      );
     });
+  }
+
+  /** The words and pictures of the turn that ended with `reply`. */
+  private replyOf(sessionId: string, reply: ChatMessage): ReturnType<typeof turnReply> {
+    return turnReply(this.states.get(sessionId)?.record.messages ?? [], reply);
   }
 
   /**
@@ -7004,14 +6984,16 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * Subscribe to the target session's event bus and, on the first
-   * `complete` event, queue a reply summary into the sender's inbox.
-   * Auto-unsubscribes after first fire or the listener's idle timeout.
+   * Carry the reply of one handoff back to the sender. The caller hands over
+   * what the handoff's own send resolved (`deliver`) or rejected (`fail`)
+   * with. The session's events cannot say which turn they belong to: a
+   * handoff often waits behind a turn answering the person, and relaying the
+   * next `complete` sent that answer to the sender and dropped the real one.
    *
-   * Slow local models can legitimately take 5–15 minutes to produce a
-   * single tool-heavy reply. Activity keeps the listener alive; silently
-   * dropping a still-progressing reply leaves the user looking at an
-   * unanswered question even though the target is doing useful work.
+   * The events only show progress. Slow local models can legitimately take
+   * 5–15 minutes to produce a single tool-heavy reply, so the sender is told
+   * the target went quiet only after a sustained silence. A reply that still
+   * arrives after that is delivered.
    */
   private attachReplyListener(
     args: {
@@ -7023,16 +7005,20 @@ export class ChatManager extends LocalEngineRuntime {
       fromGezelId: string;
       fromGezelName: string;
       projectId: string;
-      failureNotice?: { sent: boolean };
     },
     idleTimeoutMs = REPLY_LISTENER_IDLE_TIMEOUT_MS,
-  ): void {
-    let fired = false;
-    let unsubscribe: (() => void) | null = null;
+  ): { deliver(reply: ChatMessage): void; fail(err: unknown): void } {
+    let stopped = false;
     let busyIdleExtensions = 0;
     let idleTimeout: ReturnType<typeof setTimeout>;
+    const stopWatching = () => {
+      stopped = true;
+      clearTimeout(idleTimeout);
+      unsubscribeEvents();
+      releaseAudience();
+    };
     const onIdleTimeout = () => {
-      if (fired) return;
+      if (stopped) return;
       // Provider queueing and prompt prefill are intentionally quiet at the
       // model-event layer even though ChatManager still owns an active turn.
       // Give that state one additional idle window. Any normal progress event
@@ -7045,8 +7031,7 @@ export class ChatManager extends LocalEngineRuntime {
         armIdleTimeout();
         return;
       }
-      fired = true;
-      unsubscribe?.();
+      stopWatching();
       // Two non-turn-driving surfaces: a history event for the audit trail
       // and a visible warning in A's chat stream. Without the warning, the
       // user just sees "I asked Maya and never heard back" with no in-app
@@ -7098,20 +7083,22 @@ export class ChatManager extends LocalEngineRuntime {
     armIdleTimeout();
 
     const releaseAudience = this.watchReplyAudience(args.targetSessionId, args.fromGezelName);
-    const unsubscribeEvents = this.events.subscribe(args.targetSessionId, (event) => {
-      if (fired) return;
-      // Catch turn-level errors on B's side too — if B's turn fails
-      // (provider crash, context overflow, engagement-mode-flipped),
-      // the listener would otherwise wait the full timeout for a
-      // `complete` that never arrives. The `error` event is published
-      // by ChatManager.runSend whenever a turn ends with no assistant
-      // message persisted; surfacing it back to A as a warning lets
-      // the asker react instead of hanging.
-      if (event.type === 'error') {
-        fired = true;
-        clearTimeout(idleTimeout);
-        unsubscribe?.();
-        const reason = describeDelegateFailureForAsker(args.toName, event.error, args.toGender);
+    // Tokens, tool calls, heartbeats, engine-phase progress, and queue
+    // movement all prove the recipient is still working. This listener is
+    // asynchronous and does not block the sender, so only sustained silence
+    // should make it report a reply as quiet.
+    const unsubscribeEvents = this.events.subscribe(args.targetSessionId, () => {
+      if (!stopped) armIdleTimeout();
+    });
+    return {
+      // Catch turn-level errors on B's side too: if B's turn fails (provider
+      // crash, context overflow, engagement-mode-flipped), telling A lets the
+      // asker react instead of waiting for a reply that never comes.
+      fail: (err) => {
+        stopWatching();
+        if (this.shuttingDown) return;
+        const error = redactCredentials(err instanceof Error ? err.message : String(err));
+        const reason = describeDelegateFailureForAsker(args.toName, error, args.toGender);
         this.events.publish(
           {
             sessionId: args.fromSessionId,
@@ -7121,7 +7108,6 @@ export class ChatManager extends LocalEngineRuntime {
           { type: 'warning', message: reason },
         );
         this.deliverHandoffFailureNotice({
-          once: args.failureNotice ?? { sent: false },
           fromSessionId: args.fromSessionId,
           fromGezelId: args.fromGezelId,
           toGezelId: args.toGezelId,
@@ -7138,7 +7124,7 @@ export class ChatManager extends LocalEngineRuntime {
               summary: `Reply from ${args.toName} to ${args.fromGezelName} failed mid-turn`,
               details: {
                 reason: 'target-turn-error',
-                error: event.error.slice(0, 300),
+                error: error.slice(0, 300),
                 fromGezelId: args.fromGezelId,
                 toGezelId: args.toGezelId,
                 fromSessionId: args.fromSessionId,
@@ -7149,83 +7135,67 @@ export class ChatManager extends LocalEngineRuntime {
               /* non-fatal */
             });
         }
-        return;
-      }
-      if (event.type !== 'complete') {
-        // Tokens, tool calls, heartbeats, engine-phase progress, and queue
-        // movement all prove the recipient is still working. This listener
-        // is asynchronous and does not block the sender, so only sustained
-        // silence should make it abandon a reply.
-        armIdleTimeout();
-        return;
-      }
-      fired = true;
-      clearTimeout(idleTimeout);
-      unsubscribe?.();
-      // The reply's words travel as text; the pictures it made live on the
-      // recipient's tool calls and travel beside them, so the person sees
-      // them in the chat they are in and the sender's model has their paths.
-      const pictures = collectMadePictures(event.message);
-      // A tool-only recipient turn can legitimately complete with an empty
-      // assistant message after its workspace mutation lands. Forwarding
-      // that as `[Message from X]: ` creates a content-free model turn for
-      // the sender. Besides being useless in the timeline, that turn can
-      // load the sender's much larger orchestration tool roster and exhaust
-      // a small local model's context window. The validator/task machinery
-      // observes the mutation independently, so end the reply leg here.
-      // A picture is not a workspace mutation anyone else reports, so a
-      // turn that made one is relayed even with no words.
-      const replyText = event.message.content.trim()
-        ? event.message.content
-        : pictures.length > 0
-          ? picturesOnlyReplyText(pictures.length)
-          : '';
-      if (!replyText) {
-        log.info(
-          `[chat] suppressed empty reply from ${args.toName} to ${args.fromGezelName} after recipient turn completed`,
+      },
+      deliver: (reply) => {
+        stopWatching();
+        // The reply's words travel as text; the pictures it made live on the
+        // recipient's tool calls and travel beside them, so the person sees
+        // them in the chat they are in and the sender's model has their paths.
+        const { text, pictures } = this.replyOf(args.targetSessionId, reply);
+        // A tool-only recipient turn can legitimately complete with an empty
+        // assistant message after its workspace mutation lands. Forwarding
+        // that as `[Message from X]: ` creates a content-free model turn for
+        // the sender. Besides being useless in the timeline, that turn can
+        // load the sender's much larger orchestration tool roster and exhaust
+        // a small local model's context window. The validator/task machinery
+        // observes the mutation independently, so end the reply leg here.
+        // A picture is not a workspace mutation anyone else reports, so a
+        // turn that made one is relayed even with no words.
+        const replyText =
+          text || (pictures.length > 0 ? picturesOnlyReplyText(pictures.length) : '');
+        if (!replyText) {
+          log.info(
+            `[chat] suppressed empty reply from ${args.toName} to ${args.fromGezelName} after recipient turn completed`,
+          );
+          return;
+        }
+        // Deliver the reply as its own handoff bubble in the sender's
+        // session AND trigger the sender to auto-respond. This is the
+        // mirror of the outbound `messageGezel` call that initiated the
+        // exchange: the UI renders Leo → Florian instead of gluing
+        // "[While you were away...]" onto whatever the user types next,
+        // and Florian's model processes the reply immediately instead of
+        // waiting for the user to send something unrelated.
+        const deliver = async () => {
+          const withheld = await this.keptLocalReply(
+            args.targetSessionId,
+            args.fromSessionId,
+            args.toName,
+          );
+          await this.deliverReply({
+            targetSessionId: args.fromSessionId,
+            fromGezelId: args.toGezelId,
+            fromName: args.toName,
+            // The recipient session that produced this reply — the reverse
+            // edge of the delegation, recorded per-message like the outbound.
+            fromSessionId: args.targetSessionId,
+            fromSessionScope: {
+              sessionId: args.fromSessionId,
+              gezelId: args.fromGezelId,
+              projectId: args.projectId,
+            },
+            seed: `[Message from ${args.toName}]: ${withheld ?? replyText}`,
+            ...(pictures.length > 0 && !withheld
+              ? { relayedImages: { projectId: args.projectId, images: pictures } }
+              : {}),
+          });
+        };
+        this.trackBackground(
+          deliver().catch((err) => {
+            log.error('reply delivery failed:', err);
+          }),
         );
-        return;
-      }
-      // Deliver the reply as its own handoff bubble in the sender's
-      // session AND trigger the sender to auto-respond. This is the
-      // mirror of the outbound `messageGezel` call that initiated the
-      // exchange: the UI renders Leo → Florian instead of gluing
-      // "[While you were away...]" onto whatever the user types next,
-      // and Florian's model processes the reply immediately instead of
-      // waiting for the user to send something unrelated.
-      const deliver = async () => {
-        const withheld = await this.keptLocalReply(
-          args.targetSessionId,
-          args.fromSessionId,
-          args.toName,
-        );
-        await this.deliverReply({
-          targetSessionId: args.fromSessionId,
-          fromGezelId: args.toGezelId,
-          fromName: args.toName,
-          // The recipient session that produced this reply — the reverse
-          // edge of the delegation, recorded per-message like the outbound.
-          fromSessionId: args.targetSessionId,
-          fromSessionScope: {
-            sessionId: args.fromSessionId,
-            gezelId: args.fromGezelId,
-            projectId: args.projectId,
-          },
-          seed: `[Message from ${args.toName}]: ${withheld ?? replyText}`,
-          ...(pictures.length > 0 && !withheld
-            ? { relayedImages: { projectId: args.projectId, images: pictures } }
-            : {}),
-        });
-      };
-      this.trackBackground(
-        deliver().catch((err) => {
-          log.error('reply delivery failed:', err);
-        }),
-      );
-    });
-    unsubscribe = () => {
-      unsubscribeEvents();
-      releaseAudience();
+      },
     };
   }
 
@@ -7234,14 +7204,8 @@ export class ChatManager extends LocalEngineRuntime {
    * kick off an auto-response turn. Never re-registers a reply
    * listener: replies in this direction don't loop.
    *
-   * Retry policy is deliberately more patient than the ambient
-   * `sendWithBusyRetry` default. A reply landing matters — if the
-   * sender is still mid-turn when the reply arrives (common when both
-   * gezels are on slow local models), silently dropping the message
-   * leaves the user staring at an unanswered question with no trail.
-   * Outer loop here adds a 10-minute retry budget on top of the
-   * inner loop's 20s, and logs a `gezel.reply.dropped` history event
-   * on final failure.
+   * A reply that can't be delivered is never dropped silently: it warns in
+   * the asker's chat and logs a `gezel.reply.dropped` history event.
    */
   private async deliverReply(args: {
     targetSessionId: string;
@@ -7249,47 +7213,32 @@ export class ChatManager extends LocalEngineRuntime {
     fromName: string;
     /** Session the reply was produced in — the reverse delegation edge. */
     fromSessionId?: string;
-    fromSessionScope?: PublishScope;
+    fromSessionScope: PublishScope;
     seed: string;
     relayedImages?: NonNullable<ChatMessage['relayedImages']>;
   }): Promise<void> {
-    const deadlineMs = Date.now() + 10 * 60 * 1000;
-    let lastError: unknown;
-    while (Date.now() < deadlineMs) {
-      try {
-        await this.sendWithBusyRetry(args.targetSessionId, args.seed, {
-          from: {
-            gezelId: args.fromGezelId,
-            gezelName: args.fromName,
-            ...(args.fromSessionId ? { sessionId: args.fromSessionId, kind: 'delegation' } : {}),
-          },
-          ...(args.relayedImages ? { relayedImages: args.relayedImages } : {}),
-        });
-        return;
-      } catch (err) {
-        lastError = err;
-        const message = err instanceof Error ? err.message : String(err);
-        // Only retry the "still busy" case — anything else (session
-        // deleted, provider error, context overflow) is a hard fail we
-        // want to surface fast.
-        if (!message.includes('already in flight')) break;
-        await new Promise((r) => setTimeout(r, 30_000));
-      }
+    let errMessage: string;
+    try {
+      await this.sendWithBusyRetry(args.targetSessionId, args.seed, {
+        from: {
+          gezelId: args.fromGezelId,
+          gezelName: args.fromName,
+          ...(args.fromSessionId ? { sessionId: args.fromSessionId, kind: 'delegation' } : {}),
+        },
+        ...(args.relayedImages ? { relayedImages: args.relayedImages } : {}),
+      });
+      return;
+    } catch (err) {
+      errMessage = err instanceof Error ? err.message : String(err);
     }
-    const errMessage = lastError instanceof Error ? lastError.message : String(lastError);
     log.error(
       `[chat] reply delivery gave up for ${args.fromName} → session ${args.targetSessionId}: ${errMessage}`,
     );
-    // Surface the drop as a visible warning in the asker's chat stream
-    // when we have the scope. The `fromSessionScope` is plumbed by
-    // attachReplyListener; legacy callers (npm-install seed delivery
-    // etc.) pass `undefined` and only get the history event.
-    if (args.fromSessionScope) {
-      this.events.publish(args.fromSessionScope, {
-        type: 'warning',
-        message: `Reply from ${args.fromName} couldn't be delivered: ${errMessage.slice(0, 200)}`,
-      });
-    }
+    // Surface the drop as a visible warning in the asker's chat stream.
+    this.events.publish(args.fromSessionScope, {
+      type: 'warning',
+      message: `Reply from ${args.fromName} couldn't be delivered: ${errMessage.slice(0, 200)}`,
+    });
     if (this.historyManager) {
       const targetRec = await this.getSessionRecord(args.targetSessionId).catch(() => null);
       void this.historyManager
@@ -7313,8 +7262,8 @@ export class ChatManager extends LocalEngineRuntime {
 
   /**
    * Turn-driving counterpart to the warning-only failure surfaces around
-   * cross-gezel handoffs. A handoff that dies (recipient turn error,
-   * reply-listener timeout, dispatch rejection) used to publish a warning
+   * cross-gezel handoffs. A handoff whose recipient turn fails or is never
+   * admitted used to publish a warning
    * event — visible in the UI but invisible to the SENDER'S MODEL — so an
    * unattended team went permanently idle: the sender kept waiting for a
    * reply that could never come. Wild-caught (core sweep,
@@ -7323,13 +7272,10 @@ export class ChatManager extends LocalEngineRuntime {
    * send threw. Delivering the failure as a real handoff message gives
    * the sender a turn to retry, reassign, or do the work itself.
    *
-   * `once` dedupes the three surfaces (error event, listener timeout,
-   * dispatch rejection) that can observe the same dead handoff. Loop
-   * safety: deliverReply never re-registers a reply listener, and the
+   * Loop safety: deliverReply never re-registers a reply listener, and the
    * seed explicitly caps retries at one.
    */
   private deliverHandoffFailureNotice(args: {
-    once: { sent: boolean };
     fromSessionId: string;
     fromGezelId: string;
     toGezelId: string;
@@ -7337,8 +7283,7 @@ export class ChatManager extends LocalEngineRuntime {
     projectId: string;
     reason: string;
   }): void {
-    if (args.once.sent || this.shuttingDown) return;
-    args.once.sent = true;
+    if (this.shuttingDown) return;
     const seed = `[Delivery failure]: ${args.reason} No result was delivered for this handoff. Choose one concrete next step now: retry the handoff with a smaller, more explicit instruction; do the work yourself with your own tools; or report the blocker. If a retry of this same work already failed once, do not retry again — pick a different path.`;
     this.trackBackground(
       this.deliverReply({
@@ -8483,6 +8428,7 @@ export class ChatManager extends LocalEngineRuntime {
       const config = await this.store.readConfig();
       if (config.summarization?.enabled === false) return;
       if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
+      const summarized = record.messages.length;
       await summarizeSessionForMemory({
         record,
         ...keptTagOf(record),
@@ -8492,10 +8438,14 @@ export class ChatManager extends LocalEngineRuntime {
         ...(this.historyManager ? { history: this.historyManager } : {}),
         trigger,
       });
-      markSessionSummarized(record);
-      await this.store.writeSession(record);
+      // The summary can take minutes and the person may keep talking, so
+      // only the stamps are saved: `record` is the conversation as it was
+      // before, and writing it back would erase what came since.
       const live = this.states.get(record.id);
-      if (live) live.record = record;
+      if (live) markSessionSummarized(live.record, summarized);
+      await this.store.mutateSession(record.gezelId, record.id, (fresh) =>
+        markSessionSummarized(fresh, summarized),
+      );
     } catch (err) {
       log.warn(
         '[summarize] background summarize crashed:',
@@ -8818,18 +8768,34 @@ export class ChatManager extends LocalEngineRuntime {
     this.drainNextQueued(sessionId);
   }
 
-  private runAfterSessionIdle(sessionId: string, fn: () => void): void {
+  /**
+   * Run `fn` once the session's turn ends, or now when it has none. A caller
+   * whose `fn` starts work passes `discard`: an emergency stop calls that
+   * instead, so nothing waits on an `fn` that will never run.
+   */
+  private runAfterSessionIdle(sessionId: string, fn: () => void, discard?: () => void): void {
     if (!this.inflight.has(sessionId)) {
       log.debug(`[chat] afterSessionIdle ${sessionId.slice(0, 8)}: not inflight — running now`);
       queueMicrotask(fn);
       return;
     }
     const callbacks = this.afterSessionIdle.get(sessionId) ?? [];
-    callbacks.push(fn);
+    callbacks.push(discard ? { run: fn, discard } : { run: fn });
     this.afterSessionIdle.set(sessionId, callbacks);
     log.debug(
       `[chat] afterSessionIdle ${sessionId.slice(0, 8)}: parked (depth=${callbacks.length})`,
     );
+  }
+
+  /** Resolves when the session has no turn running; rejects if an emergency stop comes first. */
+  private untilSessionIdle(sessionId: string): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      this.runAfterSessionIdle(sessionId, resolve, () => {
+        const err = new Error(turnCancelledMessage('emergency-stop'));
+        markTurnCancelled(err, 'emergency-stop');
+        reject(err);
+      });
+    });
   }
 
   private flushAfterSessionIdle(sessionId: string): void {
@@ -8840,9 +8806,9 @@ export class ChatManager extends LocalEngineRuntime {
     log.debug(
       `[chat] afterSessionIdle ${sessionId.slice(0, 8)}: flushing ${callbacks.length} parked callback(s)`,
     );
-    for (const fn of callbacks) {
+    for (const { run } of callbacks) {
       try {
-        fn();
+        run();
       } catch (err) {
         log.error(
           `[chat] after-session-idle callback failed for ${sessionId}:`,
@@ -8915,7 +8881,7 @@ export class ChatManager extends LocalEngineRuntime {
           ...(ffRecord.taskRef ? { taskRef: ffRecord.taskRef } : {}),
           providerName: ffRecord.providerName,
         };
-        return this.runFixedFunctionSend(sessionId, userText, opts);
+        return this.runFixedFunctionSend(sessionId, userText, inflightTurn, opts);
       }
     }
 
@@ -10026,16 +9992,6 @@ export class ChatManager extends LocalEngineRuntime {
           if (cfg?.copilotTurnTimeoutMin && cfg.copilotTurnTimeoutMin > 0) {
             turnTimeoutMs = cfg.copilotTurnTimeoutMin * 60 * 1000;
           }
-        }
-        // Profile override: if any behavior on the resolved profile
-        // returns a non-null `turnTimeoutMs` it wins over the
-        // provider-keyed defaults above. No behavior ships with this
-        // hook today; the consumer exists so a future per-model
-        // ceiling lands without a chat-manager edit. First non-null
-        // wins to match the rest of the registry-walk pattern.
-        if (state.profile) {
-          const profileTimeout = resolveProfileTurnTimeoutMs(state);
-          if (profileTimeout !== null) turnTimeoutMs = profileTimeout;
         }
         // The step knows its own work best: its ceiling wins over the above.
         if (stepTurnLimitMs !== null) turnTimeoutMs = stepTurnLimitMs;
@@ -11583,7 +11539,12 @@ export class ChatManager extends LocalEngineRuntime {
         // An accepted but incomplete OpenAI response still advances server-side
         // state. Persist it before auto-advancing durable work or rebuilding the
         // session, otherwise the next turn resumes an older, unresolved call.
-        if (!intentionallyCancelled && ownsBuffers && state.record.providerName === 'openai') {
+        if (
+          !intentionallyCancelled &&
+          ownsBuffers &&
+          (state.record.providerName === 'openai' ||
+            HISTORY_HELD_BY_AGENT.has(state.record.providerName))
+        ) {
           state.record.providerState = state.session?.providerState() ?? state.record.providerState;
         }
         const drainedTools =
@@ -11825,6 +11786,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async runFixedFunctionSend(
     sessionId: string,
     userText: string,
+    inflightTurn: InflightTurn,
     opts?: {
       handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
@@ -11883,6 +11845,10 @@ export class ChatManager extends LocalEngineRuntime {
     this.currentTurnTools.set(sessionId, []);
     this.telemetry.noteTurnStart(scope);
 
+    const turnAbort = new AbortController();
+    inflightTurn.abort = turnAbort;
+    if (inflightTurn.cancelled) turnAbort.abort();
+
     // Persist the user message before the tool runs so the on-disk
     // record stays useful even if the tool throws or hangs. Same
     // contract the LLM path follows in {@link runSend}.
@@ -11899,7 +11865,34 @@ export class ChatManager extends LocalEngineRuntime {
     // bubble saying why, rather than an orphan user bubble with a transient
     // red banner.
     const session = record;
+    // Stop freed the chat's slot, so a newer message may already be writing
+    // this thread. `record` is out of date from here on: the stopped turn
+    // leaves its bubble through a fresh read, and only while nothing newer runs.
+    const endStopped = async (): Promise<never> => {
+      const err = new Error(turnCancelledMessage(inflightTurn.cancelReason));
+      markTurnCancelled(err, inflightTurn.cancelReason ?? 'unspecified');
+      if (!this.inflight.has(sessionId)) {
+        const tools = inflightTurn.salvage?.tools ?? [];
+        await this.store
+          .mutateSession(session.gezelId, sessionId, (onDisk) => {
+            onDisk.messages.push({
+              role: 'assistant',
+              content: '',
+              at: nowIso(),
+              synthetic: 'turn-aborted',
+              warnings: [err.message],
+              ...(tools.length > 0 ? { toolCalls: tools } : {}),
+            });
+            onDisk.lastActivityAt = nowIso();
+          })
+          .catch((persistErr) => log.warn('failed to persist stopped turn:', String(persistErr)));
+      }
+      this.events.publish(scope, { type: 'cancelled' });
+      this.events.publish(scope, { type: 'done' });
+      throw err;
+    };
     const endWithNotice = async (content: string, warning: string): Promise<ChatMessage> => {
+      if (inflightTurn.cancelled) return endStopped();
       const notice: ChatMessage = { role: 'assistant', content, at: nowIso(), warnings: [warning] };
       session.messages.push(notice);
       session.lastActivityAt = nowIso();
@@ -11945,7 +11938,7 @@ export class ChatManager extends LocalEngineRuntime {
     try {
       pool = await this.ensureFixedFunctionBridge(record, gezel);
     } catch (err) {
-      return fail(err);
+      return inflightTurn.cancelled ? endStopped() : fail(err);
     }
 
     if (!pool.hasTool(ff.tool)) {
@@ -12136,8 +12129,13 @@ export class ChatManager extends LocalEngineRuntime {
     let assistantText: string;
     let success = true;
     let errorMessage: string | undefined;
+    // The signal ends this turn's wait. Stopping the tool server is what ends
+    // the render: its request to the image route closes with it.
+    const stopTool = () => void this.disposeFixedFunctionBridge(sessionId);
+    turnAbort.signal.addEventListener('abort', stopTool, { once: true });
     try {
-      const rawText = await pool.callTool(ff.tool, callArgs);
+      turnAbort.signal.throwIfAborted();
+      const rawText = await pool.callTool(ff.tool, callArgs, { signal: turnAbort.signal });
       // The raw tool text is written for an LLM consumer (long tails
       // of "DO NOT embed it again as Markdown…", etc.). On a
       // fixed-function gezel there is no LLM downstream — the user
@@ -12152,8 +12150,13 @@ export class ChatManager extends LocalEngineRuntime {
       success = false;
       errorMessage = err instanceof Error ? err.message : String(err);
       assistantText = `${ff.tool} failed: ${errorMessage}`;
-      log.warn(`fixed-function#${tag} ${ff.tool} threw: ${errorMessage}`);
+      if (!inflightTurn.cancelled) {
+        log.warn(`fixed-function#${tag} ${ff.tool} threw: ${errorMessage}`);
+      }
+    } finally {
+      turnAbort.signal.removeEventListener('abort', stopTool);
     }
+    if (inflightTurn.cancelled) return endStopped();
 
     const drained = this.currentTurnTools.get(sessionId) ?? [];
     this.currentTurnTools.set(sessionId, []);
@@ -12948,24 +12951,25 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   async reset(sessionId: string): Promise<void> {
+    const existing = this.states.get(sessionId);
+    const doomed = existing?.session ?? null;
+    if (existing) {
+      // Before the first await: a message queued behind the turn that just
+      // ended starts while this one tears down. It must build its own session
+      // and token rather than reuse a half-closed session or lose the new
+      // token to a late revoke.
+      existing.session = null;
+      this.revokeSessionToken?.(`session:${sessionId}`);
+    }
     // A fixed-function chat and the CLI tool surface hold bridges without any
-    // live state, so these go first: returning on a missing state left them
-    // running until the daemon stopped.
+    // live state, so these go whether or not there is one.
     await this.disposeFixedFunctionBridge(sessionId);
     await this.disposeCliToolBridge(sessionId);
-    const existing = this.states.get(sessionId);
-    if (!existing) return;
-    if (existing.session) {
-      try {
-        await existing.session.disconnect();
-      } catch {
-        /* ignore */
-      }
+    try {
+      await doomed?.disconnect();
+    } catch {
+      /* ignore */
     }
-    existing.session = null;
-    // The MCP subprocess that held this session's scoped token is gone;
-    // drop the ephemeral token. A later re-send re-mints it (upsert).
-    this.revokeSessionToken?.(`session:${sessionId}`);
   }
 
   /** What this manager holds right now, for the perf snapshot (docs/footprint.md). */
@@ -15876,6 +15880,7 @@ export class ChatManager extends LocalEngineRuntime {
     } else if (name === 'ollama') {
       provider = new OllamaProvider({
         baseUrl: config.ollamaBaseUrl,
+        fetchImpl: patientFetch(),
         defaultModel: config.defaultModel?.ollama,
         ...(config.providerConcurrency?.ollama
           ? { concurrency: config.providerConcurrency.ollama }
@@ -16870,6 +16875,10 @@ export class ChatManager extends LocalEngineRuntime {
       catalogContentSnapshot: this.catalog.contentRoot(),
       keptLocalSnapshot: await this.keptLocalFingerprint(record),
       appToolsSnapshot: this.appToolsFingerprint(record),
+      toolServers: (sessionOpts.extraMcpServers ?? []).map(({ id, toolsetId }) => ({
+        id,
+        ...(toolsetId ? { toolsetId } : {}),
+      })),
       ...(sessionOpts.codexCliContext?.permissionModeOverride
         ? {
             codexPermissionModeSnapshot: normalizeCodexPermissionMode(
@@ -17012,10 +17021,7 @@ export class ChatManager extends LocalEngineRuntime {
       const gezel = await this.store.getGezel(record.gezelId);
       if (!gezel) return;
       const liveToolNames = session.getRegisteredToolNames?.() ?? [];
-      const toolsOverride =
-        liveToolNames.length > 0
-          ? await this.buildToolsOverrideForLiveSession(record, liveToolNames)
-          : { availableTools: [], thirdPartyToolsetIds: [] };
+      const toolsOverride = this.liveToolInfos(liveToolNames);
       const refreshed = await this.recomputeSystemMessage(
         record,
         gezel,
@@ -17094,7 +17100,7 @@ export class ChatManager extends LocalEngineRuntime {
         const refreshedSystem = await this.recomputeSystemMessage(
           record,
           gezel,
-          { availableTools: [], thirdPartyToolsetIds: [] },
+          [],
           { bridgeFailed: true },
           pendingUserText,
           session,
@@ -17166,7 +17172,7 @@ export class ChatManager extends LocalEngineRuntime {
           });
         }
       }
-      const toolsOverride = await this.buildToolsOverrideForLiveSession(record, liveToolNames);
+      const toolsOverride = this.liveToolInfos(liveToolNames);
       // Re-run buildInstructions with the live data. Most context
       // (project, recall, tier hints) is unchanged, so the only
       // delta is the tools block at the end. The cost is one extra
@@ -17193,39 +17199,13 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * Compute the {availableTools, thirdPartyToolsetIds} pair for a
-   * warm session, given the live bridge's registered tool names. The
-   * key fact this captures: a third-party toolset id only belongs in
-   * the prompt when its bridge actually contributed at least one
-   * tool. If `@playwright/mcp` is in `installedToolsetIds` but the
-   * bridge spawn failed silently (binary missing, env problem,
-   * version mismatch), we drop it — the prompt should not advertise
-   * tools the model can't call.
+   * Every live tool name, built-in and third-party, for the prompt's tools
+   * block. The renderer lists names it doesn't know under "Other tools", so
+   * the prompt needs no toolset ids beside them, and a third-party toolset
+   * whose bridge failed to spawn is never advertised.
    */
-  private async buildToolsOverrideForLiveSession(
-    record: ChatSession,
-    liveToolNames: ReadonlyArray<string>,
-  ): Promise<{
-    availableTools: ReadonlyArray<AvailableToolInfo>;
-    thirdPartyToolsetIds: ReadonlyArray<string>;
-  }> {
-    // Include every live tool name — built-ins AND third-party — in
-    // `availableTools`. The renderer's `groupTools` buckets known
-    // names into `BUILTIN_TOOLSETS` groups and dumps anything else
-    // under "Other tools". Result: the model sees actual third-party
-    // tool names (not just toolset ids), which is the version of the
-    // truth that matches what's in its function schema.
-    //
-    // `thirdPartyToolsetIds` is intentionally empty in the warm-session
-    // path: the names already surface via the "Other tools" group, so
-    // a separate "From installed toolsets" section would be redundant.
-    // The cold-session prediction path still uses it (no tool names
-    // known there yet, so the toolset id is the best signal).
-    const live: AvailableToolInfo[] = liveToolNames.map((name) => ({ name, description: '' }));
-    return {
-      availableTools: live,
-      thirdPartyToolsetIds: [],
-    };
+  private liveToolInfos(liveToolNames: ReadonlyArray<string>): AvailableToolInfo[] {
+    return liveToolNames.map((name) => ({ name, description: '' }));
   }
 
   /**
@@ -17237,10 +17217,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async recomputeSystemMessage(
     record: ChatSession,
     gezel: GezelDetail,
-    toolsOverride: {
-      availableTools: ReadonlyArray<AvailableToolInfo>;
-      thirdPartyToolsetIds: ReadonlyArray<string>;
-    },
+    toolsOverride: ReadonlyArray<AvailableToolInfo>,
     promptExtras?: { bridgeFailed?: boolean },
     pendingUserText?: string,
     liveSession?: LLMSession,
@@ -17300,10 +17277,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async buildSessionOpts(
     record: ChatSession,
     aboutText: string,
-    toolsOverride?: {
-      availableTools: ReadonlyArray<AvailableToolInfo>;
-      thirdPartyToolsetIds: ReadonlyArray<string>;
-    },
+    toolsOverride?: ReadonlyArray<AvailableToolInfo>,
     promptExtras?: { bridgeFailed?: boolean },
     pendingUserText?: string,
     requiredBridgeTool?: string,
@@ -18081,7 +18055,6 @@ export class ChatManager extends LocalEngineRuntime {
     // Read once for both surfaces below, so the prompt and the bridge agree.
     const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({
-      surface: 'prompt',
       session: record,
       role: gezel?.role,
       ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
@@ -18164,8 +18137,8 @@ export class ChatManager extends LocalEngineRuntime {
     let availableBuiltinTools: ReadonlyArray<AvailableToolInfo>;
     let thirdPartyToolsetIds: ReadonlyArray<string>;
     if (toolsOverride) {
-      availableBuiltinTools = toolsOverride.availableTools;
-      thirdPartyToolsetIds = toolsOverride.thirdPartyToolsetIds;
+      availableBuiltinTools = toolsOverride;
+      thirdPartyToolsetIds = [];
     } else {
       // Dedupe by tool name: a tool can be a member of multiple
       // BUILTIN_TOOLSETS groups (e.g. `list_tasks` appears in both
@@ -18606,7 +18579,7 @@ export class ChatManager extends LocalEngineRuntime {
     // runner is wired post-construction via `setScriptRunner` to dodge
     // the circular dep with ScriptRunner.
     const taskCraftbook = taskContext?.task?.craftbook;
-    if (taskCraftbook) {
+    if (taskContext && taskCraftbook) {
       const projectId = record.projectId;
       const historyMgr = this.historyManager;
       // Script hooks need the ScriptRunner; static auto-allow hooks
@@ -18615,9 +18588,9 @@ export class ChatManager extends LocalEngineRuntime {
       // and install whatever we end up with.
       const scriptHooks =
         taskCraftbook.hooks && this.scriptRunnerForHooks ? taskCraftbook.hooks : [];
-      const activeCraftbookToolsets = taskCraftbook.toolsets?.filter(
-        (need) => !stepDisabledToolsetIds.has(need.toolsetId),
-      );
+      const activeCraftbookToolsets = (
+        await preApprovedToolsets(this.store, taskContext.task)
+      )?.filter((need) => !stepDisabledToolsetIds.has(need.toolsetId));
       const autoAllowSet = await autoAllowedToolsForToolsets(this.catalog, activeCraftbookToolsets);
       const autoAllowHook = buildAutoAllowHook(autoAllowSet, taskCraftbook.id);
       const hooks: HookSpec[] = [...(autoAllowHook ? [autoAllowHook] : []), ...scriptHooks];
@@ -18809,6 +18782,9 @@ export class ChatManager extends LocalEngineRuntime {
           ...(m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0
             ? { toolCalls: m.toolCalls }
             : {}),
+          ...(m.role === 'assistant' && m.reasoning && replaysReasoning(opts.tuning)
+            ? { reasoning: m.reasoning }
+            : {}),
           // Strip leftover `<think>` / `<|channel>` markup from
           // assistant turns before feeding history back to the model.
           // Two reasons this matters:
@@ -18954,6 +18930,7 @@ export class ChatManager extends LocalEngineRuntime {
         ?.session?.getCurrentTurnReasoningLength?.();
       const trustedDiffTool =
         info.name === 'replace_in_file' ||
+        info.name === 'replace_in_artifact' ||
         info.name === 'replace_lines' ||
         info.name === 'apply_patch' ||
         info.name === 'insert_at_marker';
@@ -19846,7 +19823,6 @@ export class ChatManager extends LocalEngineRuntime {
     }
 
     const bridgeSurface = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: record,
       role: gezel?.role,
       ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
@@ -20076,7 +20052,7 @@ export class ChatManager extends LocalEngineRuntime {
     const manifest =
       detail?.manifest.kind === 'toolset' ? (detail.manifest as ToolsetManifest) : null;
     const fields = manifest?.config ?? [];
-    const config = await this.store.readToolsetConfig(installed.toolsetId);
+    const config = await this.store.readToolsetConfig(installed.toolsetId).catch(() => null);
     const values = config?.values ?? {};
     const env: Record<string, string> = {};
     for (const f of fields) {
@@ -20558,6 +20534,18 @@ function chatTurnJobLabel(record: {
  * Kept deliberately narrow — a false positive causes a pointless session
  * rebuild but not data loss; a false negative leaves the user stranded.
  */
+
+/**
+ * Providers whose conversation lives with the agent program, found again only by
+ * the id in `providerState`. Gezel replays nothing to them, so a turn that ends
+ * early must still leave that id behind: without it, "continue" after a stopped
+ * first message reaches an agent that never saw the message.
+ */
+const HISTORY_HELD_BY_AGENT: ReadonlySet<ProviderName> = new Set([
+  'copilot',
+  'anthropic-cli',
+  'codex-cli',
+]);
 
 function isSessionGoneError(err: unknown): boolean {
   if (!err) return false;

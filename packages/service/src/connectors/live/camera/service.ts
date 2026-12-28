@@ -111,7 +111,6 @@ export class CameraService implements LiveAdapter {
       if (!cameraSimulatorEnabled()) {
         throw new LiveAdapterError(
           'The simulated camera is only available with GEZEL_CAMERA_SIMULATOR set.',
-          true,
         );
       }
       // GEZEL_CAMERA_SIMULATOR_START skips ahead in the scene (seconds), so
@@ -124,7 +123,7 @@ export class CameraService implements LiveAdapter {
       );
     }
     const ffmpeg = await (this.opts.locateFfmpeg ?? locateFfmpeg)();
-    if (!ffmpeg) throw new LiveAdapterError(FFMPEG_MISSING_TEXT, true);
+    if (!ffmpeg) throw new LiveAdapterError(FFMPEG_MISSING_TEXT);
     return new FfmpegFrameSource({
       ffmpegPath: ffmpeg.path,
       backend: spec.backend,
@@ -181,7 +180,7 @@ export class CameraService implements LiveAdapter {
   async run(ctx: LiveRunContext): Promise<void> {
     const config = parseCameraBindingConfig(ctx.binding.config);
     if (!config.device) {
-      throw new LiveAdapterError('Pick a camera in this connection’s settings.', true);
+      throw new LiveAdapterError('Pick a camera in this connection’s settings.');
     }
     const projectId = ctx.project.id;
     const bindingId = ctx.binding.id;

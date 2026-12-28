@@ -388,7 +388,6 @@ export async function judgeOutcomeVisual(
   spec: BenchJudgeSpec,
   sheetPath: string,
   glbSha256: string,
-  options: { readonly skipIdentify?: boolean } = {},
 ): Promise<JudgedOutcomeRecord> {
   const base = {
     kind: 'meshbench-verdict' as const,
@@ -407,11 +406,9 @@ export async function judgeOutcomeVisual(
   );
   try {
     const [identification, verdict] = await Promise.all([
-      options.skipIdentify
-        ? Promise.resolve(undefined)
-        : askTwice(identifier, identifyPrompt(choices), identifySchema(choices), pictures, (raw) =>
-            readIdentification(raw, input.sheetCode!, input.identify!.answer, choices),
-          ),
+      askTwice(identifier, identifyPrompt(choices), identifySchema(choices), pictures, (raw) =>
+        readIdentification(raw, input.sheetCode!, input.identify!.answer, choices),
+      ),
       askTwice(
         judge,
         verdictPrompt(spec, input.context, input.checklist),
@@ -420,7 +417,7 @@ export async function judgeOutcomeVisual(
         (raw) => readVerdict(raw, input.sheetCode!, input.checklist!),
       ),
     ]);
-    return { ...base, ...(identification ? { identification } : {}), verdict };
+    return { ...base, identification, verdict };
   } catch (error) {
     return { ...base, error: error instanceof Error ? error.message : String(error) };
   }

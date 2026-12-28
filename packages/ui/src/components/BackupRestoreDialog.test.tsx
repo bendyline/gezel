@@ -135,6 +135,18 @@ describe('BackupRestoreDialog — backing up', () => {
     ).toBeInTheDocument();
   });
 
+  it('says why a backup stopped, instead of looking as if nothing happened', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getStorageJob).mockResolvedValue(
+      job({ kind: 'backup', status: 'error', error: 'No backup was made, because a file is open' }),
+    );
+    await open();
+    await user.click(await screen.findByRole('button', { name: /Choose where to save/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No backup was made/);
+    expect(screen.queryByText(/Saved to/)).not.toBeInTheDocument();
+  });
+
   it('does nothing when the save dialog is dismissed', async () => {
     const user = userEvent.setup();
     chooseSavePath.mockResolvedValue({});
@@ -321,7 +333,7 @@ describe('BackupRestoreDialog — restoring', () => {
   it('says why a restore stopped', async () => {
     const user = userEvent.setup();
     vi.mocked(api.getStorageJob).mockResolvedValue(
-      job({ kind: 'restore', status: 'error', error: '1 shared document(s) could not be written' }),
+      job({ kind: 'restore', status: 'error', error: '1 item(s) could not be written' }),
     );
     await open({ tab: 'restore' });
     await user.click(await screen.findByRole('button', { name: /Choose a backup file/ }));

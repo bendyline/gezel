@@ -175,7 +175,6 @@ cmake -S "$src" -B "$build_dir" "${cmake_flags[@]}"
 # Metal build that had taken 6 minutes took 82. Elsewhere the cap comes from
 # cores and RAM, as llama-cpp's Darwin branch does. Override with
 # SD_BUILD_JOBS=N.
-jobs_flag="-j"
 if [[ -n "${SD_BUILD_JOBS:-}" ]]; then
   jobs_flag="-j${SD_BUILD_JOBS}"
 elif [[ "$os" == "Linux" && "$backend" == "cuda" ]]; then

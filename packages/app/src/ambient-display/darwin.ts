@@ -2,19 +2,10 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { AmbientCapability, SavedWallpaper } from './index.js';
 
-const defaultExec = promisify(execFile);
+const exec = promisify(execFile);
 
 const OSASCRIPT = '/usr/bin/osascript';
 const EXEC_TIMEOUT_MS = 10_000;
-
-/** Test seam: inject exec; production uses the real one. */
-export interface DarwinAmbientDeps {
-  exec?: (
-    command: string,
-    args: readonly string[],
-    opts?: { timeout?: number },
-  ) => Promise<{ stdout: string; stderr: string }>;
-}
 
 export function escapeAppleScript(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -47,14 +38,11 @@ export function isAutomationDenied(error: unknown): boolean {
 const AUTOMATION_HELP =
   'Gezel is not allowed to control System Events. Allow it under System Settings → Privacy & Security → Automation, then try again.';
 
-export async function capability(_deps?: DarwinAmbientDeps): Promise<AmbientCapability> {
+export async function capability(): Promise<AmbientCapability> {
   return { supported: true, canRestore: true };
 }
 
-export async function getCurrentWallpaper(
-  deps?: DarwinAmbientDeps,
-): Promise<SavedWallpaper['value'] | null> {
-  const exec = deps?.exec ?? defaultExec;
+export async function getCurrentWallpaper(): Promise<SavedWallpaper['value'] | null> {
   try {
     const { stdout } = await exec(OSASCRIPT, ['-e', buildGetScript()], {
       timeout: EXEC_TIMEOUT_MS,
@@ -69,8 +57,7 @@ export async function getCurrentWallpaper(
   }
 }
 
-export async function setWallpaper(imagePath: string, deps?: DarwinAmbientDeps): Promise<void> {
-  const exec = deps?.exec ?? defaultExec;
+export async function setWallpaper(imagePath: string): Promise<void> {
   try {
     await exec(OSASCRIPT, ['-e', buildSetScript(imagePath)], { timeout: EXEC_TIMEOUT_MS });
   } catch (error) {
@@ -79,10 +66,7 @@ export async function setWallpaper(imagePath: string, deps?: DarwinAmbientDeps):
   }
 }
 
-export async function restoreWallpaper(
-  saved: SavedWallpaper,
-  deps?: DarwinAmbientDeps,
-): Promise<void> {
+export async function restoreWallpaper(saved: SavedWallpaper): Promise<void> {
   if (typeof saved.value !== 'string') return;
-  await setWallpaper(saved.value, deps);
+  await setWallpaper(saved.value);
 }

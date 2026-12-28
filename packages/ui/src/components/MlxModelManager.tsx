@@ -72,7 +72,6 @@ const TAG_TOOLTIPS: Record<string, string> = {
 
 interface Props {
   onModelsChanged?: () => void;
-  compact?: boolean;
 }
 
 type CategoryTab = ChatModelCategory | 'all';
@@ -83,7 +82,7 @@ type CategoryTab = ChatModelCategory | 'all';
  * same memory-budget filter — pointed at /api/mlx/* with the `mlx`
  * source block.
  */
-export function MlxModelManager({ onModelsChanged, compact = false }: Props) {
+export function MlxModelManager({ onModelsChanged }: Props) {
   const {
     modelsLoading,
     models,
@@ -92,9 +91,7 @@ export function MlxModelManager({ onModelsChanged, compact = false }: Props) {
     unrecognized,
     installs,
     installWarning,
-    setInstallWarning,
     installError,
-    setInstallError,
     installMismatch,
     setInstallMismatch,
     toDelete,
@@ -199,13 +196,10 @@ export function MlxModelManager({ onModelsChanged, compact = false }: Props) {
 
       {!addOpen && installNotices}
 
-      {!compact && <SharedModelMigrationPanel engine="mlx" onModelsChanged={onModelsChanged} />}
+      <SharedModelMigrationPanel engine="mlx" onModelsChanged={onModelsChanged} />
 
       <div className="ollama-section">
-        <ModelListHeading
-          title={compact ? 'Models on this device' : 'Local models'}
-          onAdd={() => setAddOpen(true)}
-        />
+        <ModelListHeading title="Local models" onAdd={() => setAddOpen(true)} />
         {modelsError && <p className="error">{modelsError}</p>}
         {!modelsLoading && !modelsError && models.length === 0 && (
           <p className="muted small">No models on this device yet.</p>

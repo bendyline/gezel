@@ -44,8 +44,6 @@ export interface TuningPanelProps {
    * and summary rows.
    */
   scopeLabel?: string;
-  /** Disable the form (e.g. while a parent is loading). */
-  disabled?: boolean;
   /**
    * Active tuning-profile id (from gezel frontmatter `tuningProfile`).
    * When provided, renders a read-only header chip showing which profile
@@ -61,7 +59,6 @@ export function TuningPanel({
   inherited,
   onSave,
   scopeLabel = 'this scope',
-  disabled,
   tuningProfileId,
 }: TuningPanelProps) {
   const baseSchema = useMemo(() => tuningSchemaForProvider(provider), [provider]);
@@ -190,7 +187,7 @@ export function TuningPanel({
       </div>
       <GezelJsonEditor schema={schema} value={draft} onChange={handleChange} density="compact" />
       <div className="tuning-panel-actions" style={{ marginTop: '0.5rem' }}>
-        <button type="button" onClick={persist} disabled={disabled || saving}>
+        <button type="button" onClick={persist} disabled={saving}>
           {saving
             ? 'Saving…'
             : hasOverride
@@ -201,7 +198,7 @@ export function TuningPanel({
           <button
             type="button"
             onClick={resetToDefaults}
-            disabled={disabled || saving}
+            disabled={saving}
             className="muted"
             style={{ marginLeft: '0.5rem' }}
           >

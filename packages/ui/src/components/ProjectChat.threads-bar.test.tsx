@@ -1,4 +1,4 @@
-import type { ChatEventEnvelope, GezelSummary, ProjectDetail } from '@bendyline/gezel';
+import type { GezelSummary, ProjectDetail } from '@bendyline/gezel';
 import { render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,22 +10,10 @@ import * as primitivesMock from '../test-utils/primitivesMock.js';
  * the project turned it on in Project Settings.
  */
 
-const stream = vi.hoisted(() => ({
-  async *consume(): AsyncGenerator<ChatEventEnvelope> {
-    await new Promise<void>(() => {});
-  },
-}));
-
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 vi.mock('../primitives/index.js', () => primitivesMock);
-vi.mock('../shared-chat-events.js', () => ({
-  streamSharedProjectChatEvents: () => stream.consume(),
-}));
-vi.mock('./GezelIcon.js', () => ({ GezelIcon: () => <span /> }));
-vi.mock('../views/tasks/NewTaskDialog.js', () => ({ NewTaskDialog: () => null }));
 vi.mock('./ProjectTimeline.js', () => ({ ProjectTimeline: () => <div data-testid="timeline" /> }));
 vi.mock('./SessionSwitcher.js', () => ({ SessionSwitcher: () => null }));
-vi.mock('./FolderTreeSwitcher.js', () => ({ FolderTreeSwitcher: () => null }));
 vi.mock('./ChatComposer.js', () => ({ ChatComposer: () => <div data-testid="chat-composer" /> }));
 vi.mock('./ChatPillRow.js', () => ({ ChatPillRow: () => <div data-testid="threads-bar" /> }));
 vi.mock('./ChatReferences.js', () => ({

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { createLogger } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import {
+  type OwnedSecretStore,
   SecretBackendUnavailableError,
-  type SecretStore,
   SecretStoreCorruptError,
   deviceIdentityScope,
 } from '@bendyline/gezel-inference/internal/secrets/types';
@@ -13,22 +13,6 @@ import { FileSecretStore } from './file-store.js';
 import { KeyringSecretStore, probeKeyringAvailable } from './keyring-store.js';
 
 const log = createLogger('secrets');
-
-export { FileSecretStore } from './file-store.js';
-export { MemorySecretStore } from './memory-store.js';
-export { KeyringSecretStore } from './keyring-store.js';
-export type {
-  SecretStore,
-  SecretKey,
-  SecretStoreBackend,
-  ProviderCredentialName,
-} from '@bendyline/gezel-inference/internal/secrets/types';
-export {
-  SecretBackendUnavailableError,
-  SecretStoreCorruptError,
-  stringifySecretKey,
-  toolsetKeyPrefix,
-} from '@bendyline/gezel-inference/internal/secrets/types';
 
 export interface OpenSecretStoreOptions {
   /** Force the file-backed fallback. Used in tests + explicit dev opt-out. */
@@ -45,7 +29,7 @@ export interface OpenSecretStoreOptions {
 export async function openSecretStore(
   home: string,
   opts: OpenSecretStoreOptions = {},
-): Promise<SecretStore> {
+): Promise<OwnedSecretStore> {
   const identityScope = deviceIdentityScope(home);
   const keyringProbe = opts.keyringProbe ?? probeKeyringAvailable;
   const markerPath = join(home, 'secrets.backend');

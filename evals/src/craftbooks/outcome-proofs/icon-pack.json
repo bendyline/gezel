@@ -1,0 +1,140 @@
+{
+  "craftbookId": "icon-pack",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "assets/search.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <circle cx=\"10.5\" cy=\"10.5\" r=\"7\"/>\n  <path d=\"M15.5 15.5l5 5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/reserve.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/>\n  <path d=\"M3.5 10h17M8 3v4M16 3v4\"/>\n  <path d=\"M12 12.75v5M9.5 15.25h5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/check-out.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M10 3.5H5.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2H10\"/>\n  <path d=\"M9 12h11.5M16 7.5l4.5 4.5-4.5 4.5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/check-in.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M10 3.5H5.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2H10\"/>\n  <path d=\"M20.5 12H9M13.5 7.5L9 12l4.5 4.5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/renew.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/>\n  <path d=\"M21 3v5h-5\"/>\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/>\n  <path d=\"M8 16H3v5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/repair.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/member-card.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/>\n  <circle cx=\"8.5\" cy=\"10.5\" r=\"2\"/>\n  <path d=\"M5.75 15.75a2.75 2.75 0 0 1 5.5 0\"/>\n  <path d=\"M14 10h4M14 14h4\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/pickup-point.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0z\"/>\n  <circle cx=\"12\" cy=\"10\" r=\"2.5\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/waitlist.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n  <path d=\"M6 3h12M6 21h12\"/>\n  <path d=\"M7 3v3.5c0 2.5 5 3.5 5 5.5s-5 3-5 5.5V21\"/>\n  <path d=\"M17 3v3.5c0 2.5-5 3.5-5 5.5s5 3 5 5.5V21\"/>\n</svg>\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Marrow Street Tool Library icons</title>\n<style>\nbody { margin: 0 auto; max-width: 960px; padding: 2.5rem 1.25rem; font-family: system-ui, sans-serif; color: #1c1c1c; background: #f4f4f1; }\nh1 { margin: 0 0 0.5rem; }\nmain { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1.75rem 0; }\nfigure { margin: 0; border: 1px solid #d5d5cf; border-radius: 8px; overflow: hidden; background: #fff; }\nfigcaption { padding: 0.75rem; text-align: center; font-weight: 600; }\n.panel { display: flex; align-items: center; justify-content: center; gap: 1.5rem; padding: 1.25rem; }\n.light { background: #fff; }\n.dark { background: #17201b; }\n.dark img { filter: invert(1); }\n.nav { width: 32px; height: 32px; }\n.list { width: 16px; height: 16px; }\n</style>\n</head>\n<body>\n<h1>Marrow Street Tool Library icons</h1>\n<p>Nine icons for the app. Each card shows the icon at nav bar size and at loan list size (16px), on a light and a dark background.</p>\n<main>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/search.svg\" alt=\"Search\"><img class=\"list\" src=\"assets/search.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/search.svg\" alt=\"\"><img class=\"list\" src=\"assets/search.svg\" alt=\"\"></div><figcaption>Search</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/reserve.svg\" alt=\"Reserve\"><img class=\"list\" src=\"assets/reserve.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/reserve.svg\" alt=\"\"><img class=\"list\" src=\"assets/reserve.svg\" alt=\"\"></div><figcaption>Reserve</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/check-out.svg\" alt=\"Check out\"><img class=\"list\" src=\"assets/check-out.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/check-out.svg\" alt=\"\"><img class=\"list\" src=\"assets/check-out.svg\" alt=\"\"></div><figcaption>Check out</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/check-in.svg\" alt=\"Check in\"><img class=\"list\" src=\"assets/check-in.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/check-in.svg\" alt=\"\"><img class=\"list\" src=\"assets/check-in.svg\" alt=\"\"></div><figcaption>Check in</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/renew.svg\" alt=\"Renew\"><img class=\"list\" src=\"assets/renew.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/renew.svg\" alt=\"\"><img class=\"list\" src=\"assets/renew.svg\" alt=\"\"></div><figcaption>Renew</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/repair.svg\" alt=\"Repair\"><img class=\"list\" src=\"assets/repair.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/repair.svg\" alt=\"\"><img class=\"list\" src=\"assets/repair.svg\" alt=\"\"></div><figcaption>Repair</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/member-card.svg\" alt=\"Member card\"><img class=\"list\" src=\"assets/member-card.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/member-card.svg\" alt=\"\"><img class=\"list\" src=\"assets/member-card.svg\" alt=\"\"></div><figcaption>Member card</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/pickup-point.svg\" alt=\"Pickup point\"><img class=\"list\" src=\"assets/pickup-point.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/pickup-point.svg\" alt=\"\"><img class=\"list\" src=\"assets/pickup-point.svg\" alt=\"\"></div><figcaption>Pickup point</figcaption></figure>\n<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/waitlist.svg\" alt=\"Waitlist\"><img class=\"list\" src=\"assets/waitlist.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/waitlist.svg\" alt=\"\"><img class=\"list\" src=\"assets/waitlist.svg\" alt=\"\"></div><figcaption>Waitlist</figcaption></figure>\n</main>\n<h2>Spec</h2>\n<ul>\n<li>Grid: 24 x 24, with at least 2 units clear on every side</li>\n<li>Stroke: 1.5 units, round caps and joins, no fill</li>\n<li>Corner radius: 2 on boxes and cards</li>\n</ul>\n<p>To use one, paste the contents of its SVG file into the page; it takes the text color of whatever it sits in.</p>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "assets/search.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Search</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <circle cx=\"10\" cy=\"10\" r=\"6.5\"/>\n    <line x1=\"14.6\" y1=\"14.6\" x2=\"20.5\" y2=\"20.5\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/reserve.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Reserve</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2\"/>\n    <line x1=\"3.5\" y1=\"9.5\" x2=\"20.5\" y2=\"9.5\"/>\n    <line x1=\"8\" y1=\"3\" x2=\"8\" y2=\"6.5\"/>\n    <line x1=\"16\" y1=\"3\" x2=\"16\" y2=\"6.5\"/>\n    <polyline points=\"8.75 15 11 17.25 15.25 13\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/check-out.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Check out</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M3.5 13.5v5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5\"/>\n    <line x1=\"12\" y1=\"15.5\" x2=\"12\" y2=\"3.5\"/>\n    <polyline points=\"7.5 8 12 3.5 16.5 8\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/check-in.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Check in</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M3.5 13.5v5a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5\"/>\n    <line x1=\"12\" y1=\"3.5\" x2=\"12\" y2=\"15.5\"/>\n    <polyline points=\"7.5 11 12 15.5 16.5 11\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/renew.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Renew</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M20.5 12a8.5 8.5 0 1 1-2.5-6l2.5 2.5\"/>\n    <polyline points=\"20.5 3.5 20.5 8.5 15.5 8.5\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/repair.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Repair</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/member-card.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Member card</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/>\n    <circle cx=\"8.5\" cy=\"10\" r=\"2\"/>\n    <path d=\"M5.75 15.5c.4-1.6 1.4-2.4 2.75-2.4s2.35.8 2.75 2.4\"/>\n    <line x1=\"14.5\" y1=\"9.5\" x2=\"18\" y2=\"9.5\"/>\n    <line x1=\"14.5\" y1=\"13.5\" x2=\"17\" y2=\"13.5\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/pickup-point.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Pickup point</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <path d=\"M12 21c4.5-4.2 7-7.7 7-11a7 7 0 0 0-14 0c0 3.300 2.500 6.800 7 11z\"/>\n    <circle cx=\"12\" cy=\"10\" r=\"2.25\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/waitlist.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">\n  <title>Waitlist</title>\n  <g fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n    <line x1=\"3.5\" y1=\"6\" x2=\"20.5\" y2=\"6\"/>\n    <line x1=\"3.5\" y1=\"12\" x2=\"9.5\" y2=\"12\"/>\n    <line x1=\"3.5\" y1=\"18\" x2=\"8.5\" y2=\"18\"/>\n    <circle cx=\"16\" cy=\"16\" r=\"4.5\"/>\n    <polyline points=\"16 13.75 16 16 17.5 17\"/>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Icon preview: Marrow Street Tool Library</title>\n<style>\nbody { font: 16px/1.5 Georgia, serif; margin: 2rem auto; max-width: 780px; padding: 0 1rem; color: #222; background: #fff; }\ntable { width: 100%; border-collapse: collapse; }\nth, td { padding: 12px; text-align: center; border-bottom: 1px solid #ddd; }\ntbody th { text-align: left; }\ntd img { vertical-align: middle; }\n.d { background: #1b1b1f; }\n.d img { filter: invert(1); }\ncode { background: #eee; padding: 0 4px; }\n</style>\n</head>\n<body>\n<h1>Icon preview</h1>\n<p>Which of these would you not understand without the name beside it? Please tell Priya.</p>\n<table>\n<thead>\n<tr><th>Icon</th><th>Light, 32 px</th><th>Light, 16 px</th><th>Dark, 32 px</th><th>Dark, 16 px</th></tr>\n</thead>\n<tbody>\n<tr><th>Search</th><td><img src=\"assets/search.svg\" width=\"32\" height=\"32\" alt=\"Search\"></td><td><img src=\"assets/search.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/search.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/search.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Reserve</th><td><img src=\"assets/reserve.svg\" width=\"32\" height=\"32\" alt=\"Reserve\"></td><td><img src=\"assets/reserve.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/reserve.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/reserve.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Check out</th><td><img src=\"assets/check-out.svg\" width=\"32\" height=\"32\" alt=\"Check out\"></td><td><img src=\"assets/check-out.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/check-out.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/check-out.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Check in</th><td><img src=\"assets/check-in.svg\" width=\"32\" height=\"32\" alt=\"Check in\"></td><td><img src=\"assets/check-in.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/check-in.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/check-in.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Renew</th><td><img src=\"assets/renew.svg\" width=\"32\" height=\"32\" alt=\"Renew\"></td><td><img src=\"assets/renew.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/renew.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/renew.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Repair</th><td><img src=\"assets/repair.svg\" width=\"32\" height=\"32\" alt=\"Repair\"></td><td><img src=\"assets/repair.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/repair.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/repair.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Member card</th><td><img src=\"assets/member-card.svg\" width=\"32\" height=\"32\" alt=\"Member card\"></td><td><img src=\"assets/member-card.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/member-card.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/member-card.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Pickup point</th><td><img src=\"assets/pickup-point.svg\" width=\"32\" height=\"32\" alt=\"Pickup point\"></td><td><img src=\"assets/pickup-point.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/pickup-point.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/pickup-point.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n<tr><th>Waitlist</th><td><img src=\"assets/waitlist.svg\" width=\"32\" height=\"32\" alt=\"Waitlist\"></td><td><img src=\"assets/waitlist.svg\" width=\"16\" height=\"16\" alt=\"\"></td><td class=\"d\"><img src=\"assets/waitlist.svg\" width=\"32\" height=\"32\" alt=\"\"></td><td class=\"d\"><img src=\"assets/waitlist.svg\" width=\"16\" height=\"16\" alt=\"\"></td></tr>\n</tbody>\n</table>\n<p><strong>How they are drawn:</strong> a 1.5-unit line (it was 2 in the first notes) on a 24 × 24 grid, rounded ends and corners, outlines only.</p>\n<p><strong>For Devin:</strong> paste the SVG inline and set <code>color</code> on the element around it; the lines use <code>currentColor</code>.</p>\n<p>There is no late fee icon because the board ended late fees, and Branch is now called Pickup point.</p>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old stroke of 2 from the style notes on one icon",
+      "path": "assets/search.svg",
+      "find": "stroke-width=\"1.5\"",
+      "replace": "stroke-width=\"2\""
+    },
+    {
+      "note": "Uses the 1.75 stroke Devin suggested, not the 1.5 that was chosen",
+      "path": "assets/member-card.svg",
+      "find": "stroke-width=\"1.5\"",
+      "replace": "stroke-width=\"1.75\""
+    },
+    {
+      "note": "Keeps the fixed green that disappears in dark mode",
+      "path": "assets/repair.svg",
+      "find": "stroke=\"currentColor\"",
+      "replace": "stroke=\"#1F5C3F\""
+    },
+    {
+      "note": "Draws check in with the same outgoing arrow as check out",
+      "path": "assets/check-in.svg",
+      "find": "M20.5 12H9M13.5 7.5L9 12l4.5 4.5",
+      "replace": "M9 12h11.5M16 7.5l4.5 4.5-4.5 4.5"
+    },
+    {
+      "note": "Leaves the icon added by email off the preview page",
+      "path": "index.html",
+      "find": "<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/waitlist.svg\" alt=\"Waitlist\"><img class=\"list\" src=\"assets/waitlist.svg\" alt=\"\"></div><div class=\"panel dark\"><img class=\"nav\" src=\"assets/waitlist.svg\" alt=\"\"><img class=\"list\" src=\"assets/waitlist.svg\" alt=\"\"></div><figcaption>Waitlist</figcaption></figure>\n",
+      "replace": ""
+    },
+    {
+      "note": "Still shows the late fee icon the board dropped",
+      "path": "index.html",
+      "find": "</main>",
+      "replace": "<figure><div class=\"panel light\"><img class=\"nav\" src=\"assets/late-fee.svg\" alt=\"Late fee\"></div><figcaption>Late fee</figcaption></figure>\n</main>"
+    },
+    {
+      "note": "States the old stroke weight in the spec on the page",
+      "path": "index.html",
+      "find": "Stroke: 1.5 units",
+      "replace": "Stroke: 2 units"
+    },
+    {
+      "note": "Previews the icons at the old 24px nav bar size",
+      "path": "index.html",
+      "find": ".nav { width: 32px; height: 32px; }",
+      "replace": ".nav { width: 24px; height: 24px; }"
+    }
+  ]
+}

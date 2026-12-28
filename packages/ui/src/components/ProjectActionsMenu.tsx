@@ -17,10 +17,6 @@ interface ProjectActionProps {
   onChanged?: (project: Project) => void;
 }
 
-interface ProjectActionsMenuProps extends ProjectActionProps {
-  align?: 'start' | 'center' | 'end';
-}
-
 function useProjectActions({ project, onDeleted, onChanged }: ProjectActionProps) {
   const [confirming, setConfirming] = useState(false);
   const [removeWorkspace, setRemoveWorkspace] = useState(false);
@@ -262,8 +258,7 @@ export function ProjectActionsMenu({
   hasError = false,
   onDeleted,
   onChanged,
-  align = 'end',
-}: ProjectActionsMenuProps) {
+}: ProjectActionProps) {
   const actions = useProjectActions({ project, onDeleted, onChanged });
 
   return (
@@ -285,7 +280,7 @@ export function ProjectActionsMenu({
           </button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content className="app-nav-menu" sideOffset={4} align={align}>
+          <DropdownMenu.Content className="app-nav-menu" sideOffset={4} align="end">
             <ProjectMenuItems actions={actions} hasError={hasError} kind="dropdown" />
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

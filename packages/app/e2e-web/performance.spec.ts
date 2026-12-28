@@ -11,14 +11,13 @@ test('a real task editor becomes idle and saves an edit across navigation', asyn
   daemon,
   world,
 }) => {
-  test.skip(!world, 'requires the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   await gotoHome(page);
   // A running task opens on Chat; its description is edited on Task.
   const taskView = page
     .getByRole('group', { name: 'Task view' })
     .getByRole('button', { name: 'Task', exact: true });
-  await openTask(page, world!.taskRefs[0]!);
+  await openTask(page, world.taskRefs[0]!);
   await taskView.click();
   const editor = page.locator('.task-description-editor [contenteditable="true"]').first();
   await expect(editor).toBeVisible();
@@ -36,9 +35,9 @@ test('a real task editor becomes idle and saves an edit across navigation', asyn
   await editor.fill('Performance regression: keep this description');
   await openAreaView(page, 'settings');
   await expect
-    .poll(async () => (await client.getTaskByRef(world!.taskRefs[0]!)).description)
+    .poll(async () => (await client.getTaskByRef(world.taskRefs[0]!)).description)
     .toContain('Performance regression: keep this description');
-  await openTask(page, world!.taskRefs[0]!);
+  await openTask(page, world.taskRefs[0]!);
   await taskView.click();
   await expect(editor).toContainText('Performance regression: keep this description');
   await cdp.detach();
@@ -49,13 +48,12 @@ test('hundreds of plain messages share attachment reads, including on older page
   daemon,
   world,
 }) => {
-  test.skip(!world, 'requires the seeded world');
   const path = join(
     daemon.home,
     'gezels',
-    world!.gezelIds.ada,
+    world.gezelIds.ada,
     'sessions',
-    `${world!.sessionId}.json`,
+    `${world.sessionId}.json`,
   );
   const original = await readFile(path, 'utf8');
   const session = JSON.parse(original);
@@ -69,7 +67,7 @@ test('hundreds of plain messages share attachment reads, including on older page
   let attachmentReads = 0;
   page.on('request', (request) => {
     if (
-      new URL(request.url()).pathname === `/api/projects/${world!.projectId}/attachments` &&
+      new URL(request.url()).pathname === `/api/projects/${world.projectId}/attachments` &&
       request.method() === 'GET'
     )
       attachmentReads++;
@@ -78,7 +76,7 @@ test('hundreds of plain messages share attachment reads, including on older page
     await writeFile(path, JSON.stringify(session));
     await gotoHome(page);
     attachmentReads = 0;
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
     // Home can still show the same messages while the project mounts. The
     // project then renders its first page before its trailing read finishes;
     // pagination ignores scrolls until that initial load is complete.

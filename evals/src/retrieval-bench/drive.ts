@@ -17,7 +17,6 @@ export interface DriveOptions {
   mode: RetrievalMode;
   /** Measured rounds per query; round 1 is judged, every round feeds latency. */
   rounds: number;
-  surfaces?: readonly RetrievalTraceSurface[];
   /** This arm's relevance model (absent: the daemon's setting, which the bench leaves off). */
   relevanceModel?: RelevanceModelOverride;
   log: (line: string) => void;
@@ -62,7 +61,6 @@ export async function driveRetrievalBench(
 
   for (const query of queries) {
     for (const surface of query.surfaces) {
-      if (opts.surfaces && !opts.surfaces.includes(surface)) continue;
       let first: RetrievalPreviewResponse | null = null;
       let firstKept = '';
       for (let round = 0; round < opts.rounds; round++) {

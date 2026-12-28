@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { MAX_RESTART_RESUMES, type Task, type TaskCraftbookStep } from '@bendyline/gezel';
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import type { ProviderName } from '@bendyline/gezel-inference/internal/providers/types';
-import { MACHINE_SHARED_MARKER } from '@bendyline/gezel/paths';
+import { MACHINE_SHARED_MARKER, projectTaskFile } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 import { FakeDispatcher, fixtureCraftbook } from '../test-support/task-runner-fakes.js';
 import { TaskManager } from './manager.js';
 import type { QuotaReserveHold } from './night-quota-gate.js';
@@ -686,6 +687,46 @@ describe('TaskRunner — dispatch + FIFO', () => {
 
     expect(dispatcher.dispatches).toHaveLength(2);
     expect(runner.snapshot().pendingCount).toBe(2);
+  });
+
+  // Read as deleted, a task whose file another program had open lost its
+  // queued step for good, or had the turn it was in the middle of canceled.
+  it('keeps the queued step and the running turn of a task whose file would not open', async () => {
+    await seedReviewBatches(1);
+    const file = projectTaskFile(home, 'p1', 1);
+    const dispatcher = new FakeDispatcher(new Map([['bea', 'copilot']]));
+    dispatcher.setProvider('copilot', new ProviderQueue({ concurrency: 10 }));
+    const runner = new TaskRunner({ store, dispatcher });
+    runner.enqueueHandoff({ taskRef: 'p1/1', stepId: 'review', gezelId: 'bea', projectId: 'p1' });
+
+    await whileFileWontOpen(file, () => runner.tick());
+    expect(dispatcher.dispatches).toHaveLength(0);
+    expect(runner.snapshot().pendingCount).toBe(1);
+
+    await runner.tick();
+    expect(dispatcher.dispatches).toHaveLength(1);
+
+    await whileFileWontOpen(file, () => runner.tick());
+    expect(dispatcher.cancelledSessionIds).toEqual([]);
+  });
+
+  it('still counts a fanout sibling whose task file would not open', async () => {
+    await seedReviewBatches(2, 'p1/99');
+    const dispatcher = pooledMlxDispatcher();
+    dispatcher.getPooledProviderQueueSummary = pooledMlx(1);
+    const runner = new TaskRunner({ store, dispatcher });
+    for (const num of [1, 2]) {
+      runner.enqueueHandoff({
+        taskRef: `p1/${num}`,
+        stepId: 'review',
+        gezelId: 'bea',
+        projectId: 'p1',
+      });
+    }
+    await runner.tick();
+    dispatcher.activeSessionIds.clear();
+    await whileFileWontOpen(projectTaskFile(home, 'p1', 1), () => runner.tick());
+    expect(dispatcher.dispatches.map((dispatch) => dispatch.taskRef)).toEqual(['p1/1']);
   });
 
   it('admits one fanout child at a time across its steps on a one-at-a-time engine', async () => {

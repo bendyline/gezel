@@ -235,7 +235,7 @@ export class GraphMailProvider implements MailProvider {
         envelopes,
         cursor: {
           graphDeltaLink: validateGraphUrl(delta),
-          syncedAt: (this.opts.now ?? Date.now)(),
+          syncedAt: Date.now(),
         },
       };
     }
@@ -275,7 +275,7 @@ export class GraphMailProvider implements MailProvider {
    * arrive unthreaded.
    */
   private mime(from: string | undefined, mail: OutgoingMail): string {
-    const { raw } = composeMime(from, mail, { date: new Date((this.opts.now ?? Date.now)()) });
+    const { raw } = composeMime(from, mail, { date: new Date() });
     return raw.toString('base64');
   }
 

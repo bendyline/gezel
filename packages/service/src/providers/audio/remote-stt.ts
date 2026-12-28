@@ -1,10 +1,9 @@
 /**
  * RemoteSttProvider — Device A's speech-to-text provider backed by a paired
- * server's whisper engine. `transcribe()` resolves the audio to bytes (reading
- * a local path on A if needed) and RPCs to `B/v1/remote/audio/transcribe`.
+ * server's whisper engine. `transcribe()` sends the audio bytes to
+ * `B/v1/remote/audio/transcribe`.
  */
 
-import { readFile } from 'node:fs/promises';
 import type {
   AudioEngineHealth,
   AudioModelPullEvent,
@@ -35,12 +34,6 @@ export class RemoteSttProvider implements SpeechToTextProvider {
   }
 
   async transcribe(input: TranscribeInput): Promise<TranscribeOutput> {
-    // The bytes must cross the wire; if the caller passed a local path (A's
-    // artifact tree), read it here on A before sending.
-    const bytes =
-      'path' in input.audio
-        ? { data: await readFile(input.audio.path), mimeType: 'audio/wav' }
-        : input.audio;
     const model = input.model
       ? (parseRemoteModelId(input.model)?.modelId ?? input.model)
       : undefined;
@@ -48,7 +41,7 @@ export class RemoteSttProvider implements SpeechToTextProvider {
       method: 'POST',
       headers: this.headers(),
       body: JSON.stringify({
-        audio: { data: bytes.data.toString('base64'), mimeType: bytes.mimeType },
+        audio: { data: input.audio.data.toString('base64'), mimeType: input.audio.mimeType },
         ...(model ? { model } : {}),
         ...(input.language ? { language: input.language } : {}),
         ...(input.prompt ? { prompt: input.prompt } : {}),

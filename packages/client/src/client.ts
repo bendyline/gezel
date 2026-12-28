@@ -124,6 +124,7 @@ import type {
   CopilotAvailability,
   CopyArtifactToWorkspaceRequest,
   CopyArtifactToWorkspaceResponse,
+  CopyCraftbookRequest,
   Craftbook,
   CraftbookResponse,
   CraftbookToolsetNeed,
@@ -699,6 +700,18 @@ export interface CraftbookDocumentWriteResponse {
   format: 'json' | 'markdown';
   stepCount: number;
   gatedSteps: number;
+  /**
+   * On a create: the plan already saved under the id this one would have had.
+   * It was left as it is, and the new plan has an id of its own.
+   */
+  existingId?: string;
+}
+
+export interface CraftbookExportResponse extends CraftbookResponse {
+  /** Inputs left out, because the task's answers are written into its steps. */
+  droppedInputs?: string[];
+  /** Toolsets that ask the person again, because a gezel made the export. */
+  clearedApprovals?: string[];
 }
 
 export interface GezelClientOptions {
@@ -6531,13 +6544,15 @@ export class GezelClient {
     id: string,
     filePath: string,
     content: string,
-    opts?: { gezelId?: string; sessionId?: string },
+    /** `createOnly` answers 409 instead of replacing what already has this path. */
+    opts?: { gezelId?: string; sessionId?: string; createOnly?: boolean },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', `/api/projects/${encodeURIComponent(id)}/artifacts/write`, {
       path: filePath,
       content,
       ...(opts?.gezelId ? { gezelId: opts.gezelId } : {}),
       ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}),
+      ...(opts?.createOnly ? { createOnly: true } : {}),
     });
   }
 
@@ -6767,9 +6782,16 @@ export class GezelClient {
     );
   }
 
+  /** `createOnly` answers 409 instead of replacing what already has this path. */
   writeProjectWorkspaceFile(
     id: string,
-    body: { path: string; content: string; gezelId?: string; sessionId?: string },
+    body: {
+      path: string;
+      content: string;
+      createOnly?: boolean;
+      gezelId?: string;
+      sessionId?: string;
+    },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', `/api/projects/${encodeURIComponent(id)}/workspace/file`, body);
   }
@@ -8221,14 +8243,19 @@ export class GezelClient {
   writeDocument(
     filePath: string,
     content: string,
-    /** Attribution for the audit trail. Gezels pass their own id; the app omits it. */
-    actor?: { gezelId?: string; sessionId?: string },
+    /**
+     * `gezelId` and `sessionId` attribute the write in the audit trail: gezels
+     * pass their own, the app omits them. `createOnly` answers 409 instead of
+     * replacing what already has this path.
+     */
+    options?: { gezelId?: string; sessionId?: string; createOnly?: boolean },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', '/api/documents/write', {
       path: filePath,
       content,
-      ...(actor?.gezelId ? { gezelId: actor.gezelId } : {}),
-      ...(actor?.sessionId ? { sessionId: actor.sessionId } : {}),
+      ...(options?.gezelId ? { gezelId: options.gezelId } : {}),
+      ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options?.createOnly ? { createOnly: true } : {}),
     });
   }
 
@@ -8536,7 +8563,7 @@ export class GezelClient {
     projectId: string,
     num: number,
     body: { id?: string; name?: string } = {},
-  ): Promise<CraftbookResponse> {
+  ): Promise<CraftbookExportResponse> {
     return this.request(
       'POST',
       `/api/projects/${encodeURIComponent(projectId)}/tasks/${num}/export-craftbook`,
@@ -9044,6 +9071,11 @@ export class GezelClient {
 
   createCraftbook(body: CreateCraftbookRequest): Promise<CraftbookResponse> {
     return this.request('POST', '/api/craftbooks', body);
+  }
+
+  /** Copy a plan, whole, into a new local one the person can edit. */
+  copyCraftbook(id: string, body: CopyCraftbookRequest): Promise<CraftbookResponse> {
+    return this.request('POST', `/api/craftbooks/${encodeURIComponent(id)}/copy`, body);
   }
 
   updateCraftbook(id: string, body: UpdateCraftbookRequest): Promise<CraftbookResponse> {

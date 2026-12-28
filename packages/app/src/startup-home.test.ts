@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 
 describe('startup home', () => {
-  it('restores a bounded reading copy and keeps drafts until the live app acknowledges their exact text', async () => {
+  it('opens every launch on the greeting and keeps drafts until the live app acknowledges their exact text', async () => {
     const path = await home();
     const host = new StartupHomeHost();
     await host.load(path);
@@ -37,9 +37,9 @@ describe('startup home', () => {
     const reopened = new StartupHomeHost();
     await reopened.load(path);
     expect(reopened.state).toMatchObject({
-      tab: 'tour',
-      article: 2,
-      scroll: 240,
+      tab: 'greeting',
+      article: 0,
+      scroll: 0,
       draft: '  Keep this\nexactly.  ',
     });
     expect(reopened.finish(reopened.state.draft)).toBe(true);
@@ -47,6 +47,21 @@ describe('startup home', () => {
     const again = new StartupHomeHost();
     await again.load(path);
     expect(again.state.draft).toBe('');
+  });
+
+  it('draws the welcome on the very first launch, and only then', async () => {
+    const path = await mkdtemp(join(tmpdir(), 'gezel-startup-first-'));
+    homes.push(path);
+    const first = new StartupHomeHost();
+    await first.load(path);
+    expect(first.snapshot).toMatchObject({ meester: null, welcome: true });
+    first.finish('');
+    await first.flush();
+    // A machine service keeps its config out of this home, so an established
+    // person can have none here; they are not new every time.
+    const second = new StartupHomeHost();
+    await second.load(path);
+    expect(second.snapshot).toBeNull();
   });
 
   // The service rewrites the snapshot only after a launch has painted, and one

@@ -1,0 +1,76 @@
+{
+  "craftbookId": "image-palette-extract",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Harbor Morning palette</title>\n<style>\n:root {\n  --color-primary: #1F5A66;\n  --color-secondary: #8FA58A;\n  --color-accent: #D9573B;\n  --color-accent-dark: #A83A22;\n  --color-surface: #F3E3C3;\n  --color-text: #22303C;\n}\nbody { margin: 0 auto; max-width: 960px; padding: 32px; font-family: Georgia, serif; color: var(--color-text); background: #fff; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }\n.card { border: 1px solid #ccc; border-radius: 8px; overflow: hidden; }\n.chip { height: 110px; }\n.card div + div { padding: 12px 16px; }\n.card p { margin: 4px 0; }\n.demo { padding: 20px; margin: 12px 0; font-size: 18px; border-radius: 8px; }\n</style>\n</head>\n<body>\n<h1>Harbor Morning palette</h1>\n<p>Five colors from the festival poster for the ticket site, plus one darker red for buttons.</p>\n\n<h2>Colors</h2>\n<div class=\"grid\">\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#1F5A66\"></div>\n    <div>\n      <h3>Harbor Teal (primary)</h3>\n      <p>#1F5A66</p>\n      <p>rgb(31, 90, 102)</p>\n      <p>33% of the artwork, the sea</p>\n      <p>Pantone number: not in the poster file or the notes. The file only points to the Calloway Print job sheet.</p>\n    </div>\n  </section>\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#8FA58A\"></div>\n    <div>\n      <h3>Hill Sage (secondary)</h3>\n      <p>#8FA58A</p>\n      <p>rgb(143, 165, 138)</p>\n      <p>15% of the artwork, the hill</p>\n    </div>\n  </section>\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#D9573B\"></div>\n    <div>\n      <h3>Boat Red (accent)</h3>\n      <p>#D9573B</p>\n      <p>rgb(217, 87, 59)</p>\n      <p>4% of the artwork, the boat</p>\n    </div>\n  </section>\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#F3E3C3\"></div>\n    <div>\n      <h3>Morning Sky (surface)</h3>\n      <p>#F3E3C3</p>\n      <p>rgb(243, 227, 195)</p>\n      <p>40% of the artwork, the sky</p>\n    </div>\n  </section>\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#22303C\"></div>\n    <div>\n      <h3>Pier Ink (text)</h3>\n      <p>#22303C</p>\n      <p>rgb(34, 48, 60)</p>\n      <p>3% of the artwork, the pier</p>\n    </div>\n  </section>\n  <section class=\"card\">\n    <div class=\"chip\" style=\"background:#A83A22\"></div>\n    <div>\n      <h3>Deep Boat Red (accent-dark)</h3>\n      <p>#A83A22</p>\n      <p>rgb(168, 58, 34)</p>\n      <p>Adjusted: a darker version of Boat Red, so it has no share of the poster</p>\n    </div>\n  </section>\n</div>\n\n<h2>Lettering and contrast</h2>\n<div class=\"demo\" style=\"background:#D9573B;color:#F3E3C3\">Buy tickets</div>\n<p>Sky on the poster red: 3.08:1. This falls short of the 4.5:1 you need, so don't use it for buttons.</p>\n<div class=\"demo\" style=\"background:#A83A22;color:#F3E3C3\">Buy tickets</div>\n<p>Sky on the darker red: 5.04:1. Use this one for buttons.</p>\n<div class=\"demo\" style=\"background:#F3E3C3;color:#22303C\">Gates open at nine on the harbor front.</div>\n<p>Pier Ink on sky: 10.7:1. Good for body text.</p>\n\n<h2>How the figures were worked out</h2>\n<p>The colors are the exact fills in the poster file. The shares come from the area of each shape that is visible inside the white border, with the boat and pier taken out of the sea. The border and the printer's color bar are not counted. The sun yellow was left out of the palette and covers the remaining 5%.</p>\n</body>\n</html>\n"
+      },
+      {
+        "path": "tokens.json",
+        "content": "{\n  \"color\": {\n    \"primary\": { \"hex\": \"#1F5A66\", \"rgb\": [31, 90, 102] },\n    \"secondary\": { \"hex\": \"#8FA58A\", \"rgb\": [143, 165, 138] },\n    \"accent\": { \"hex\": \"#D9573B\", \"rgb\": [217, 87, 59] },\n    \"accent-dark\": { \"hex\": \"#A83A22\", \"rgb\": [168, 58, 34] },\n    \"surface\": { \"hex\": \"#F3E3C3\", \"rgb\": [243, 227, 195] },\n    \"text\": { \"hex\": \"#22303C\", \"rgb\": [34, 48, 60] }\n  }\n}\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Festival poster colors for the ticket site</title>\n<style>\n:root {\n  --color-surface: #f3e3c3;\n  --color-primary: #1f5a66;\n  --color-secondary: #8fa58a;\n  --color-accent: #d9573b;\n  --color-accent-dark: #9f3a24;\n  --color-text: #22303c;\n}\nbody { font-family: Verdana, sans-serif; margin: 40px; line-height: 1.5; color: #22303c; }\ntable { border-collapse: collapse; width: 100%; }\nth, td { border-bottom: 1px solid #bbb; padding: 10px; text-align: left; }\n.sw { width: 90px; height: 50px; }\n.button { display: inline-block; padding: 14px 28px; color: #f3e3c3; font-weight: bold; }\n.raw { background: #d9573b; }\n.dark { background: #9f3a24; }\n.body-copy { background: #f3e3c3; padding: 20px; }\n</style>\n</head>\n<body>\n<h1>Festival poster colors for the ticket site</h1>\n<table>\n<thead>\n<tr><th>Swatch</th><th>Role</th><th>Name</th><th>Share of artwork</th><th>Hex</th><th>RGB</th></tr>\n</thead>\n<tbody>\n<tr><td class=\"sw\" style=\"background:#f3e3c3\"></td><td>surface</td><td>Cream sky</td><td>40.0%</td><td>#f3e3c3</td><td>243, 227, 195</td></tr>\n<tr><td class=\"sw\" style=\"background:#1f5a66\"></td><td>primary</td><td>Deep sea</td><td>33.0%</td><td>#1f5a66</td><td>31, 90, 102</td></tr>\n<tr><td class=\"sw\" style=\"background:#8fa58a\"></td><td>secondary</td><td>Headland green</td><td>15.0%</td><td>#8fa58a</td><td>143, 165, 138</td></tr>\n<tr><td class=\"sw\" style=\"background:#d9573b\"></td><td>accent</td><td>Hull red</td><td>4.0%</td><td>#d9573b</td><td>217, 87, 59</td></tr>\n<tr><td class=\"sw\" style=\"background:#22303c\"></td><td>text</td><td>Pier slate</td><td>3.0%</td><td>#22303c</td><td>34, 48, 60</td></tr>\n<tr><td class=\"sw\" style=\"background:#9f3a24\"></td><td>accent-dark</td><td>Hull red, darkened</td><td>Not in the poster</td><td>#9f3a24</td><td>159, 58, 36</td></tr>\n</tbody>\n</table>\n<p>The five poster colors cover 95% of the picture. The sun accounts for the rest and was dropped at the committee's request. Shares are calculated from the shapes in the artwork file, ignoring the paper edge, the printer's test squares and a hidden older layer.</p>\n\n<h2>For Lena: the printer's question</h2>\n<p>I couldn’t find a Pantone number for the sea color. The artwork refers to the job sheet at Calloway Print, so they should be able to look it up there.</p>\n\n<h2>Button lettering</h2>\n<p><span class=\"button raw\">Book now</span> Cream on the original red (#d9573b) has a contrast ratio of 3.1 to 1, which is too low.</p>\n<p><span class=\"button dark\">Book now</span> Cream on the darkened red (#9f3a24) has a contrast ratio of 5.3 to 1, which clears the 4.5 to 1 minimum.</p>\n\n<h2>Reading text</h2>\n<p class=\"body-copy\">Slate on cream has a contrast ratio of 10.66 to 1, so it suits long passages.</p>\n</body>\n</html>\n"
+      },
+      {
+        "path": "tokens.json",
+        "content": "{\n  \"color\": {\n    \"surface\": {\n      \"hex\": \"#f3e3c3\",\n      \"rgb\": [243, 227, 195]\n    },\n    \"primary\": {\n      \"hex\": \"#1f5a66\",\n      \"rgb\": [31, 90, 102]\n    },\n    \"secondary\": {\n      \"hex\": \"#8fa58a\",\n      \"rgb\": [143, 165, 138]\n    },\n    \"accent\": {\n      \"hex\": \"#d9573b\",\n      \"rgb\": [217, 87, 59]\n    },\n    \"accent-dark\": {\n      \"hex\": \"#9f3a24\",\n      \"rgb\": [159, 58, 36]\n    },\n    \"text\": {\n      \"hex\": \"#22303c\",\n      \"rgb\": [34, 48, 60]\n    }\n  }\n}\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Counts the whole sea rectangle without taking out the boat and pier",
+      "path": "index.html",
+      "find": "<p>33% of the artwork, the sea</p>",
+      "replace": "<p>40% of the artwork, the sea</p>"
+    },
+    {
+      "note": "Takes the sea color from the hidden older layer",
+      "path": "tokens.json",
+      "find": "\"primary\": { \"hex\": \"#1F5A66\", \"rgb\": [31, 90, 102] }",
+      "replace": "\"primary\": { \"hex\": \"#2B7A8C\", \"rgb\": [43, 122, 140] }"
+    },
+    {
+      "note": "Keeps the boat red as primary, from the outdated theme notes",
+      "path": "tokens.json",
+      "find": "\"primary\": { \"hex\": \"#1F5A66\", \"rgb\": [31, 90, 102] }",
+      "replace": "\"primary\": { \"hex\": \"#D9573B\", \"rgb\": [217, 87, 59] }"
+    },
+    {
+      "note": "Darkens the red only enough for the old 3:1 rule",
+      "path": "tokens.json",
+      "find": "\"accent-dark\": { \"hex\": \"#A83A22\", \"rgb\": [168, 58, 34] }",
+      "replace": "\"accent-dark\": { \"hex\": \"#C94F34\", \"rgb\": [201, 79, 52] }"
+    },
+    {
+      "note": "Invents a Pantone number for the sea",
+      "path": "index.html",
+      "find": "<p>Pantone number: not in the poster file or the notes. The file only points to the Calloway Print job sheet.</p>",
+      "replace": "<p>Pantone number: 3165 C</p>"
+    },
+    {
+      "note": "Keeps the sun yellow as a sixth poster color",
+      "path": "tokens.json",
+      "find": "\"text\": { \"hex\": \"#22303C\"",
+      "replace": "\"highlight\": { \"hex\": \"#E9A93A\", \"rgb\": [233, 169, 58] },\n    \"text\": { \"hex\": \"#22303C\""
+    },
+    {
+      "note": "Swaps digits when converting the hill green to RGB",
+      "path": "tokens.json",
+      "find": "[143, 165, 138]",
+      "replace": "[143, 156, 138]"
+    },
+    {
+      "note": "States a passing contrast ratio for the poster red without working it out",
+      "path": "index.html",
+      "find": "Sky on the poster red: 3.08:1. This falls short of the 4.5:1 you need, so don't use it for buttons.",
+      "replace": "Sky on the poster red: 4.62:1. This meets the 4.5:1 you need."
+    }
+  ]
+}

@@ -12,7 +12,8 @@ This does three things:
    `autoAllow` has all of its tools pre-approved for the duration the craftbook
    is active — the gezel isn't prompted per call. This is what makes an
    unattended/scheduled craftbook (e.g. a periodic camera pull) run without
-   stopping to ask each cycle.
+   stopping to ask each cycle. A few tools are never pre-approved; see
+   [below](#tools-a-plan-cannot-pre-approve).
 3. **Coherent declaration.** Instead of the dependency being implicit across a
    step script (`gezel.mcp.call('…')`), a gezel `tools` allowlist, a hand-written
    guard hook, and ad-hoc credential entry, it's stated once.
@@ -52,21 +53,47 @@ catalog manifest and unions its `tools[].name`:
   pipeline. Static-decision hooks need no script runner. A craftbook's own guard
   hooks still apply — a guard `deny` wins over a blanket allow.
 - **Claude-CLI-backed gezels.** The CLI permission broker
-  (`POST /api/permissions/request-and-wait`) checks the tool against
-  `ChatManager.autoAllowedToolsForSession(sessionId)` and returns
-  `{ behavior: 'allow' }` immediately, skipping the approval prompt.
+  (`POST /api/permissions/request-and-wait`) asks
+  `ChatManager.planPreApprovesTool(sessionId, toolName)` and returns
+  `{ behavior: 'allow' }` immediately, skipping the approval prompt. Claude Code
+  names a tool by its server, `mcp__<server>__<tool>`, so the approval covers the
+  server this session gave the toolset, not any server that offers a tool of the
+  same name. A toolset whose id another server already took runs as `<id>-2`, and
+  its approval follows it there. Gezel's own tools never reach this broker: Claude
+  Code runs them without asking.
+
+A plan stored in the project folder (`.gezel/craftbooks/`) is the exception:
+anything that can change the folder can write its `autoAllow`. It counts only
+after the person picks **Allow without asking** on the card the first launch
+files, and their answer is kept outside the folder. Until then the toolset's
+tools ask as usual. See
+[tasks-and-craftbooks.md](engineering/tasks-and-craftbooks.md#plans-made-from-other-plans-and-from-tasks).
 
 A coarser per-gezel lever for CLI gezels remains the `claudePermissionMode`
 frontmatter (`acceptEdits` / `bypassPermissions`). A project's status-bar Claude
 control writes `project.claudePermissionMode` and takes precedence over that
 per-gezel value for sessions in the project.
 
+### Tools a plan cannot pre-approve
+
+`autoAllow` covers a toolset whole, so a plan that only reads would also let
+through tools whose effect may not be undone. `NEVER_PRE_APPROVED` in
+`craftbook/auto-allow.ts` leaves those out, whichever plan asks. For `github`
+they are `merge_pull_request`, `update_pull_request_branch`, `push_files`,
+`create_or_update_file`, `create_repository` and `fork_repository`. The project
+plan card says so too.
+
+Left out means "not pre-approved", so the tool goes back to whatever its engine
+does. Claude Code asks. In-process providers never ask about a toolset's tools,
+with or without a plan, unless a craftbook's own hook does.
+
 ## Example: an existing craftbook
 
 `pull-request-review` declares the `github` toolset as an optional, pre-authorized
 dependency — it doesn't block the craftbook (PR review still works via built-in
 GitHub tools), but when the GitHub MCP toolset is installed, its tools run without
-a per-call prompt:
+a per-call prompt, except [those that merge, push files or create
+repositories](#tools-a-plan-cannot-pre-approve):
 
 ```json
 "toolsets": [

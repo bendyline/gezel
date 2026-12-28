@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readPlanApprovals } from '../../craftbook/plan-approvals.js';
 import { Store } from '../../fs/store.js';
 import { bearerAuth, requireInternalApiAccess } from '../auth.js';
 import type { ServiceContext } from '../context.js';
@@ -56,6 +57,7 @@ describe('workspace permission requests', () => {
     app.route(
       '/api/questions',
       questionRoutes({
+        home,
         store,
         chat: {
           stampPendingQuestion: vi.fn(async () => {}),
@@ -124,6 +126,43 @@ describe('workspace permission requests', () => {
     );
     const again = await ask();
     expect(await again.json()).toEqual({ questionId: question!.id, deduped: true });
+  });
+
+  it("lets only the person's own app settle what a plan may use, and starts no turn", async () => {
+    const intent = {
+      kind: 'plan-tools-approval' as const,
+      craftbookId: 'report',
+      craftbookName: 'Report',
+      toolsets: [{ toolsetId: 'github' }],
+    };
+    const file = async (id: string) =>
+      store.writeQuestion({
+        id,
+        projectId,
+        gezelId: '',
+        sessionId: '',
+        prompt: 'Allow these tools?',
+        choices: ['Allow without asking', 'Keep asking me'],
+        intent,
+        createdAt: new Date().toISOString(),
+      });
+    const yes = { selectedChoices: [0] };
+    await file('plan-tools');
+    expect((await post('/plan-tools/answer', yes, 'worker')).status).toBe(403);
+    expect((await post('/plan-tools/answer', yes, 'other')).status).toBe(403);
+    expect((await post('/plan-tools/answer', yes, 'app')).status).toBe(403);
+    expect(await readPlanApprovals(home, projectId)).toEqual({});
+
+    // Put away without an answer: nothing is decided, so a later launch asks.
+    expect((await post('/plan-tools/answer', { silentSkip: true })).status).toBe(200);
+    expect(await readPlanApprovals(home, projectId)).toEqual({});
+
+    await file('plan-tools-2');
+    expect((await post('/plan-tools-2/answer', yes)).status).toBe(200);
+    expect(await readPlanApprovals(home, projectId)).toEqual({
+      report: { approved: [{ toolsetId: 'github' }], declined: [] },
+    });
+    expect(deliver).not.toHaveBeenCalled();
   });
 
   it('grants before refreshing tools and resuming, with duplicate clicks delivered once', async () => {

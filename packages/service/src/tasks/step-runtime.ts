@@ -2,7 +2,6 @@ import type { Task } from '@bendyline/gezel';
 
 export {
   bumpStepActivation,
-  scriptBranchGoto as findBranchGoto,
   isOwnerStep,
   scriptShouldAutoAdvance as shouldAutoAdvance,
   stepOwnerGezelId,

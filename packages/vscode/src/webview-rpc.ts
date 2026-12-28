@@ -54,6 +54,7 @@ export class WebviewRpc {
 
     const ctrl = new AbortController();
     this.inFlight.set(msg.id, ctrl);
+    let started = false;
 
     try {
       const absoluteUrl = this.resolveUrl(msg.url, conn.baseUrl);
@@ -82,6 +83,7 @@ export class WebviewRpc {
         statusText: res.statusText,
         headers: responseHeaders,
       });
+      started = true;
 
       if (!res.body) {
         this.view.post({ type: 'fetch-response-end', id: msg.id, error: null });
@@ -120,14 +122,17 @@ export class WebviewRpc {
         this.logger.warn(`webview fetch ${msg.id} (${msg.method} ${msg.url}) failed: ${message}`);
         // If no start was emitted yet (network refused, TLS handshake
         // failed) the webview still needs *something* to resolve the
-        // pending Promise. Emit a synthetic 502.
-        this.view.post({
-          type: 'fetch-response-start',
-          id: msg.id,
-          status: 502,
-          statusText: 'Bad Gateway',
-          headers: { 'content-type': 'text/plain' },
-        });
+        // pending Promise. Emit a synthetic 502. A second start for a reply
+        // that broke off would leave the first body open forever.
+        if (!started) {
+          this.view.post({
+            type: 'fetch-response-start',
+            id: msg.id,
+            status: 502,
+            statusText: 'Bad Gateway',
+            headers: { 'content-type': 'text/plain' },
+          });
+        }
         this.view.post({ type: 'fetch-response-end', id: msg.id, error: message });
       }
     } finally {

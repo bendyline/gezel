@@ -1,9 +1,4 @@
-import {
-  type ChatMessageToolCall,
-  type ModelTier,
-  type TurnIntentPlan,
-  resolveRoleId,
-} from '@bendyline/gezel';
+import { type ChatMessageToolCall, type TurnIntentPlan, resolveRoleId } from '@bendyline/gezel';
 
 interface ExactArtifactRoute {
   format: 'pptx' | 'docx' | 'pdf' | 'mp4' | 'gif';

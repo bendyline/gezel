@@ -1,0 +1,76 @@
+{
+  "craftbookId": "regex-builder",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "src/regex.js",
+        "content": "// Job-ticket codes for the intake form, such as TB-2530-0412 or TP-2611-24816-R2.\n//\n// ^                              start of the text\n// T[BPM]                         shop: TB bench, TP print room, TM Tarn Mill repairs\n//                                (TR was retired in January 2025 and is refused)\n// -\\d{2}                         two-digit year, any value\n// (?:0[1-9]|[1-4]\\d|5[0-3])      week 01 to 53\n// -(?:(?!0000)\\d{4}|[1-9]\\d{4})  serial: 0001 to 9999, or 10000 to 99999 unpadded\n// (?:-R[2-9]?)?                  optional reprint: -R, then -R2 to -R9\n// $                              end of the text\n//\n// There is no i flag because small-letter codes belong to the web shop, and no\n// g flag because that would make repeated .test() calls give different answers.\nexport const TICKET_RE = /^T[BPM]-\\d{2}(?:0[1-9]|[1-4]\\d|5[0-3])-(?:(?!0000)\\d{4}|[1-9]\\d{4})(?:-R[2-9]?)?$/;\n\n// True only when the whole input is a ticket code. Nothing is trimmed.\nexport function test(input) {\n  return TICKET_RE.test(input);\n}\n"
+      },
+      {
+        "path": "src/regex.test.js",
+        "content": "import assert from 'node:assert/strict';\nimport { describe, it } from 'node:test';\nimport { TICKET_RE, test } from './regex.js';\n\nconst shouldMatch = [\n  'TB-2601-0001',\n  'TM-2618-10000',\n  'TP-2053-9999',\n  'TP-2611-24816-R2',\n  'TB-2530-0412-R',\n  'TM-2609-0087-R9',\n  'TB-2530-0412',\n  'TM-2618-99999',\n];\n\nconst shouldNotMatch = [\n  ['TR-2431-0412', 'retired shop code'],\n  ['TN-2530-0412', 'unknown shop'],\n  ['tb-2530-0412', 'small letters'],\n  ['TB-2530-0412-r', 'small-letter reprint'],\n  ['TB-2600-0310', 'week 00'],\n  ['TB-2654-0310', 'week 54'],\n  ['TP-2611-0000', 'serial 0000'],\n  ['TB-2530-412', 'serial too short'],\n  ['TM-2618-00412', 'padded to five digits'],\n  ['TM-2618-100000', 'serial too long'],\n  ['TB-2530-0412-R0', 'reprint 0'],\n  ['TB-2530-0412-R1', 'reprint 1'],\n  ['TB-2530-0412-R10', 'reprint 10'],\n  ['TB-2530-0412-', 'dangling hyphen'],\n  ['TB25300412', 'no hyphens'],\n  ['', 'empty'],\n];\n\nconst surrounded = [\n  'ticket TB-2530-0412',\n  'TB-2530-0412 please',\n  ' TB-2530-0412',\n  'TB-2530-0412 ',\n  'TB-2530-0412\\n',\n];\n\ndescribe('accepts real ticket codes', () => {\n  for (const code of shouldMatch) {\n    it(code, () => {\n      assert.equal(test(code), true);\n      assert.equal(TICKET_RE.test(code), true);\n    });\n  }\n});\n\ndescribe('refuses lookalikes', () => {\n  for (const [code, why] of shouldNotMatch) {\n    it(`${why}: ${JSON.stringify(code)}`, () => {\n      assert.equal(test(code), false);\n      assert.equal(TICKET_RE.test(code), false);\n    });\n  }\n});\n\ndescribe('matches the whole text only', () => {\n  for (const text of surrounded) {\n    it(JSON.stringify(text), () => assert.equal(test(text), false));\n  }\n});\n\nit('gives the same answer on every call', () => {\n  assert.equal(TICKET_RE.flags, '');\n  for (let i = 0; i < 5; i += 1) assert.equal(TICKET_RE.test('TB-2530-0412'), true);\n});\n\nit('finishes quickly on long near-misses', () => {\n  const started = performance.now();\n  assert.equal(test('TB-2530-' + '1'.repeat(100000) + 'x'), false);\n  assert.equal(test('TB-2530-0412' + '-R'.repeat(100000)), false);\n  assert.ok(performance.now() - started < 500);\n});\n"
+      }
+    ],
+    [
+      {
+        "path": "src/regex.js",
+        "content": "/*\n * Ticket codes at Tarn Street Bindery: SHOP-YYWW-SERIAL, plus an optional reprint mark.\n * The pattern is put together from named pieces so each rule can be changed alone.\n */\n\n/* Bench, print room, and Tarn Mill. Repairs no longer uses its pre-2025 letters. */\nconst SHOP = 'T(?:B|P|M)';\n\n/* The office checks the year, so any two digits pass. */\nconst YEAR = '[0-9]{2}';\n\n/* 01 through 53. */\nconst WEEK = '(?:0[1-9]|[1-4][0-9]|5[0-3])';\n\n/* 1000-99999 as written, or a smaller number padded to four digits. Never 0000. */\nconst SERIAL = '(?:[1-9][0-9]{3,4}|0(?!000)[0-9]{3})';\n\n/* Nothing, -R for the first reprint, or -R2 through -R9 for later ones. */\nconst REPRINT = '(?:-R[2-9]?)?';\n\n/* Anchored at both ends, capitals only, and no flags. */\nexport const TICKET_RE = new RegExp(`^${SHOP}-${YEAR}${WEEK}-${SERIAL}${REPRINT}$`);\n\n/** Is this text, exactly as typed, a ticket code? */\nexport const test = (input) => TICKET_RE.test(input);\n"
+      },
+      {
+        "path": "src/regex.test.js",
+        "content": "// Run with: node src/regex.test.js (or npm test)\nimport { strict as assert } from 'node:assert';\nimport * as ticket from './regex.js';\n\n// [text, expected, reason]\nconst cases = [\n  // Priya's counter list, in the order it came\n  ['TB-2601-0001', true, 'first week, first serial'],\n  ['TR-2431-0412', false, 'repairs is TM now'],\n  ['TM-2618-10000', true, 'first five-digit serial'],\n  ['tb-2530-0412', false, 'web shop basket'],\n  ['TP-2053-9999', true, 'week 53, last four-digit serial'],\n  ['TB-2654-0310', false, 'there is no week 54'],\n  ['TM-2618-00412', false, 'five digits with padding'],\n  ['TP-2611-24816-R2', true, 'long serial, second reprint'],\n  ['TB-2530-0412-R', true, 'first reprint'],\n  ['TB-2530-0412-R1', false, 'R1 is not used'],\n  ['TP-2611-0000', false, 'serials start at 0001'],\n  ['TB-2530-412', false, 'three digits'],\n  ['TM-2609-0087-R9', true, 'last reprint'],\n  ['ticket TB-2530-0412', false, 'text in front'],\n\n  // Extra edges\n  ['TP-0001-1000', true, 'year 00'],\n  ['TB-2600-0001', false, 'week 00'],\n  ['TM-2618-99999', true, 'largest serial'],\n  ['TM-2618-100000', false, 'six digits'],\n  ['TB-2530-0412-R10', false, 'past R9'],\n  ['TB-2530-0412-R0', false, 'R0'],\n  ['Tb-2530-0412', false, 'mixed case'],\n  ['TB-2530-0412\\n', false, 'line break after'],\n  ['\\tTB-2530-0412', false, 'tab before'],\n  ['TB-2530-0412, TB-2530-0413', false, 'two codes'],\n  ['TB 2530 0412', false, 'spaces for hyphens'],\n];\n\nfor (const [text, expected, reason] of cases) {\n  const label = `${JSON.stringify(text)} (${reason})`;\n  assert.equal(ticket.test(text), expected, `test() got ${label} wrong`);\n  // A second look through the regex itself catches any state left between calls.\n  assert.equal(ticket.TICKET_RE.test(text), expected, `TICKET_RE got ${label} wrong`);\n  assert.equal(ticket.TICKET_RE.test(text), expected, `TICKET_RE changed its answer for ${label}`);\n}\n\n// Long input that nearly matches must fail fast.\nconst begin = Date.now();\nfor (const tail of ['9'.repeat(80000), '0412' + '-R2'.repeat(40000), '0412-R' + '2'.repeat(80000)]) {\n  assert.equal(ticket.test('TM-2618-' + tail), false);\n}\nconst elapsed = Date.now() - begin;\nassert.ok(elapsed < 1000, `long inputs took ${elapsed} ms`);\n\nconsole.log(`${cases.length} cases and the timing check passed`);\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Still accepts the retired TR shop code from the 2023 page",
+      "path": "src/regex.js",
+      "find": "TICKET_RE = /^T[BPM]-",
+      "replace": "TICKET_RE = /^T[BPMR]-"
+    },
+    {
+      "note": "Follows the old page and ignores case",
+      "path": "src/regex.js",
+      "find": "(?:-R[2-9]?)?$/;",
+      "replace": "(?:-R[2-9]?)?$/i;"
+    },
+    {
+      "note": "Allows -R0 and -R1 as reprints",
+      "path": "src/regex.js",
+      "find": "(?:-R[2-9]?)?$/;",
+      "replace": "(?:-R\\d?)?$/;"
+    },
+    {
+      "note": "Stops at week 52 and refuses week 53",
+      "path": "src/regex.js",
+      "find": "5[0-3])-(?:(?!0000)",
+      "replace": "5[0-2])-(?:(?!0000)"
+    },
+    {
+      "note": "Allows five-digit serials padded with a zero, such as 00412",
+      "path": "src/regex.js",
+      "find": "(?:(?!0000)\\d{4}|[1-9]\\d{4})(?:-R",
+      "replace": "(?:(?!0000)\\d{4,5})(?:-R"
+    },
+    {
+      "note": "Keeps the old four-digit serial and refuses 10000 and up",
+      "path": "src/regex.js",
+      "find": "(?:(?!0000)\\d{4}|[1-9]\\d{4})(?:-R",
+      "replace": "(?:(?!0000)\\d{4})(?:-R"
+    },
+    {
+      "note": "The helper trims the input, so codes with spaces around them get through",
+      "path": "src/regex.js",
+      "find": "return TICKET_RE.test(input);",
+      "replace": "return TICKET_RE.test(input.trim());"
+    },
+    {
+      "note": "The tests list a retired TR code as valid, so they fail against the regex",
+      "path": "src/regex.test.js",
+      "find": "  'TB-2601-0001',",
+      "replace": "  'TB-2601-0001',\n  'TR-2431-0412',"
+    }
+  ]
+}

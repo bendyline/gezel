@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   opensOnlyRequiredInputs,
   promptReadInputs,
+  turnRequiredInputs,
   unreadRequiredInputs,
 } from './required-input-reads.js';
 
@@ -98,5 +99,27 @@ describe('opensOnlyRequiredInputs', () => {
 
   it('is false for a call that opened nothing', () => {
     expect(opensOnlyRequiredInputs([], required)).toBe(false);
+  });
+});
+
+describe('turnRequiredInputs', () => {
+  const nudge =
+    'Your next action MUST be `write_file({ path: "server.mjs", content: ... })`. If `server.mjs` already exists by the time you read this, re-read `server.mjs` and patch it.';
+
+  it('never lists the file the turn is there to create', () => {
+    expect(turnRequiredInputs(undefined, nudge)).toEqual([]);
+    expect(
+      turnRequiredInputs(undefined, 'If `./a.md` exists, read `./a.md`. Read `b.md`.', {
+        kind: 'create-file',
+        path: 'a.md',
+      }).map((i) => i.path),
+    ).toEqual(['b.md']);
+  });
+
+  it('keeps the declared inputs and the other files a prompt asks to read', () => {
+    const declared = [{ path: 'tasks/3/scope.md', artifact: true }];
+    expect(
+      turnRequiredInputs(declared, `Read \`openapi.yaml\` first. ${nudge}`).map((i) => i.path),
+    ).toEqual(['tasks/3/scope.md', 'openapi.yaml']);
   });
 });

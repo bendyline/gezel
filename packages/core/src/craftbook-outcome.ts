@@ -14,11 +14,13 @@
  * what an earlier step, an earlier attempt or a teammate read still counts.
  */
 import { checkedFiles } from './craftbook-contract-lint.js';
+import { canonicalizeInvocation } from './craftbook-invocation-key.js';
 import {
   type CraftbookContract,
   contractGateChecks,
   deliverableRole,
 } from './schemas/craftbook-contract.js';
+import type { CraftbookStep } from './schemas/craftbook.js';
 import {
   GATE_DEFAULT_MAX_ATTEMPTS,
   type GateCheck,
@@ -47,15 +49,22 @@ export function contractChecksForTask(contract: CraftbookContract): GateCheck[] 
  * activation gate and a script that runs between steps all depend on the
  * recipe's order, which an outcome render gives up. The entry step's
  * `onEnter` is kept: it runs before any work, which is where it ran before.
+ *
+ * A book with `hooks` guards the project for as long as its task is open
+ * (a write freeze, a check before anything destructive). An outcome task
+ * finishes once its deliverable is in place, which would take the guard away.
  */
 export function outcomeRenderGap(
-  craftbook: Pick<TaskCraftbook, 'steps' | 'entryStepId' | 'contract'>,
+  craftbook: Pick<TaskCraftbook, 'steps' | 'entryStepId' | 'contract' | 'hooks'>,
   spawnsCraftbook?: Pick<TaskCraftbook, 'steps'>,
 ): string | null {
   if (!craftbook.contract)
     return 'the book has no contract, so it states no outcome to hold the work to';
   if (contractGateChecks(craftbook.contract).length === 0) {
     return 'the book’s contract has no checked criteria, so nothing would gate the outcome';
+  }
+  if (craftbook.hooks?.length) {
+    return 'the book guards the project until the person ends it, so it has no outcome to finish on';
   }
   const steps: Array<{ step: TaskCraftbookStep; entry: boolean }> = [
     ...craftbook.steps.map((step) => ({ step, entry: step.id === craftbook.entryStepId })),
@@ -111,6 +120,13 @@ export function renderCraftbookAsOutcome(
     (producer.advanceWhen.artifact === true) === (primary.artifact === true)
       ? (({ goto: _goto, ...rest }) => rest)(producer.advanceWhen)
       : undefined;
+  const libraries = [
+    ...new Set(
+      [...craftbook.steps, ...(opts.spawnsCraftbook?.steps ?? [])].flatMap(
+        (step) => step.libraries ?? [],
+      ),
+    ),
+  ];
   const authoring =
     producer?.authoring ?? craftbook.steps.find((step) => step.authoring)?.authoring;
   // The same number of tries at the contract a stepwise run gets on its
@@ -139,8 +155,12 @@ export function renderCraftbookAsOutcome(
     ...(entry?.consumes ? { consumes: entry.consumes } : {}),
     ...(entry?.onEnter ? { onEnter: entry.onEnter } : {}),
     ...(authoring ? { authoring } : {}),
+    ...(libraries.length ? { libraries } : {}),
     ...(producerAdvance ? { advanceWhen: producerAdvance } : {}),
     ...(gate ? { gate } : {}),
+    ...(leavesProjectFolderAlone(craftbook, opts.spawnsCraftbook)
+      ? { toolPolicy: { disallowBuiltinToolsets: ['workspace-fs-write'] } }
+      : {}),
     terminal: true,
     createdAt: opts.now,
   };
@@ -157,6 +177,25 @@ export function renderCraftbookAsOutcome(
       updatedAt: opts.now,
     },
   };
+}
+
+/**
+ * Whether the recipe never writes to the person's project folder: every step
+ * withholds the workspace writers and every deliverable is in the artifacts
+ * drawer. The one outcome step replaces those steps, so it has to keep the
+ * limit they shared. Without it a month close, told to leave the folder as it
+ * was, left `compute_totals.js` beside the ledger (2026-12-22).
+ */
+function leavesProjectFolderAlone(
+  craftbook: TaskCraftbook,
+  spawnsCraftbook: TaskCraftbook | undefined,
+): boolean {
+  return (
+    (craftbook.contract?.deliverables ?? []).every((d) => d.artifact === true) &&
+    [...craftbook.steps, ...(spawnsCraftbook?.steps ?? [])].every((step) =>
+      step.toolPolicy?.disallowBuiltinToolsets?.includes('workspace-fs-write'),
+    )
+  );
 }
 
 function renderOutcomeStepPrompt(
@@ -276,6 +315,38 @@ export function withTerminalContractGate(craftbook: TaskCraftbook): TaskCraftboo
     return { ...step, gate: { ...(step.gate as StepGate), checks: [...gate.checks, ...added] } };
   });
   return changed ? { ...craftbook, steps } : craftbook;
+}
+
+/**
+ * Undo {@link withTerminalContractGate}, for a task's recipe that leaves the
+ * task. The next launch adds the contract's checks again, for its own values;
+ * left in place, the checks of this launch would hold every later run to its
+ * files. A check the recipe's author wrote (in `source`, as this task was
+ * launched with it) stays.
+ */
+export function withoutTerminalContractGate<S extends CraftbookStep>(
+  steps: readonly S[],
+  contract: CraftbookContract | undefined,
+  source: readonly CraftbookStep[] = [],
+): S[] {
+  // A gate read back from disk has its keys in the schema's order.
+  const keyOf = (check: GateCheck) => JSON.stringify(canonicalizeInvocation(check));
+  const added = new Set(contract ? contractChecksForTask(contract).map(keyOf) : []);
+  if (added.size === 0) return [...steps];
+  return steps.map((step) => {
+    if (!step.gate) return step;
+    const gate = normalizeStepGate(step.gate);
+    if (gate.at !== 'completion' || gate.legacy) return step;
+    const authored = source.find((s) => s.id === step.id)?.gate;
+    const own = new Set(authored ? normalizeStepGate(authored).checks.map(keyOf) : []);
+    const checks = gate.checks.filter((check) => own.has(keyOf(check)) || !added.has(keyOf(check)));
+    if (checks.length === gate.checks.length) return step;
+    if (checks.length === 0 && gate.scripts.length === 0) {
+      const { gate: _gate, ...rest } = step;
+      return rest as S;
+    }
+    return { ...step, gate: { ...(step.gate as StepGate), checks } };
+  });
 }
 
 /**

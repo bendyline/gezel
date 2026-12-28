@@ -32,7 +32,7 @@ interface Posted {
 
 const SECRET_CAPABILITY = 'secret-preview-capability';
 
-function loadShim() {
+function loadShim(originalConsoleError: (...args: unknown[]) => void = () => {}) {
   const posted: Posted[] = [];
   const listeners: Record<string, (e: unknown) => void> = {};
   const fakeWindow = {};
@@ -45,7 +45,7 @@ function loadShim() {
     location: {
       href: `http://localhost/preview/${SECRET_CAPABILITY}/workspace/p1/index.html`,
     },
-    console: { error: (..._args: unknown[]) => {} },
+    console: { error: originalConsoleError },
     Date: { now: () => 0 },
   };
   const js = PREVIEW_LOG_SHIM.replace(/^<script>/, '').replace(/<\/script>$/, '');
@@ -139,11 +139,9 @@ describe('PREVIEW_LOG_SHIM', () => {
 
   it('captures console.error args while preserving the original call', () => {
     const seen: unknown[][] = [];
-    const { posted, console } = loadShim();
-    // Re-wrap: the shim replaced console.error; the stub's original was a
-    // no-op, so just assert our patched fn forwards args to the sink.
+    const { posted, console } = loadShim((...args) => seen.push(args));
     console.error('boom', { code: 500 });
-    void seen;
+    expect(seen).toEqual([['boom', { code: 500 }]]);
     expect(posted[0]!.kind).toBe('console.error');
     expect(posted[0]!.detail.args).toEqual(['boom', '{"code":500}']);
   });

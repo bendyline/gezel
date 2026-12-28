@@ -24,6 +24,10 @@ vi.mock('../api.js', () => ({
       npmDeclined: [{ package: 'left-pad', version: '1.3.0', at: '2026-09-01T00:00:00Z' }],
       scriptApprovals: { test: 'approved', deploy: 'declined' },
       npxApprovals: {},
+      planApprovals: [
+        { craftbookId: 'weekly-report', toolsetId: 'github', decision: 'approved' },
+        { craftbookId: 'weekly-report', toolsetId: 'playwright', decision: 'declined' },
+      ],
       npmShipped: [],
     }),
     installPackage: vi.fn().mockResolvedValue({ project: updatedProject, log: 'added 1 package' }),
@@ -53,6 +57,9 @@ describe('ProjectToolsTab', () => {
     expect(within(await row('left-pad')).getByText('Declined')).toBeInTheDocument();
     expect(within(await row('deploy')).getByText('Declined')).toBeInTheDocument();
     expect(within(await row('test')).getByText('Approved')).toBeInTheDocument();
+    const plan = 'weekly-report';
+    expect(within(await row(`${plan}: github`)).getByText('Approved')).toBeInTheDocument();
+    expect(within(await row(`${plan}: playwright`)).getByText('Declined')).toBeInTheDocument();
     expect(within(approvals).queryByText('npx commands')).not.toBeInTheDocument();
   });
 

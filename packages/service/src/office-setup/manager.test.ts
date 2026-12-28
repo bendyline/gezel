@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createOfficeHostListener } from '../office-host/listener.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 import { type CreateOfficeSetupManagerOptions, createOfficeSetupManager } from './manager.js';
 
 let home: string;
@@ -268,6 +269,41 @@ describe('office setup manager', () => {
     });
     await expect(readFile(join(home, 'integrations', 'office', 'ca.pem'))).rejects.toThrow();
     expect((await manager.status()).state).toBe('not-configured');
+  });
+
+  it('will not set up again over a record it cannot use', async () => {
+    const { manager } = makeManager();
+    const before = await manager.configure({ apps: ['word'] });
+    const manifest = before.apps.find((a) => a.app === 'word')!.manifestPath!;
+    const xml = await readFile(manifest, 'utf8');
+    const record = join(home, 'integrations', 'office', 'setup.json');
+    const saved = await readFile(record, 'utf8');
+
+    await whileFileWontOpen(record, async () => {
+      expect((await manager.status()).reasons).toEqual([
+        'Gezel could not open the Office setup record. Another program may be using it. Try again in a moment.',
+      ]);
+      const change = { code: 'office_record_unusable', message: /could not open/ };
+      await expect(manager.configure({ apps: ['word'] })).rejects.toMatchObject({
+        code: change.code,
+        message: expect.stringMatching(change.message),
+      });
+      await expect(
+        manager.recordHostReport({ trust: { installed: true }, apps: {} }),
+      ).rejects.toMatchObject({ code: change.code });
+    });
+    expect(await readFile(record, 'utf8')).toBe(saved);
+
+    // Both copies damaged: a new setup would mint new add-in ids and a new
+    // key, and the add-ins Office already has would stop connecting.
+    await writeFile(record, '{"version": 99}');
+    await writeFile(`${record}.bak`, '{"version": 99}');
+    await expect(manager.configure({ apps: ['word'] })).rejects.toMatchObject({
+      code: 'office_record_unusable',
+      message: expect.stringMatching(/damaged/),
+    });
+    expect(await readFile(record, 'utf8')).toBe('{"version": 99}');
+    expect(await readFile(manifest, 'utf8')).toBe(xml);
   });
 
   it('reports a damaged record as a conflict that can be removed', async () => {

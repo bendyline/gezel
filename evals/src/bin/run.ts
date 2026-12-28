@@ -33,7 +33,6 @@ import { runTrial } from '../runner.ts';
 import { getScenario, listScenarios } from '../scenarios/index.ts';
 import { installEvalSignalHandlers } from '../signal-handler.ts';
 import { maybeJudgeTrial } from '../trial-llm-judge.ts';
-import type { EvalScenario } from '../types.ts';
 import {
   assertKnownFlags,
   parseArgs,

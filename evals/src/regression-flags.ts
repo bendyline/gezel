@@ -44,13 +44,6 @@ export interface RegressionFlag {
 export interface RegressionOptions {
   /** Flag a size metric at or above this multiple of the baseline (default 2). */
   ratio?: number;
-  /** Ignore duration growth smaller than this (default 2 minutes). */
-  minDurationDeltaMs?: number;
-  /** Ignore token growth smaller than this (default 20k input, 4k output). */
-  minInputDelta?: number;
-  minOutputDelta?: number;
-  /** Flag a pass-rate drop at or above this (default 0.5). */
-  passRateDrop?: number;
 }
 
 function readJson(path: string): Record<string, unknown> | null {
@@ -148,10 +141,11 @@ export function regressionFlags(
   opts: RegressionOptions = {},
 ): RegressionFlag[] {
   const ratio = opts.ratio ?? 2;
-  const minDuration = opts.minDurationDeltaMs ?? 120_000;
-  const minInput = opts.minInputDelta ?? 20_000;
-  const minOutput = opts.minOutputDelta ?? 4_000;
-  const passDrop = opts.passRateDrop ?? 0.5;
+  // Growth smaller than these is noise, whatever the ratio.
+  const minDuration = 120_000;
+  const minInput = 20_000;
+  const minOutput = 4_000;
+  const passDrop = 0.5;
   const flags: RegressionFlag[] = [];
   for (const [scenarioId, cur] of current) {
     const base = baseline.get(scenarioId);

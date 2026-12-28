@@ -243,16 +243,18 @@ export function buildProgressPreamble(opts: {
  * the llama-cpp `isGateSurgicalEditTurn` mode (low-temp, patch-only
  * tool surface) and MUST NOT contain any immediate-write trigger phrase
  * or scenario-check header — this stage wants a surgical edit, not a
- * whole-file rewrite (both directions pinned by unit tests). The
- * artifact surface has no partial-edit tool, so its "targeted edit" is
- * a minimal rewrite through `write_artifact`; the note surface has no
- * file at all, so it neither claims existence nor names a file tool.
+ * whole-file rewrite (both directions pinned by unit tests). An artifact is
+ * edited with `replace_in_artifact` when the step offers it (`artifactEdit`),
+ * and otherwise saved back whole; the note surface has no file at all, so it
+ * neither claims existence nor names a file tool.
  */
 export function buildStageOneNudge(opts: {
   file?: string;
   failingBullets: string;
   frozen: boolean;
   surface?: DeliverableSurface;
+  /** The step can change part of a saved artifact; see `stepEditsArtifacts`. */
+  artifactEdit?: boolean;
 }): string {
   const artifact = opts.surface === 'artifact';
   const note = opts.surface === 'note';
@@ -286,7 +288,7 @@ ${create} Do NOT reply that it already exists.`;
   const fix = note
     ? 'Fix the FIRST failure above by recording it on the task itself — write_task_note for a required note, or whichever task tool the failure names. Do NOT edit workspace files, do NOT re-read everything, and do NOT reply that you already finished. If you are confident the note already satisfies the check, say so plainly and stop: escalate to the task owner rather than reshaping the note to match the checker.'
     : artifact
-      ? 'Fix the FIRST failure above with the smallest change — read the artifact with read_artifact, correct only the section the check names, and save it back with write_artifact. Do NOT switch to a different file, do NOT re-read everything, and do NOT reply that you already finished.'
+      ? `Fix the FIRST failure above with the smallest change — read the artifact with read_artifact, ${opts.artifactEdit ? 'then change only the section the check names with replace_in_artifact, and leave the rest of the file as it is' : 'correct only the section the check names, and save it back with write_artifact'}. Do NOT switch to a different file, do NOT re-read everything, and do NOT reply that you already finished.`
       : 'Fix the FIRST failure above with the smallest targeted edit — use replace_in_file on the exact section the check names. Do NOT recreate the file, do NOT re-read everything, and do NOT reply that you already finished.';
   // A note gate has no artifact on disk, so the existence claim the file
   // and drawer surfaces open with would be a fabrication.

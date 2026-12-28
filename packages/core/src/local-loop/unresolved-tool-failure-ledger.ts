@@ -87,6 +87,7 @@ const VALIDATION_ERROR_PATTERNS: readonly RegExp[] = [
 const SAVE_TOOLS: ReadonlySet<string> = new Set([
   'write_file',
   'write_artifact',
+  'replace_in_artifact',
   'write_document',
   'append_to_file',
   'replace_in_file',

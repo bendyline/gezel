@@ -1,0 +1,71 @@
+{
+  "craftbookId": "perf-audit",
+  "version": "1.1.4",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/perf-report.md",
+        "artifact": true,
+        "content": "# Performance audit: the /plants page\n\nThe plant list misses its budget on five of the seven metrics we have numbers for. The two biggest causes are a slow stock-and-photo lookup on the server and more than half a megabyte of files that phones either don't need or don't need at that size. Three of the four fixes below are small jobs.\n\n## Summary\n\n| Metric | Budget | Measured | Result |\n| --- | --- | --- | --- |\n| Largest Contentful Paint (LCP) | 2.5 s | 3.8 s | FAIL |\n| Cumulative Layout Shift (CLS) | 0.1 | 0.04 | PASS |\n| Interaction to Next Paint (INP) | 200 ms | No data | NOT MEASURED |\n| Total Blocking Time (TBT) | 200 ms | 280 ms | FAIL |\n| Page weight | 1,000 KB | 1,342 KB | FAIL |\n| Requests | 25 | 10 | PASS |\n| API response time | 300 ms | 1,160 ms | FAIL |\n| Database queries per list request | 5 | 97 | FAIL |\n\n**Where the numbers come from**\n\n- Timings are the median of runs 1, 2, 4, 5 and 6 in `perf/lab-runs.csv`. Run 3 is left out because the office backup was uploading during it.\n- Weight and requests come from `perf/requests.csv`. I left out the coupon-finder browser extension, which customers don't download from us.\n- The query count comes from reading `server/plants.js`, not from a database log.\n- Limits are from `docs/speed-budget.md`, with the page weight limit updated from `docs/email-june-9.md`.\n\n## Recommendations\n\nRanked by impact against effort. Every gain is an estimate until the page is measured again.\n\n### 1. Stop looking up stock and photos plant by plant\n\n- **Bottleneck:** `server/plants.js` runs 1 list query, then 2 more for each of the 48 plants on the page. Each waits for the one before it, so the list takes more than a second to arrive.\n- **Fix:** Collect the 48 plant ids, then use one batched query for stock and one for photos (`WHERE plant_id IN (...)`), and match the rows up in memory.\n- **Expected gain:** 3 queries in place of the current number. If most of the wait is query time, the response should drop below 150 ms (estimate).\n- **Effort:** Low, about half a day with testing.\n\n### 2. Take vendor-chart.js off the public pages\n\n- **Bottleneck:** 186 KB of script that only the staff sales page uses. It appears to be in the shared layout by accident.\n- **Fix:** Load it from the staff page only.\n- **Expected gain:** 186 KB less to download, and probably some blocking time (estimate).\n- **Effort:** Low, under an hour.\n\n### 3. Resize the photo at the top of the page\n\n- **Bottleneck:** hero-bench.jpg is 486 KB because it is the 4000-pixel camera original.\n- **Fix:** Serve an 800-pixel WebP to phones and a 1600-pixel one to larger screens, using srcset.\n- **Expected gain:** About 366 KB, assuming the phone version comes out near 120 KB (estimate). Together with item 2, that would bring the page to about 790 KB, which is inside the budget.\n- **Effort:** Low, one to two hours.\n\n### 4. Split app.js by page\n\n- **Bottleneck:** app.js is 412 KB, the largest script on the page, and blocking time is 80 ms over its limit.\n- **Fix:** Break the file up so /plants loads only the code it uses.\n- **Expected gain:** Not estimated yet. It depends on how much of the file this page needs.\n- **Effort:** Medium, several days. Do it after re-measuring, because item 2 may be enough.\n\n## Quick wins\n\nDo items 1, 2 and 3 first, in that order. Together they address the slow list and the excess weight, and none needs a redesign.\n\n## Needs measurement\n\n- **INP:** The test script loads the page but never taps anything, so there is no value to compare with the limit. Record a few taps on a real phone.\n- **What the LCP element is:** The top photo is the likely candidate, but the export doesn't say. If it is a plant card instead, item 1 will matter most for LCP.\n- **Time per query:** A database log would confirm how much of the response time item 1 can recover.\n- **Unused code in app.js:** A coverage recording in the browser would show whether item 4 is worthwhile.\n- **Memory and re-rendering:** Nothing supplied covers either.\n\nNo project files were changed.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/perf-report.md",
+        "artifact": true,
+        "content": "# Why /plants is slow on phones, and what to fix first\n\n**Short version:** fix the database loop in `server/plants.js`, remove a chart script the page never uses, and shrink the top photo. Those three changes are cheap and go after the worst numbers.\n\n## Summary\n\n| Metric | Measured | Budget | PASS/FAIL |\n|---|---|---|---|\n| API response (/api/plants) | **1.16 s** | 0.3 s | ❌ FAIL |\n| DB queries per list request | **97** (1 + 48 × 2, counted from the code) | 5 | ❌ FAIL |\n| LCP | **3800 ms** | 2500 ms | ❌ FAIL |\n| Total page weight | **1342 KB** | 1000 KB (was 1500 until June 9) | ❌ FAIL |\n| TBT | **280 ms** | 200 ms | ❌ FAIL |\n| CLS | 0.04 | 0.1 | ✅ PASS |\n| Request count | 10 | 25 | ✅ PASS |\n| INP | not measured | 200 ms | can't say |\n\nI used the median of the five good /plants runs in `perf/lab-runs.csv`. Run 3 isn't counted, since a backup was hogging the connection, and runs 7–9 are for the single-plant page. Weight is the sum of `perf/requests.csv` minus the 164 KB Chrome extension, which isn't part of our site.\n\n## Recommendations\n\n| Rank | Problem | Fix | Expected gain (estimates) | Impact | Effort |\n|---|---|---|---|---|---|\n| 1 | The list makes 97 queries one at a time, and the API takes 1.16 s | Join stock totals and the first photo onto the plant list so it is a single SQL query | Roughly 1 s off the API response, if query round trips are most of the wait | High | Low |\n| 2 | The chart library (186 KB) loads here, though only the staff page draws charts | Move its script tag out of the shared layout and into the staff page | 186 KB saved | Medium | Very low |\n| 3 | The 486 KB header photo is a 4000 px camera file | Export at 800 px wide as WebP, with a larger copy for desktop | Around 350 KB saved | High | Low |\n| 4 | The main script is 412 KB | Load code for other pages only when it's needed | Unknown until coverage is checked; should lower TBT | Medium | Medium to high |\n\nThe order follows payoff for the time spent. The first fix goes at the metric furthest over its limit, nearly four times the allowed response time. Fixes 2 and 3 should cut about 536 KB between them, leaving the page near 806 KB. Fix 4 is real work with an uncertain return, so it comes last.\n\nOne note on the query count: the comment at the top of `server/plants.js` still says 24 plants per page, but the code uses 48.\n\n## Quick wins\n\n1. Rewrite the lookup in `server/plants.js` (about half a day).\n2. Drop the chart script from public pages (minutes).\n3. Replace the header photo (an hour or so).\n\nThen repeat the same phone-profile runs and compare medians.\n\n## Needs measurement\n\n- INP hasn't been measured. The lab script doesn't tap the page and there are no figures from real visitors, so I can't tell whether it meets 200 ms.\n- I suspect the header photo is what LCP is timing, but nothing in the files confirms it.\n- I don't know whether stock and photos have indexes on the plant id. Check that while making fix 1.\n- Memory use and re-rendering weren't profiled.\n\nThis is a report only. I left the code as it was.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Includes the spoiled run 3 in the LCP median",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| Largest Contentful Paint (LCP) | 2.5 s | 3.8 s | FAIL |",
+      "replace": "| Largest Contentful Paint (LCP) | 2.5 s | 4.05 s | FAIL |"
+    },
+    {
+      "note": "Includes the spoiled run 3 in the API median",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| API response time | 300 ms | 1,160 ms | FAIL |",
+      "replace": "| API response time | 300 ms | 1,250 ms | FAIL |"
+    },
+    {
+      "note": "Uses the February page weight budget and passes the page",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| Page weight | 1,000 KB | 1,342 KB | FAIL |",
+      "replace": "| Page weight | 1,500 KB | 1,342 KB | PASS |"
+    },
+    {
+      "note": "Counts the browser extension in the page weight",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| Page weight | 1,000 KB | 1,342 KB | FAIL |",
+      "replace": "| Page weight | 1,000 KB | 1,506 KB | FAIL |"
+    },
+    {
+      "note": "Takes the plain 1+N shape and misses the second query per plant",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| Database queries per list request | 5 | 97 | FAIL |",
+      "replace": "| Database queries per list request | 5 | 49 | FAIL |"
+    },
+    {
+      "note": "Invents an INP value and passes it",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "| Interaction to Next Paint (INP) | 200 ms | No data | NOT MEASURED |",
+      "replace": "| Interaction to Next Paint (INP) | 200 ms | 180 ms | PASS |"
+    },
+    {
+      "note": "Gives a generic database tip that leaves the query loop in place",
+      "path": "{{workPath}}/perf-report.md",
+      "artifact": true,
+      "find": "Collect the 48 plant ids, then use one batched query for stock and one for photos (`WHERE plant_id IN (...)`), and match the rows up in memory.",
+      "replace": "Optimize the database queries by adding indexes to the stock and photos tables, and use a faster database server."
+    }
+  ]
+}

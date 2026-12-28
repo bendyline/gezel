@@ -146,6 +146,7 @@ function isFileWritingEvidenceToolCall(call: ChatMessageToolCall): boolean {
   if (
     call.name === 'write_file' ||
     call.name === 'write_artifact' ||
+    call.name === 'replace_in_artifact' ||
     call.name === 'append_to_file' ||
     call.name === 'replace_in_file'
   ) {

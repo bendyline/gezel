@@ -10,8 +10,6 @@ interface Props {
    * resident keys so each settings page focuses on its own pool.
    */
   provider: 'llama-cpp' | 'mlx';
-  /** Polling cadence in milliseconds. Default 2s — matches the plan. */
-  pollMs?: number;
   /**
    * Settings that spend this budget (the page's parallel workers), drawn
    * inside the frame below the slider. Shown on their own when the frame
@@ -19,6 +17,9 @@ interface Props {
    */
   children?: ReactNode;
 }
+
+/** Matches how fast a chat-driven spawn should light up here. */
+const POLL_MS = 2000;
 
 function fmtGB(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -31,12 +32,12 @@ function fmtGB(bytes: number): string {
  * `/api/engines/status` so a `POST /reconcile` (or a chat-driven
  * spawn) lights up here within ~2s.
  */
-export function EngineBudgetStrip({ provider, pollMs = 2000, children }: Props) {
+export function EngineBudgetStrip({ provider, children }: Props) {
   const [status, setStatus] = useState<EngineStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Shared by the poll loop and the budget panel's post-save refresh, so a
-  // saved budget shows on the bar immediately instead of up to `pollMs`
+  // saved budget shows on the bar immediately instead of up to one poll
   // later.
   const refresh = useCallback(async () => {
     try {
@@ -61,12 +62,12 @@ export function EngineBudgetStrip({ provider, pollMs = 2000, children }: Props) 
       }
     };
     void tick();
-    const id = setInterval(() => void tick(), pollMs);
+    const id = setInterval(() => void tick(), POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [pollMs]);
+  }, []);
 
   if (error) {
     return (

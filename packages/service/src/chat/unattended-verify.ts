@@ -35,6 +35,7 @@ const MAKING_TOOLS: ReadonlySet<string> = new Set([
   'copy_path',
   'delete_path',
   'write_artifact',
+  'replace_in_artifact',
   'run_nodejs_script',
   ...AGENT_SHELL_TOOLS,
 ]);

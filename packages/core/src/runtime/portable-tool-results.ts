@@ -6,6 +6,7 @@ import { taskStatusLead } from '../tasks/status-lead.js';
 import {
   ASK_USER_QUESTION_EMPTY_TEXT,
   type AdvanceGateOutcome,
+  type ComputedResult,
   type SearchCraftbookSuggestion,
   type SearchResultRow,
   addGezelToProjectText,
@@ -14,6 +15,7 @@ import {
   appendedText,
   artifactCompletionHint,
   askUserQuestionText,
+  computedText,
   createTaskText,
   editedText,
   formatWorkspaceRead,
@@ -59,7 +61,7 @@ export async function portableToolResultText(
   name: string,
   args: Record<string, unknown>,
   raw: unknown,
-  extras: { contextWindow?: number } = {},
+  extras: { contextWindow?: number; hasTool?: (name: string) => boolean } = {},
 ): Promise<{ text: string; isError: boolean } | undefined> {
   if (name === 'list_gilde' && Array.isArray(raw))
     return {
@@ -90,13 +92,18 @@ export async function portableToolResultText(
         const step = task?.craftbook.steps.find((item) => item.id === session.stepId);
         hint = artifactCompletionHint(stepCompletionMode(step), {
           checkedByStep: stepCheckedArtifactPaths(step).includes(normalizeArtifactPath(path)),
+          editable: extras.hasTool?.('replace_in_artifact') === true,
         });
       }
       return ok(`Wrote ${path}${hint}`);
     }
+    case 'calculate':
+    case 'run_sql':
+      return ok(computedText(name, value as unknown as ComputedResult));
     case 'append_to_file':
       return ok(appendedText(path, String(args.content ?? '').length, Number(value.totalChars)));
     case 'replace_in_file':
+    case 'replace_in_artifact':
       return ok(editedText(path, value as { addedLines: number; removedLines: number }));
     case 'replace_lines': {
       const change = value as { addedLines: number; removedLines: number };

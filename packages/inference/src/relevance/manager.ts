@@ -11,7 +11,6 @@ import {
 import type { ActiveRelevance, RelevanceStageProvider } from '../search/relevance-stage.js';
 import { installRelevanceModel, installedRelevanceModel, removeRelevanceModel } from './install.js';
 import { DEFAULT_RELEVANCE_MODEL_ID, RELEVANCE_MODELS, findRelevanceModel } from './registry.js';
-import type { ResolvedRelevanceModel } from './relevance-core.js';
 import { type RelevanceScorer, relevanceScorer } from './relevance-model.js';
 import {
   type ResolvedRelevanceSetting,
@@ -48,20 +47,6 @@ export class RelevanceModelManager implements RelevanceStageProvider {
 
   async setting(): Promise<ResolvedRelevanceSetting> {
     return resolveRelevanceSetting(await this.opts.readConfig().catch(() => null));
-  }
-
-  /**
-   * The model a surface should score with right now, or null when the
-   * setting is off or the model is not installed. Never downloads.
-   */
-  async activeModel(): Promise<{
-    setting: ResolvedRelevanceSetting;
-    model: ResolvedRelevanceModel;
-  } | null> {
-    const setting = await this.setting();
-    if (!setting.enabled || !setting.spec) return null;
-    if (!(await installedRelevanceModel(this.opts.home, setting.spec))) return null;
-    return { setting, model: toResolvedModel(this.opts.home, setting.spec) };
   }
 
   /**

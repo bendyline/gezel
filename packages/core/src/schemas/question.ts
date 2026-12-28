@@ -459,6 +459,29 @@ export const ConnectorActionApprovalIntentSchema = z.object({
 });
 export type ConnectorActionApprovalIntent = z.infer<typeof ConnectorActionApprovalIntentSchema>;
 
+/** A toolset as a plan names it. Source and version count: they decide which tools it covers. */
+export const PreApprovedToolsetSchema = z.object({
+  toolsetId: z.string().min(1),
+  sourceId: z.string().optional(),
+  minVersion: z.string().optional(),
+});
+export type PreApprovedToolset = z.infer<typeof PreApprovedToolsetSchema>;
+
+/**
+ * A plan in the project folder asks to use tools without asking
+ * (`toolsets[].autoAllow`). A gezel can write such a plan, and one can arrive
+ * with a folder from someone else, so it counts only once the person confirms
+ * it. Filed at launch with no session; the answer lands in the project's
+ * private `plan-approvals.json`. Only the person's app may answer it.
+ */
+export const PlanToolsApprovalIntentSchema = z.object({
+  kind: z.literal('plan-tools-approval'),
+  craftbookId: z.string().min(1),
+  craftbookName: z.string(),
+  toolsets: z.array(PreApprovedToolsetSchema).min(1),
+});
+export type PlanToolsApprovalIntent = z.infer<typeof PlanToolsApprovalIntentSchema>;
+
 export const QuestionIntentSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('npm-install-approval'),
@@ -483,6 +506,7 @@ export const QuestionIntentSchema = z.discriminatedUnion('kind', [
   TaskFinishedIntentSchema,
   WebRequestApprovalIntentSchema,
   ConnectorActionApprovalIntentSchema,
+  PlanToolsApprovalIntentSchema,
 ]);
 export type QuestionIntent = z.infer<typeof QuestionIntentSchema>;
 

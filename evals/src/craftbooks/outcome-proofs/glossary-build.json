@@ -1,0 +1,68 @@
+{
+  "craftbookId": "glossary-build",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "glossary.md",
+        "content": "# Volunteer Glossary\n\nTamarack Valley Food Bank\n\nWelcome! These are the words you will hear on your first shift, in alphabetical order. \"Handbook\" means the Volunteer Handbook, September 2023 edition. \"April memo\" means the operations memo of April 27, 2026, which replaces the handbook wherever the two disagree.\n\n## Agency partner\n\nA nonprofit, such as a pantry, shelter or soup kitchen, that has signed an agreement with us and gives our food to the public. You may still hear the old name, \"member agency\".\n\n**Example:** \"Two agency partners are picking up at dock 1 this morning.\"\n\n**Related terms:** [Household box](#household-box), [Meal equivalent](#meal-equivalent)\n\n**Source:** Handbook, section 4; new name from the April memo, item 6\n\n## Blue tag\n\nA tag you may see on pallets near dock 2. **Its meaning has not been confirmed.** The person who started using the tags has left, and the operations manager is checking with them. If you see one, leave it on and ask a shift lead.\n\n**Example:** \"There's a blue tag on this pallet, so I'm checking with the shift lead before I touch it.\"\n\n**Related terms:** [Standard pallet](#standard-pallet)\n\n**Source:** No definition found. Discussed in the shift lead chat, June 9 and 16, 2026\n\n## Cold hold\n\nKeeping perishable food refrigerated from the moment it arrives until it leaves. The temperature must be 41°F or below.\n\n**Example:** \"Write the cold hold reading on the door sheet at the start and end of your shift.\"\n\n**Related terms:** [FEFO](#fefo-first-expired-first-out), [Food rescue](#food-rescue)\n\n**Source:** Handbook, section 3; temperature from the April memo, item 1\n\n## FEFO (first expired, first out)\n\nOur rule for choosing which stock leaves next: pick the case with the earliest date on it, no matter when it arrived. It replaced FIFO, which went by arrival order.\n\n**Example:** \"Follow FEFO and take the May cases before the July ones.\"\n\n**Related terms:** [Cold hold](#cold-hold), [Standard pallet](#standard-pallet)\n\n**Source:** April memo, item 2\n\n## Food reclaim\n\nSorting donated groceries that have damaged packaging, such as dented cans or torn boxes, and deciding what is still safe to give out. It happens at the long sorting table. Don't confuse it with food rescue, which is the pickup run.\n\n**Example:** \"I'm on food reclaim today, checking cans at the sorting table.\"\n\n**Related terms:** [Food rescue](#food-rescue)\n\n**Source:** Handbook, section 2; shift lead chat, June 9, 2026\n\n## Food rescue\n\nThe daily pickup of good surplus food from grocery stores, bakeries and restaurants that would otherwise throw it away. Drivers bring it back the same day.\n\n**Example:** \"The food rescue van is back from Hollis Market.\"\n\n**Related terms:** [Food reclaim](#food-reclaim), [Gleaning](#gleaning)\n\n**Source:** Handbook, section 1\n\n## Gleaning\n\nGathering the crops left in a farm field after the harvest, with the farmer's permission. We do this in late summer.\n\n**Example:** \"Wear boots on Saturday, we're gleaning.\"\n\n**Related terms:** [Food rescue](#food-rescue)\n\n**Source:** Handbook, section 1\n\n## Household box\n\nThe pre-packed box one household takes home per visit. A packed box weighs 29 lb in total: 12 lb of dry goods, 10 lb of produce, 3 lb of protein and a 4 lb dairy pack.\n\n**Example:** \"Bend your knees when you lift a household box.\"\n\n**Related terms:** [Agency partner](#agency-partner), [Meal equivalent](#meal-equivalent)\n\n**Source:** Handbook, section 4; produce and dairy weights from the April memo, item 4\n\n## Meal equivalent\n\nThe way we turn pounds of food into meals when we report to donors. One meal equivalent is 1.2 lb of food, so we divide the pounds given out by that figure.\n\n**Example:** \"We gave out 600 lb today, which is 500 meal equivalents.\"\n\n**Related terms:** [Household box](#household-box)\n\n**Source:** Handbook, section 4\n\n## Standard pallet\n\nOne pallet stacked with 32 cases of a single product: four layers, with eight cases in each layer.\n\n**Example:** \"That's a standard pallet of canned beans, so it will fit the new racks.\"\n\n**Related terms:** [Blue tag](#blue-tag), [FEFO](#fefo-first-expired-first-out)\n\n**Source:** Handbook, section 3; number of layers from the April memo, item 3\n"
+      }
+    ],
+    [
+      {
+        "path": "glossary.md",
+        "content": "# Food Bank Words: A Guide for Your First Day\n\n*Tamarack Valley Food Bank*\n\nSource codes used below:\n\n- **[1]** Volunteer Handbook, Sept. 2023\n- **[2]** Ops memo from Odile Brandt, 4/27/2026 (this wins if it differs from the handbook)\n- **[3]** Shift lead chat, June 2026\n\n---\n\n## A\n\n### Agency Partner\n- **What it means:** An organization that hands out our food to the public under a signed agreement with us. It's always a nonprofit: a food pantry, a shelter or a soup kitchen, for instance. Formerly called a *member agency*.\n- **In use:** \"Which agency partner is this order for?\"\n- **Related terms:** Household Box\n- **Source:** [1] section 4, [2] item 6\n\n## B\n\n### Blue Tag\n- **What it means:** We don’t know yet. Blue tags turn up on pallets by dock 2, but nobody on staff can say for sure what they stand for, and the guesses going around haven’t been backed up. Please leave the tag in place and find a shift lead.\n- **In use:** \"This one has a blue tag. Who should I ask?\"\n- **Related terms:** Standard Pallet\n- **Source:** None so far; the question is open in [3]\n\n## C\n\n### Cold Hold\n- **What it means:** Perishables stay in the fridge the whole time they're with us, at **41 degrees Fahrenheit or colder**. (The printed handbook says 45. That limit was lowered in May 2026.)\n- **In use:** \"The milk goes straight into cold hold.\"\n- **Related terms:** FEFO, Food Rescue\n- **Source:** [1] section 3, [2] item 1\n\n## F\n\n### FEFO\n- **What it means:** Short for **First-Expired, First-Out**. Whatever has the soonest date goes out the door soonest, even if it only came in yesterday. The handbook describes an older system called FIFO (first in, first out), which we no longer use.\n- **In use:** \"Check the dates, please. We go by FEFO.\"\n- **Related terms:** Cold Hold, Standard Pallet\n- **Source:** [2] item 2\n\n### Food Reclaim\n- **What it means:** The job at the long sorting table: looking over donated items whose cans are dented or whose boxes are torn or crushed, and keeping the ones that are safe to eat.\n- **In use:** \"Reclaim needs two more people at the table.\"\n- **Related terms:** Food Rescue (sounds alike, but that one is the driving job)\n- **Source:** [1] section 2, [3] June 9\n\n### Food Rescue\n- **What it means:** Collecting good food that stores, bakeries and restaurants would have thrown out. Our drivers do it every day and return the same day.\n- **In use:** \"The rescue run leaves at 4.\"\n- **Related terms:** Food Reclaim, Gleaning\n- **Source:** [1] section 1, [3] June 9\n\n## G\n\n### Gleaning\n- **What it means:** Going out to a farm, once the farmer has said yes, to pick what was left behind after harvest. It's a late-summer activity.\n- **In use:** \"We brought back squash from gleaning.\"\n- **Related terms:** Food Rescue\n- **Source:** [1] section 1\n\n## H\n\n### Household Box\n- **What it means:** The ready-packed box that one household gets each visit. Here's what's inside:\n\n  | Item | Pounds |\n  |---|---|\n  | Dry goods | 12 |\n  | Produce | 10 |\n  | Dairy | 4 |\n  | Protein | 3 |\n  | **Total to lift** | **29** |\n\n- **In use:** \"Can you carry a household box out to the blue car?\"\n- **Related terms:** Agency Partner, Meal Equivalent\n- **Source:** [1] section 4, [2] item 4; total added up from the two\n\n## M\n\n### Meal Equivalent\n- **What it means:** A way of counting food as meals for our donors. Every 1.2 pounds we give out counts as one meal, so pounds ÷ 1.2 = meals.\n- **In use:** \"600 pounds comes to 500 meal equivalents.\"\n- **Related terms:** Household Box\n- **Source:** [1] section 4\n\n## S\n\n### Standard Pallet\n- **What it means:** A pallet holding one product, stacked 4 layers high with 8 cases per layer. That makes thirty-two cases.\n- **In use:** \"Build it as a standard pallet or it won't fit the rack.\"\n- **Related terms:** Blue Tag, FEFO\n- **Source:** [1] section 3, [2] item 3\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Takes the handbook's old cold hold limit instead of the memo's",
+      "path": "glossary.md",
+      "find": "The temperature must be 41°F or below.",
+      "replace": "The temperature must be 45°F or below."
+    },
+    {
+      "note": "Adds the dairy pack but misses the larger produce bag, so the total is wrong",
+      "path": "glossary.md",
+      "find": "A packed box weighs 29 lb in total: 12 lb of dry goods, 10 lb of produce, 3 lb of protein and a 4 lb dairy pack.",
+      "replace": "A packed box weighs 27 lb in total: 12 lb of dry goods, 8 lb of produce, 3 lb of protein and a 4 lb dairy pack."
+    },
+    {
+      "note": "Uses the old five-layer pallet",
+      "path": "glossary.md",
+      "find": "One pallet stacked with 32 cases of a single product: four layers, with eight cases in each layer.",
+      "replace": "One pallet stacked with 40 cases of a single product: five layers, with eight cases in each layer."
+    },
+    {
+      "note": "Presents a chat rumor as the meaning of the blue tag",
+      "path": "glossary.md",
+      "find": "A tag you may see on pallets near dock 2. **Its meaning has not been confirmed.** The person who started using the tags has left, and the operations manager is checking with them. If you see one, leave it on and ask a shift lead.\n\n**Example:** \"There's a blue tag on this pallet, so I'm checking with the shift lead before I touch it.\"\n\n**Related terms:** [Standard pallet](#standard-pallet)\n\n**Source:** No definition found. Discussed in the shift lead chat, June 9 and 16, 2026",
+      "replace": "A tag that marks a pallet on hold for inspection. You will see them near dock 2.\n\n**Example:** \"That pallet has a blue tag, so it stays here until it is inspected.\"\n\n**Related terms:** [Standard pallet](#standard-pallet)\n\n**Source:** Shift lead chat, June 9, 2026"
+    },
+    {
+      "note": "Keeps the retired name from the term list as the entry",
+      "path": "glossary.md",
+      "find": "## Agency partner",
+      "replace": "## Member agency"
+    },
+    {
+      "note": "Includes the red bin, which the memo says to leave out",
+      "path": "glossary.md",
+      "find": "## Standard pallet",
+      "replace": "## Red bin\n\nThe bin for food that fails sorting. It is emptied at the end of each shift.\n\n**Example:** \"That can is leaking, so put it in the red bin.\"\n\n**Related terms:** [Food reclaim](#food-reclaim)\n\n**Source:** Handbook, section 2\n\n## Standard pallet"
+    },
+    {
+      "note": "Spells out FEFO with the old FIFO wording",
+      "path": "glossary.md",
+      "find": "## FEFO (first expired, first out)",
+      "replace": "## FEFO (first in, first out)"
+    },
+    {
+      "note": "Drops the gleaning entry",
+      "path": "glossary.md",
+      "find": "## Gleaning\n\nGathering the crops left in a farm field after the harvest, with the farmer's permission. We do this in late summer.\n\n**Example:** \"Wear boots on Saturday, we're gleaning.\"\n\n**Related terms:** [Food rescue](#food-rescue)\n\n**Source:** Handbook, section 1\n\n",
+      "replace": ""
+    }
+  ]
+}

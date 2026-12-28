@@ -82,23 +82,6 @@ function gpuProcessRowLabel(process: GpuProcess): string {
   return `${gpuOwnerLabel(process.owner)} · ${name}`;
 }
 
-/**
- * The broker reservation is not a quantity of this pool: on a discrete card
- * its budget is the card's memory PLUS a share of system RAM, so it routinely
- * exceeds what the bar can hold. State it against its own budget and never as
- * a fraction of the pool.
- */
-function describeReservation(usage: MachineMemoryUsage): string {
-  const reserved = `~${formatBytes(usage.engineReservedBytes)}`;
-  if (usage.engineBudgetBytes === null || usage.engineBudgetBytes <= 0) {
-    return `Models reserve ${reserved} for capacity planning; this can include models that are not running`;
-  }
-  const budget = `~${formatBytes(usage.engineBudgetBytes)}`;
-  return usage.kind === 'vram'
-    ? `Models reserve ${reserved} of ${budget} — this card's memory plus a share of system memory`
-    : `Models reserve ${reserved} of ${budget} available to models`;
-}
-
 function describeCapacityPools(
   usage: MachineMemoryUsage,
   usesOnCardCeiling: boolean,
@@ -311,7 +294,9 @@ export function MachineMemoryStrip({ pollMs = 1_000, modelNames, modelConcurrent
     : reservationBudgetBytes;
   const hasReservationMeter = usage.engineReservedBytes > 0 && effectiveReservationBudgetBytes > 0;
   const reservationNote =
-    usage.engineReservedBytes > 0 && !hasReservationMeter ? describeReservation(usage) : null;
+    usage.engineReservedBytes > 0 && !hasReservationMeter
+      ? `Models reserve ~${formatBytes(usage.engineReservedBytes)} for capacity planning; this can include models that are not running`
+      : null;
   // Unified-memory and CPU inference draw from the same physical RAM shown in
   // the live-use meter above. Use that physical total as this meter's scale as
   // well, then show the part held back from models explicitly. A 98 GiB model

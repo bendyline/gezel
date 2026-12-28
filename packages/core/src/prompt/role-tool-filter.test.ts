@@ -726,6 +726,10 @@ describe('computeToolAllowlist', () => {
       expect(scriptsOff.has('run_nodejs_script')).toBe(false);
       expect(scriptsOff.has('run_package_script')).toBe(true);
       expect(scriptsOff.has('run_npx')).toBe(true);
+      // It runs code the model wrote; a query runs against its own database.
+      expect(scriptsOff.has('calculate')).toBe(false);
+      expect(scriptsOff.has('run_sql')).toBe(true);
+      expect(surface({}).has('calculate')).toBe(true);
       const packagesOff = surface({ allowPackageScriptExecution: false });
       expect(packagesOff.has('run_nodejs_script')).toBe(true);
       expect(packagesOff.has('run_package_script')).toBe(false);

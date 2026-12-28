@@ -110,7 +110,7 @@ function importCall(kind,fields,signal){
 }
 var watches={};var themeSubs=[];
 var theme={mode:(matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'};
-var limits={maxInflight:D.maxInflight,maxReadBytes:2*1024*1024};
+var limits={maxInflight:D.maxInflight};
 
 function err(code,message,runId){var e=new Error(message||code);e.code=code;if(runId)e.runId=runId;return e;}
 function mintId(){seq+=1;return 'g'+sid+'-'+seq;}
@@ -215,7 +215,6 @@ addEventListener('message',function(event){
     if(d.layout)setLayout(d.layout);
     if(d.theme&&d.theme.mode)setTheme(d.theme.mode);
     if(d.limits&&typeof d.limits.maxInflight==='number')limits.maxInflight=d.limits.maxInflight;
-    if(d.limits&&typeof d.limits.maxReadBytes==='number')limits.maxReadBytes=d.limits.maxReadBytes;
     dispatch();
     return;
   }

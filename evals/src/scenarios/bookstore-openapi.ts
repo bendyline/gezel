@@ -51,19 +51,6 @@ async function findProjectId(client: GezelClient): Promise<string | null> {
   return projects.find((p) => p.name === PROJECT_NAME)?.id ?? null;
 }
 
-async function readWorkspaceText(
-  client: GezelClient,
-  projectId: string,
-  filePath: string,
-): Promise<string | null> {
-  try {
-    const blob = await client.fetchProjectWorkspaceBlob(projectId, filePath);
-    return await blob.text();
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Find a file by basename anywhere in the project workspace tree.
  * Wild-caught qwen3.6 bookstore trial: the model wrote
@@ -366,6 +353,17 @@ export function formatContractFailure(
   if (exitCode !== 0 && /\ball contract tests passed\b/i.test(stdout)) {
     return `contract-test exit ${exitCode}: contract-test.mjs printed that all contract tests passed, but the process exited nonzero during cleanup. Do not call process.exit() immediately after server.kill(); await the spawned server close/exit event, set process.exitCode to 0 on pass or 1 on failure, and let the async function return.`;
   }
+  // Node prints an uncaught exception as `<file>:<line>`, the source line, then
+  // the error. A crashed server drops the connection, so the test also reports
+  // `fetch failed`; blaming the test for that sent Mistral 5 Nano to rewrite a
+  // correct contract-test.mjs four times (2026-12-23).
+  const crash =
+    /server\.mjs:(\d+)\r?\n([^\n]*)\n[\s\S]{0,300}?((?:[A-Z]\w*)?Error(?: \[\w+\])?: [^\n]+)/.exec(
+      combined,
+    );
+  if (crash) {
+    return `contract-test exit ${exitCode}: server.mjs crashed with an uncaught exception at line ${crash[1]}, \`${crash[2]!.trim()}\`: ${crash[3]!.trim()}. Patch server.mjs there. The lost connection in contract-test.mjs comes from this crash, so leave the test as it is.`;
+  }
   if (exitCode === null && combined.trim() === '') {
     return `contract-test exit ${exitCode}: timed out with no output. This usually means contract-test.mjs either never resolved the PORT stdout data handler or passed its assertions then hung during cleanup. Parse /PORT=(\\d+)/ inside the stdout 'data' handler, and create the child close/exit promise before calling server.kill(): const closed = once(server, "close"); server.kill(); await closed.`;
   }
@@ -509,6 +507,24 @@ export function formatContractFailure(
     errorLine ||
     stderr.slice(0, 500);
   return `contract-test exit ${exitCode}: ${head}`;
+}
+
+/**
+ * Whether the test wants the response body itself to be an array. The same
+ * call reads both ways: `if (!Array.isArray(body)) throw` wants one, while
+ * `assert.ok(body && !Array.isArray(body))` rejects one.
+ */
+function expectsBareArrayBody(code: string): boolean {
+  for (const match of code.matchAll(/(!\s*)?\bArray\.isArray\s*\(\s*body\s*\)/g)) {
+    const negated = match[1] !== undefined;
+    const before = code.slice(0, match.index);
+    const statement = before.slice(
+      Math.max(...[';', '{', '}'].map((c) => before.lastIndexOf(c))) + 1,
+    );
+    const throwsWhenTrue = /\bif\s*\(/.test(statement);
+    if (throwsWhenTrue === negated) return true;
+  }
+  return false;
 }
 
 export function detectContractStaticIssue(
@@ -696,7 +712,7 @@ export function detectContractStaticIssue(
     );
   }
   if (
-    /\bArray\.isArray\s*\(\s*body\s*\)/s.test(codeOnly) &&
+    expectsBareArrayBody(codeOnly) &&
     /\/authors\/(?:\$\{[^}]+}|[^/\s"'`]+|\{id\})\/books|\/authors\/\{id\}\/books|author books/is.test(
       codeOnly,
     )
@@ -704,7 +720,7 @@ export function detectContractStaticIssue(
     issues.push(
       'contract-test.mjs still expects GET /authors/{id}/books to return a bare array. The spec requires the same Pagination envelope as GET /books: { data: Book[], pagination: { limit: number, cursor: string | null, total: number, hasMore: boolean } }. Patch contract-test.mjs to assert Array.isArray(body.data) and validate body.pagination; do not change server.mjs back to a bare array.',
     );
-  } else if (/\bArray\.isArray\s*\(\s*body\s*\)/s.test(codeOnly) && /\/books\b/s.test(codeOnly)) {
+  } else if (expectsBareArrayBody(codeOnly) && /\/books\b/s.test(codeOnly)) {
     issues.push(
       'contract-test.mjs expects GET /books to return a bare array, but the required list response is an envelope: `{ data: Book[], pagination: { limit, cursor, total, hasMore } }`. Validate `Array.isArray(body.data)`, not `Array.isArray(body)`.',
     );
@@ -1871,12 +1887,10 @@ export const bookstoreOpenapiScenario: EvalScenario = {
     if (server === null) failures.push('server.mjs not present yet');
     if (contractTest === null) failures.push('contract-test.mjs not present yet');
 
-    let runtimeReason: string | undefined;
     if (structuralOk && server !== null && contractTest !== null && contractHit && serverHit) {
       const staticIssue = detectContractStaticIssue(server, contractTest);
       if (staticIssue) {
         failures.push(`contract-test-passes: ${staticIssue}`);
-        runtimeReason = staticIssue;
       } else {
         const hash = [yaml, server, contractTest]
           .map((text) => `${text.length.toString(36)}.${simpleHash(text)}`)
@@ -1892,7 +1906,6 @@ export const bookstoreOpenapiScenario: EvalScenario = {
         );
         if (gates.contractOk) signals.push('contract-test-passes');
         else failures.push(`contract-test-passes: ${gates.reason ?? 'exit nonzero'}`);
-        runtimeReason = gates.reason;
       }
     }
 
@@ -1905,7 +1918,7 @@ export const bookstoreOpenapiScenario: EvalScenario = {
       (contractTest?.length ?? 0) +
       (readme?.length ?? 0);
     const score = signals.length;
-    const failReason = failures.length > 0 ? failures[0] : runtimeReason;
+    const failReason = failures[0];
 
     logChanged(
       'sniff',

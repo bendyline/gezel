@@ -4,14 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
 
 const editorContext = vi.hoisted(() => ({
-  activeView: 'raw' as 'raw' | 'wysiwyg' | 'preview',
   markdownDoc: null,
   markdownSource: '# Field notes\n\nA quiet morning in the workshop.',
-  monacoEditor: {
-    getSelection: () => ({ isEmpty: () => false }),
-    getModel: () => ({ getValueInRange: () => 'a quiet morning' }),
-  },
-  tiptapEditor: null,
 }));
 
 const contextMenu = vi.hoisted(() => ({
@@ -84,14 +78,7 @@ class MockAudioContext {
 }
 
 function renderControl(projectId?: string) {
-  return render(
-    <div className="squisq-editor-shell">
-      <div className="squisq-editor-content" data-testid="editor-content">
-        document
-      </div>
-      <DocumentNarration fileName="notes.md" projectId={projectId} />
-    </div>,
-  );
+  return render(<DocumentNarration fileName="notes.md" projectId={projectId} />);
 }
 
 describe('DocumentNarration', () => {

@@ -30,10 +30,6 @@ const sharedEngine: GraphLayoutEngine = {
   dispose: () => {},
 };
 
-export function diagramLayoutEngine(): GraphLayoutEngine {
-  return sharedEngine;
-}
-
 /** The shared engine, held for as long as the calling Diagram is on screen. */
 export function useDiagramLayoutEngine(): GraphLayoutEngine {
   useEffect(() => {

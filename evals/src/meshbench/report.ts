@@ -5,7 +5,6 @@
 import { type Interval, assignBands, interval, mean, mulberry32 } from '../bench/bootstrap.ts';
 import type { BradleyTerryReport } from './bradley-terry.ts';
 import type { DecidedPair } from './judging.ts';
-import { flipRate } from './judging.ts';
 import { ACCEPTABLE, type ContestantSummary, type ContrastResult } from './score.ts';
 
 export interface MeshbenchValiditySummary {
@@ -387,5 +386,3 @@ export function selfPreference(
     };
   });
 }
-
-export { flipRate };

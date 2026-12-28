@@ -20,6 +20,23 @@ export function isBackupSettingsFileId(id: string): id is BackupSettingsFileId {
   return (BACKUP_SETTINGS_FILE_IDS as readonly string[]).includes(id);
 }
 
+/**
+ * Folders beside the crew and projects that hold only-copy work, by their id
+ * under `content/` and by the name of the folder in the product root.
+ */
+export const BACKUP_CONTENT_FOLDER_IDS = [
+  'scripts',
+  'craftbook-templates',
+  'project-types',
+  'ai-apps',
+  'knowledge',
+] as const;
+export type BackupContentFolderId = (typeof BACKUP_CONTENT_FOLDER_IDS)[number];
+
+export function isBackupContentFolderId(id: string): id is BackupContentFolderId {
+  return (BACKUP_CONTENT_FOLDER_IDS as readonly string[]).includes(id);
+}
+
 /** Where a settings file lives relative to the product root. */
 export function backupSettingsTarget(id: BackupSettingsFileId): string {
   return id;
@@ -58,6 +75,8 @@ export function backupEntryPrefix(item: BackupItemRef): string {
   }
   if (item.kind === 'document-root' && item.id === 'documents') return 'documents';
   if (item.kind === 'memory-root' && item.id === 'memories') return 'memories';
+  if (item.kind === 'content-folder' && isBackupContentFolderId(item.id))
+    return `content/${item.id}`;
   if (item.kind === 'settings-file' && isBackupSettingsFileId(item.id))
     return `settings/${item.id}`;
   throw new Error('This backup item is not supported');
@@ -116,6 +135,7 @@ export function isBackupItemRequested(
   if (item.kind === 'project') return include.projects?.includes(item.id) ?? true;
   if (item.kind === 'document-root') return include.documents !== false;
   if (item.kind === 'memory-root') return include.memories !== false;
+  if (item.kind === 'content-folder') return include.content !== false;
   return include.settings !== false;
 }
 

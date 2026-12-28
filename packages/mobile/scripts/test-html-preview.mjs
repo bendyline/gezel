@@ -114,8 +114,6 @@ try {
       return { url: new URL(data.url, location.href).href, dispose: () => {} };
     };
     const lease = await buildOfflineHtmlPreview('game/index.html', read, publish);
-    window.previewLease = lease;
-    window.previewFiles = files;
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.src = lease.url;
@@ -454,10 +452,6 @@ window.libraryResult = { tiny: tiny(), more: more(), same: tiny === again && tin
   assert.match(libraries.problems[0], /Tinylib 1\.2\.0 does not come with this app/);
   assert.match(libraries.problems[1], /npm package "three"/);
   assert.equal(network.length, 0, 'library pages make no external request');
-  await page.evaluate(() => {
-    window.previewLease.dispose();
-    document.querySelector('iframe').remove();
-  });
   // A project type's page, as a phone serves it: the catalog's own checkers
   // board in a snapshot, with window.gezel relayed by its parent. WebKit too,
   // because iOS runs it.

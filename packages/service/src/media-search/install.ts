@@ -11,7 +11,7 @@
  */
 
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { downloadWithSha256 } from '@bendyline/gezel-inference/internal/providers/audio/whisper-cpp';
 import {
   HF_CACHE_DIR_ENV,
@@ -240,10 +240,4 @@ export async function* installMediaModel(
     inflight = null;
     finish();
   }
-}
-
-/** The cache-relative folder the media model occupies (for display and removal). */
-export function mediaModelDir(cacheDir: string): string {
-  const { repo, revision } = MEDIA_SEARCH_PROFILE.model;
-  return join(cacheDir, repo, revision);
 }

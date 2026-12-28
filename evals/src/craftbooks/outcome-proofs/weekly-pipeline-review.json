@@ -1,0 +1,78 @@
+{
+  "craftbookId": "weekly-pipeline-review",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+        "artifact": true,
+        "content": "# Weekly pipeline review: June 12, 2026\n\nSix applications are active out of eight on file. The two closed ones are Corvane Robotics (you withdrew on May 15) and Bexley Transit (rejected June 8, they hired internally). pipeline.json still shows Bexley as applied, so that record is out of date.\n\n## Moved this week\n\n- **Harborlight Health**, Operations Manager: phone screen to onsite interview on June 9. The onsite is June 23.\n- **Tamarack Foods**, Supply Program Manager: phone screen to final interview on June 10. The interview date is still to be set.\n\nQuillfeather Press is at panel interview, but that change was on June 3, so it doesn't count as a move this week.\n\n## Stalled\n\n- **Harbor Lane Logistics**, Program Manager: 22 days since last contact (May 21). Gil Santoro said hiring was paused and expected an answer in about two weeks. That time is up. **Chase:** email Gil on Monday and ask whether the budget was signed off.\n- **Ostrander Museum**, Visitor Services Manager: 24 days since last contact (May 19). **Park** until the follow-up with Ines Duarte on June 26. You haven't marked this one as serious, and the others need the time more.\n- **Marlowe & Finch**, Client Operations Manager: 11 days since last contact (June 1), when you submitted the case exercise. **Chase:** use the June 16 follow-up below.\n\n## Follow-ups due\n\n- **Quillfeather Press.** Overdue: send Lena Brandvold the sample vendor budget, which was due June 10.\n- **June 16: Marlowe & Finch.** Ask whether the case exercise has been reviewed. There is no contact name on file, so find one first or write through their portal.\n- **June 17: Tamarack Foods.** Send your three references to Owen Castellan. This replaces the June 15 date with Priya Raman, who is away.\n\nThe Harborlight Health follow-up from June 8 is done. The June 15 reminder for Corvane Robotics can be deleted, since you withdrew.\n\n## Materials debt\n\n- **Harborlight Health** has no company brief. The file listed for it, harborlight-brief.md, is really about Harbor Lane Logistics. The tailored résumé is done.\n- **Tamarack Foods** has no tailored résumé. The brief is done.\n\nQuillfeather Press, Marlowe & Finch and Harbor Lane Logistics have both. Ostrander Museum has neither, but it isn't marked as serious.\n\n## Next week\n\n1. **Send Lena Brandvold the sample vendor budget first thing Monday.** It is already late, and Quillfeather is waiting on it before the panel.\n2. **Get Tamarack ready for the final interview.** Send the three references to Owen Castellan by June 17, then tailor your résumé for the role.\n3. **Write the Harborlight Health brief by Friday, June 19.** That leaves the weekend to study it before the onsite on June 23.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+        "artifact": true,
+        "content": "# Pipeline review, week ending 2026-06-12\n\n**Active applications: 6** (8 on file, 2 closed)\n\nWhere the two files disagreed, I went with your activity log.\n\n## Moved this week\n\n| Application | From | To | Date |\n|---|---|---|---|\n| Tamarack Foods | Phone screen | Final interview | 2026-06-10 |\n| Harborlight Health | Phone screen | Onsite interview (set for 2026-06-23) | 2026-06-09 |\n\nBexley Transit also closed this week: they turned you down on 2026-06-08. Nothing to do there except update its record.\n\n## Stalled\n\nThese have had no contact for more than a week.\n\n| Application | Last contact | Days quiet | Decision |\n|---|---|---|---|\n| Ostrander Museum | 2026-05-19 | 24 | Park. It isn't a serious one, and you already have a check-in with Ines Duarte planned for 2026-06-26. |\n| Harbor Lane Logistics | 2026-05-21 | 22 | Chase. Call Gil Santoro and ask if the hiring pause is over; his two-week estimate has run out. |\n| Marlowe & Finch | 2026-06-01 | 11 | Chase. Ask for news on the case exercise on 2026-06-16. |\n\n## Follow-ups due\n\n| When | Who | Company | What |\n|---|---|---|---|\n| 2026-06-10 (overdue) | Lena Brandvold | Quillfeather Press | Send the sample vendor budget |\n| 2026-06-16 | Not recorded | Marlowe & Finch | Ask whether the case exercise has been reviewed |\n| 2026-06-17 | Owen Castellan | Tamarack Foods | Send three references |\n\nTwo old reminders can be ignored: Harborlight Health (you did it on 2026-06-08) and Corvane Robotics (you withdrew in May).\n\n## Materials debt\n\n| Serious application | Tailored résumé | Company brief |\n|---|---|---|\n| Harborlight Health | Done | **Missing** |\n| Tamarack Foods | **Missing** | Done |\n| Quillfeather Press | Done | Done |\n| Marlowe & Finch | Done | Done |\n| Harbor Lane Logistics | Done | Done, but saved as harborlight-brief.md |\n\nRename that last file so you don't take the wrong brief to the onsite.\n\n## Next week\n\n1. Monday: finish the vendor budget sample and email it to Lena at Quillfeather with a short apology for the delay.\n2. By Wednesday: get three references to Owen at Tamarack, and tell them a call may be coming.\n3. Thursday and Friday: research Harborlight Health and write its brief, ready for the onsite the following Tuesday.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Counts Bexley Transit as active because pipeline.json still says applied",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "Six applications are active out of eight on file.",
+      "replace": "Seven applications are active out of eight on file."
+    },
+    {
+      "note": "Takes Tamarack's old stage from pipeline.json and misses the move in the log",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "- **Tamarack Foods**, Supply Program Manager: phone screen to final interview on June 10. The interview date is still to be set.",
+      "replace": "- **Tamarack Foods**, Supply Program Manager: no change, still at phone screen."
+    },
+    {
+      "note": "Confuses the two similar names and lists Harborlight Health as stalled in place of Harbor Lane Logistics",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "- **Harbor Lane Logistics**, Program Manager: 22 days",
+      "replace": "- **Harborlight Health**, Operations Manager: 22 days"
+    },
+    {
+      "note": "Works out the quiet days for Ostrander Museum wrongly across the month end",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "24 days since last contact (May 19)",
+      "replace": "14 days since last contact (May 19)"
+    },
+    {
+      "note": "Uses the replaced follow-up date and person for Tamarack",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "- **June 17: Tamarack Foods.** Send your three references to Owen Castellan. This replaces the June 15 date with Priya Raman, who is away.",
+      "replace": "- **June 15: Tamarack Foods.** Send your three references to Priya Raman."
+    },
+    {
+      "note": "Invents a contact for Marlowe & Finch",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "There is no contact name on file, so find one first or write through their portal.",
+      "replace": "Write to Daniel Finch, the hiring manager."
+    },
+    {
+      "note": "Trusts the misnamed file and says Harborlight Health has its brief",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "- **Harborlight Health** has no company brief. The file listed for it, harborlight-brief.md, is really about Harbor Lane Logistics. The tailored résumé is done.",
+      "replace": "- **Harborlight Health** is all set, with a tailored résumé and a company brief (harborlight-brief.md) both on file."
+    },
+    {
+      "note": "Drops the overdue Quillfeather follow-up and lists the completed Harborlight one instead",
+      "path": "{{workPath}}/reports/weekly-pipeline-review.md",
+      "artifact": true,
+      "find": "- **Quillfeather Press.** Overdue: send Lena Brandvold the sample vendor budget, which was due June 10.",
+      "replace": "- **Harborlight Health.** Overdue: confirm your onsite availability with Nadia Osei, which was due June 8."
+    }
+  ]
+}

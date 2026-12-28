@@ -120,6 +120,48 @@ describe('logStore', () => {
   });
 });
 
+describe('a store file that cannot be read', () => {
+  const saved = JSON.stringify({ version: 1, events: [{ kind: 'practice', at: '2026-07-01' }] });
+
+  function failingFs(error: unknown) {
+    const fs = memFs({ 'log.json': saved });
+    fs.read = async () => {
+      throw error;
+    };
+    return fs;
+  }
+
+  it('is never replaced by a new one', async () => {
+    const reasons = [
+      Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }),
+      new Error('could not read file log.json: it exists but could not be opened'),
+      new Error("capability 'workspace.read' denied"),
+      'connection lost',
+    ];
+    for (const reason of reasons) {
+      const fs = failingFs(reason);
+      const attempt = logStore(fs, 'log.json').append({ kind: 'lesson' });
+      await expect(attempt).rejects.toBe(reason);
+      expect(fs.files.get('log.json')).toBe(saved);
+    }
+  });
+
+  it('starts fresh however the host says there is no file', async () => {
+    const reasons = [
+      Object.assign(new Error('gone'), { code: 'ENOENT' }),
+      new Error('file not found: log.json'),
+      new Error('File not found: log.json'),
+      new Error('artifact not found: log.json'),
+      new Error("ENOENT: no such file or directory, open 'log.json'"),
+    ];
+    for (const reason of reasons) {
+      const fs = failingFs(reason);
+      await logStore(fs, 'log.json').append({ kind: 'lesson' });
+      expect(JSON.parse(fs.files.get('log.json')!).events).toHaveLength(1);
+    }
+  });
+});
+
 describe('rosterStore', () => {
   const stages: [string, ...string[]] = ['applied', 'screening', 'interview', 'offer', 'closed'];
 

@@ -76,8 +76,6 @@ const MEDIA_FIELDS =
 const REFRESH_MARGIN_MS = 7 * 86_400_000;
 
 interface InstagramConfig {
-  /** Reserved: v1 never downloads media files (captions + permalinks only). */
-  downloadMedia: boolean;
   maxMedia: number;
   metricsWindowDays: number;
   metricsRefreshHours: number;
@@ -645,7 +643,6 @@ function parseConfig(raw: Record<string, unknown> | undefined): InstagramConfig 
       ? Math.min(max, Math.max(min, value))
       : fallback;
   return {
-    downloadMedia: raw?.downloadMedia === true,
     maxMedia: Math.floor(num(raw?.maxMedia, 200, 1, 10_000)),
     metricsWindowDays: num(raw?.metricsWindowDays, 30, 1, 365),
     metricsRefreshHours: num(raw?.metricsRefreshHours, 12, 0.25, 24 * 30),

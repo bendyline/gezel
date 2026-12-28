@@ -56,11 +56,16 @@ export const ALWAYS_REGISTERED_TOOLS = [
   'list_packages',
   'run_playwright_script',
 
+  // Calculation (no side effects)
+  'calculate',
+  'run_sql',
+
   // Artifacts (project-scoped)
   'list_artifacts',
   'read_artifact',
   'read_artifacts',
   'write_artifact',
+  'replace_in_artifact',
   'grep_artifact',
   'browser_find_page_element',
 

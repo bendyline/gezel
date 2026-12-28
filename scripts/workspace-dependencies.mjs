@@ -96,9 +96,9 @@ export function serializePackageManifest(manifest, previousSource = '') {
   return `${JSON.stringify(manifest, null, indent).replaceAll('\n', newline)}${newline}`;
 }
 
-export function normalizeWorkspaceManifest(record, workspaceNames, { write = true } = {}) {
+export function normalizeWorkspaceManifest(record, workspaceNames) {
   const changes = normalizeWorkspaceDependencies(record.manifest, workspaceNames);
-  if (write && changes.length > 0) {
+  if (changes.length > 0) {
     writeFileSync(record.path, serializePackageManifest(record.manifest, record.source));
   }
   return changes;

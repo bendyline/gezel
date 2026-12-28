@@ -22,7 +22,6 @@ export function GlobalTimeline({
   onWorkspaceSeen,
   onOpenReference,
   onTaskReference,
-  emptyPlaceholder,
   emptyContent,
   trailingContent,
   trailingContentAfterWrapUp,
@@ -38,7 +37,6 @@ export function GlobalTimeline({
   onWorkspaceSeen?: (path: string, projectId?: string) => void;
   onOpenReference?: (reference: OpenChatReference) => void;
   onTaskReference?: (ref: string, opts?: TaskReferenceOptions) => void;
-  emptyPlaceholder?: string;
   /** Rich empty state; see ChatTimelineView. */
   emptyContent?: import('react').ReactNode;
   /** After the last message; see ChatTimelineView. */
@@ -68,7 +66,6 @@ export function GlobalTimeline({
       onWorkspaceSeen={onWorkspaceSeen}
       onOpenReference={onOpenReference}
       {...(onTaskReference ? { onTaskReference } : {})}
-      emptyPlaceholder={emptyPlaceholder}
       emptyContent={emptyContent}
       trailingContent={trailingContent}
       {...(foldWorkingNotes ? { foldWorkingNotes } : {})}

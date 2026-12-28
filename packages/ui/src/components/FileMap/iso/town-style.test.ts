@@ -163,7 +163,6 @@ describe('1910 town styles', () => {
           );
           seen.add(style.archetype);
           expect(style.roof).toBeTruthy();
-          expect(style.eaves === 'eave' || style.eaves === 'gable').toBe(true);
           expect(style.storeys).toBeGreaterThanOrEqual(1);
           expect(style.bays).toBeGreaterThanOrEqual(1);
           // Anything that builds past an ordinary roof must declare it.

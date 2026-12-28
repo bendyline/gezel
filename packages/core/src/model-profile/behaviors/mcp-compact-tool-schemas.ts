@@ -186,6 +186,7 @@ const PRESERVED_PROPERTY_DESCRIPTIONS: Readonly<Record<string, string>> = {
  */
 const DECLARED_PROPERTY_DESCRIPTIONS_KEPT: Readonly<Record<string, readonly string[]>> = {
   replace_in_file: ['find', 'replace'],
+  replace_in_artifact: ['find', 'replace'],
 };
 
 function declaredDescription(declared: Record<string, unknown>, key: string): string | undefined {

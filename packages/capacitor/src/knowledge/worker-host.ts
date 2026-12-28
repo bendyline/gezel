@@ -72,7 +72,6 @@ export function createWorkerCatalogHost(
       [
         'mount',
         'unmount',
-        'mounted',
         'prewarm',
         'validate',
         'topics',

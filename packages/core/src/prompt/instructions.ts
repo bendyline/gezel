@@ -898,6 +898,7 @@ export function buildInstructions(opts: BuildInstructionsOptions): BuiltInstruct
     'read_artifact',
     'read_artifacts',
     'write_artifact',
+    'replace_in_artifact',
   ]);
   const routingTail = `\n\n**Things you should never try:**\n\n- "I'll just write the file myself" / "Let me create that for you" → no. Even if writing the file feels faster, the answer is to delegate. The user's session with you is the lobby; the work happens in the project.\n- Searching the tool catalog for a workaround when a tool was denied. A denial is a signal that you're outside your role, not a puzzle to solve. Stop, route, hand off.\n- Naming or fabricating tools that are not in the Available tools list for this turn.\n\n**Things you DO do yourself:**\n\n- Talk to the user. Ask clarifying questions. Confirm scope.\n- Use the **artifacts drawer** for plans and scratch when available (${formatToolList(artifactTools)}).\n- Manage the team with the tools actually wired this turn (${formatToolList(teamTools)}).\n- Manage projects and tasks with the tools actually wired this turn (${formatToolList(projectTaskTools)}).`;
   // Execution density is deliberately absent from the model-facing tool
@@ -1105,10 +1106,6 @@ export function buildInstructions(opts: BuildInstructionsOptions): BuiltInstruct
       });
       if (bindings.length > shown.length)
         lines.push(`- …and ${bindings.length - shown.length} more`);
-      // Data tables get their own block below rather than a note here, because
-      // they no longer only come from connectors — a project can hold nothing
-      // but spreadsheets, in which case this section does not render at all.
-      const tabularNote = '';
       const kept = shown.filter((b) => opts.keptLocalBindings?.has(b.id));
       if (kept.length > 0) {
         const names = kept.map((b) => b.displayName ?? b.type).join(', ');
@@ -1116,7 +1113,7 @@ export function buildInstructions(opts: BuildInstructionsOptions): BuiltInstruct
           `${names} stays on this computer and you run on a cloud model. If the person asks for it, tell them they can turn on "Let cloud AI read this" under the project's Connections, or ask a gezel on a local model. Don't look for another way to it.`,
         );
       }
-      projectContext += `\n\n### Connected data\n\nExternal sources mirrored into this project's artifacts as readable files:\n${lines.join('\n')}\nUse the artifact listing/reading tools for these paths.${tabularNote} These directories are read-only mirrors — write analysis elsewhere in artifacts. To change something at the source, draft a connector action for the user to approve.`;
+      projectContext += `\n\n### Connected data\n\nExternal sources mirrored into this project's artifacts as readable files:\n${lines.join('\n')}\nUse the artifact listing/reading tools for these paths. These directories are read-only mirrors — write analysis elsewhere in artifacts. To change something at the source, draft a connector action for the user to approve.`;
     }
     // Data tables — a standalone block, because they come from two places now:
     // a synced connector, and spreadsheets or large data files already in the
@@ -1650,8 +1647,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   // `model-profile/behaviors/`. New blocks land via the registry —
   // no further changes here. The chat manager always resolves a
   // profile (tier-default fallback for unknown models), so this
-  // path runs unconditionally; `verboseModelHints` is a vestige of
-  // the legacy split that's now folded into per-behavior blocks.
+  // path runs unconditionally.
   const localHints = (() => {
     if (!profile || !providerName) return '';
     const behaviorToolNames = new Set((availableTools ?? []).map((tool) => tool.name));
@@ -1682,7 +1678,6 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     }
     return blocks.join('\n\n');
   })();
-  const verboseModelHints = '';
 
   // Auto-injected tool listing — replaces the practice of enumerating
   // tools in about.md (which drifted as the tool surface evolved and
@@ -1962,7 +1957,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     .filter(Boolean)
     .join('\n\n');
   const operationalGuidanceSection = operationalGuidance ? `\n\n---\n\n${operationalGuidance}` : '';
-  const responseGuidanceSection = `\n\n---\n\n${markdownGuidance}${untrustedContentBlock}${factualWritingBlock}${localHints}${verboseModelHints}${availableToolsBlock}${fileEditsDisabledNote}`;
+  const responseGuidanceSection = `\n\n---\n\n${markdownGuidance}${untrustedContentBlock}${factualWritingBlock}${localHints}${availableToolsBlock}${fileEditsDisabledNote}`;
 
   const aboutIntro =
     '\n\nThe section below is your "about" document — it describes your role, what you know, and how you should behave.\n\n---\n\n';
@@ -1991,7 +1986,6 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     ['untrustedContent', untrustedContentBlock, 'stable'],
     ['factualWriting', factualWritingBlock, 'stable'],
     ['localHints', localHints, 'stable'],
-    ['verboseModelHints', verboseModelHints, 'stable'],
     ['availableTools (text block)', availableToolsBlock, 'stable'],
     ['fileEditsDisabledNote', fileEditsDisabledNote, 'stable'],
     ['workspaceGestalt', workspaceGestaltBlock, 'volatile'],

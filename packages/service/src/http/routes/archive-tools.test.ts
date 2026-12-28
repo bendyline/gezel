@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -237,6 +237,23 @@ describe('archive extraction route safety', () => {
     const body = (await res.json()) as { error: string };
     expect(body.error).toMatch(/escapes|path/i);
     await expect(readFile(join(workspaceDir, 'evil.txt'), 'utf8')).rejects.toThrow();
+  });
+
+  it('refuses to extract into a folder that links out of the workspace', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'gezel-archive-outside-'));
+    try {
+      await symlink(outside, join(workspaceDir, 'elsewhere'), 'junction');
+      await writeFile(
+        join(workspaceDir, 'linked.zip'),
+        makeZip([{ name: 'note.txt', content: 'hello' }]),
+      );
+      const res = await extract({ path: 'linked.zip', outputPath: 'elsewhere/out' });
+      expect(res.status).toBe(400);
+      expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(join(workspaceDir, 'elsewhere'), { force: true, recursive: false }).catch(() => {});
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it('rejects zip symlink entries', async () => {

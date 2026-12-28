@@ -22,7 +22,6 @@ import type { OpenCodeBridgeController } from '../http/opencode-bridge.js';
 import { OPENCODE_SETUP_RESERVED_APP_ID, type TokenStore } from '../http/token-store.js';
 import {
   HarnessSetupError,
-  LOCAL_HARNESS_PROVIDER_SET,
   asError,
   createMutationQueue,
   ensurePrivateDir,
@@ -156,11 +155,9 @@ export function createOpenCodeSetupManager(
   let closing = false;
   const serialize = createMutationQueue();
 
-  const listEligibleModels = async (
-    suppliedConfig?: GezelConfig,
-  ): Promise<OpenCodeSetupModelOption[]> =>
+  const listEligibleModels = (config: GezelConfig): Promise<OpenCodeSetupModelOption[]> =>
     listEligibleHarnessModels({
-      config: suppliedConfig ?? (await opts.readConfig()),
+      config,
       listModels: opts.listModels,
       listGezels: opts.listGezels,
       providerForGezel: opts.providerForGezel,

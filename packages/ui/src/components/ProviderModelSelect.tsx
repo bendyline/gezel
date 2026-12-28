@@ -38,8 +38,6 @@ interface ProviderEntry {
   /** Friendly label shown in the dropdown ("GitHub Copilot", "This Mac", …). */
   label: string;
   models: ModelInfo[];
-  /** Set when the fetch failed — the entry is dropped from the list. */
-  error?: string;
 }
 
 const COMPOSITE_INHERIT = '__INHERIT__';

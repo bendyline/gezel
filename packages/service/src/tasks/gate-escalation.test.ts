@@ -325,6 +325,31 @@ describe('escalation nudges vs llama-cpp turn-mode matchers', () => {
   });
 });
 
+describe('stage one for a saved report', () => {
+  const report = {
+    file: 'tasks/3/report.md',
+    failingBullets: '- tasks/3/report.md: the Risks section is empty.',
+    frozen: false,
+    surface: 'artifact' as const,
+  };
+
+  it('asks for a change to the named section when the step can make one', () => {
+    const nudge = buildStageOneNudge({ ...report, artifactEdit: true });
+    expect(nudge).toContain('change only the section the check names with replace_in_artifact');
+    expect(nudge).not.toContain('write_artifact');
+    expect(buildStageOneNudge(report)).toContain('save it back with write_artifact');
+  });
+
+  it('is not taken for a workspace patch turn, which would hide the artifact editor', () => {
+    const tools = ['replace_in_file', 'write_file', 'replace_in_artifact'].map((name) => ({
+      type: 'function' as const,
+      function: { name, description: name, parameters: {} },
+    }));
+    const nudge = buildStageOneNudge({ ...report, artifactEdit: true });
+    expect(isGateSurgicalEditTurn(nudge, tools)).toBe(false);
+  });
+});
+
 describe('note-surface escalation nudges', () => {
   const bullets =
     '- The task notes do not yet contain /##\\s*Scope\\s*[—-]\\s*PR\\s*#46/ — write the required note (use write_task_note) before advancing.';

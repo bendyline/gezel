@@ -173,8 +173,6 @@ export function ToolCraftbookCard({
               statusOf={(s) => s.status}
               selectedStepId={activeStepId}
               centerStepId={activeStepId}
-              scroll
-              stepRole="button"
               onSelect={openTask}
               ariaLabel={card.kind === 'craftbook-start' ? 'Plan roadmap' : 'Task progress'}
             />

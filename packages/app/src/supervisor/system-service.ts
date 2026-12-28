@@ -4,11 +4,7 @@
  * platform paths, TLS metadata, and runtime-file parsing.
  */
 export {
-  readSystemServiceEndpoint,
   readSystemServiceRuntime,
   systemServiceHome,
 } from '@bendyline/gezel-client/node';
-export type {
-  SystemServiceEndpoint,
-  SystemServiceRuntime,
-} from '@bendyline/gezel-client/node';
+export type { SystemServiceRuntime } from '@bendyline/gezel-client/node';

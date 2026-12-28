@@ -19,7 +19,7 @@ it('streams newest tasks first and stops reading when the consumer has its answe
       expect(task.num).toBe(10);
       break;
     }
-    expect(read.mock.calls).toEqual([['p', 10]]);
+    expect(read.mock.calls.map(([, num]) => num)).toEqual([10]);
     expect((await store.listProjectTasks('p')).map((task) => task.num)).toEqual([10, 2, 1]);
   } finally {
     await rm(home, { recursive: true, force: true });

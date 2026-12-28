@@ -98,7 +98,6 @@ export const IdentityResponseSchema = z.object({
    */
   pairingMethods: z.array(z.string()).max(8).optional(),
 });
-export type IdentityResponse = z.infer<typeof IdentityResponseSchema>;
 
 /** Hex SHA-256 of a PEM-encoded X.509 cert's DER bytes. */
 export function certFingerprintFromPem(certPem: string): string {

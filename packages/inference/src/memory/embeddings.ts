@@ -450,13 +450,12 @@ async function embedMany(texts: string[]): Promise<number[][]> {
 // ── knowledge-catalog profiles ─────────────────────────────────────────────
 
 /** Per-profile outages; a public catalog's model failing to download must not disable memory. */
-const profileOutages = new Map<string, { reason: string; until: number; permanent: boolean }>();
+const profileOutages = new Map<string, { reason: string; until: number }>();
 
 function markProfileUnavailable(profileId: string, message: string, permanent: boolean): void {
   profileOutages.set(profileId, {
     reason: firstLine(message),
     until: permanent ? Number.POSITIVE_INFINITY : Date.now() + EMBEDDING_RETRY_COOLDOWN_MS,
-    permanent,
   });
   log.warn(
     `[memory] knowledge profile ${profileId} failed to load${permanent ? '' : `; semantic search for its catalogs retries after ${Math.ceil(EMBEDDING_RETRY_COOLDOWN_MS / 1_000)}s`}: ${firstLine(message)}`,

@@ -448,6 +448,16 @@ describe('craftbook eval gate checks', () => {
     expect(result.failures[0]).toContain('inline JavaScript does not parse');
   });
 
+  it('reads a YAML deliverable as YAML, as the runtime gate does', async () => {
+    const grade = (content: string) =>
+      evaluateCraftbookGateChecks(
+        [{ kind: 'sourceParses', file: 'alerts.yaml' }],
+        workspace({ 'alerts.yaml': content }),
+      );
+    expect((await grade('# Alerts\ngroups:\n  - name: api\n')).failures).toEqual([]);
+    expect((await grade('groups:\n  - name: [api\n')).failures[0]).toContain('not valid YAML');
+  });
+
   it('evaluates core data-table sniff checks for data deliverables', async () => {
     const result = await evaluateCraftbookGateChecks(
       [{ kind: 'sniff', file: 'data/output.csv', sniff: 'data-table' }],

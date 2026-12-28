@@ -85,7 +85,6 @@ export interface LocalModelImportsOptions {
   catalog: CatalogService;
   llamaCppModels: Pick<LlamaCppModelManager, 'resolveModel' | 'importModelBundle'>;
   memoryProfile?: () => Promise<MemoryProfile | null>;
-  now?: () => Date;
 }
 
 export class LocalModelImports {
@@ -377,7 +376,7 @@ export class LocalModelImports {
         choice,
         ...(projector ? { projector } : {}),
         header,
-        reviewedAt: (this.opts.now?.() ?? new Date()).toISOString(),
+        reviewedAt: new Date().toISOString(),
       });
     }
     const id = manifest?.id ?? localFileChatModelId(first.path, first.sha256 as string);

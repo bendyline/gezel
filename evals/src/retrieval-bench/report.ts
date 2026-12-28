@@ -46,7 +46,6 @@ export function buildBenchReport(args: {
   seed: SeedReport;
   queries: readonly BenchQuery[];
   drive: DriveResult;
-  iterations?: number;
 }): BenchReport {
   const surfaces: RetrievalTraceSurface[] = ['turn', 'references', 'search'];
   const summarize = (rows: readonly JudgedRow[]) =>
@@ -55,7 +54,7 @@ export function buildBenchReport(args: {
         const forSurface = rows.filter((row) => row.surface === surface);
         return forSurface.length === 0
           ? null
-          : summarizeSurface(surface, forSurface, { iterations: args.iterations ?? 10_000 });
+          : summarizeSurface(surface, forSurface, { iterations: 10_000 });
       })
       .filter((summary): summary is SurfaceSummary => summary !== null);
   const turnRows = args.drive.rows.filter((row) => row.surface === 'turn');

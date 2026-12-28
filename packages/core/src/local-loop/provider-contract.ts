@@ -600,8 +600,8 @@ export type TurnTraceEvent =
   | { kind: 'compaction'; at: number; replacedMessages: number; summary: string };
 
 export type WireTranscriptEntry =
-  | { role: 'user' | 'assistant'; content: string }
-  | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[] }
+  | { role: 'user' | 'assistant'; content: string; reasoning?: string }
+  | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[]; reasoning?: string }
   | { role: 'tool'; content: string; toolCallId: string };
 
 /** Identity attached to a live structured tool-argument fragment. */

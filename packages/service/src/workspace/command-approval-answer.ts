@@ -1,9 +1,11 @@
-import type { CommandApprovalIntent, QuestionAnswer } from '@bendyline/gezel';
+import { type CommandApprovalIntent, type QuestionAnswer, createLogger } from '@bendyline/gezel';
 import {
   describeApprovalCommand,
   hashCommandInvocation,
   recordApproval,
 } from './command-approvals.js';
+
+const log = createLogger('command-approvals');
 
 /**
  * Translate an answered `command-approval` question into:
@@ -34,29 +36,29 @@ export async function applyCommandApprovalAnswer(
     opts.intent.inputFiles ?? [],
   );
   const answer = opts.answer;
-  if (!answer || answer.declined) {
-    await recordApproval(
-      opts.home,
-      opts.projectId,
-      opts.intent.scope,
-      opts.intent.name,
-      'declined',
-      invocationHash,
-    );
-    return `[command-approval follow-up: user declined ${verb}. Don't retry; try a different approach.]`;
-  }
   // choices: ['Approve', 'Decline'] → index 0 approves, 1 declines.
-  const choice = answer.selectedChoices?.[0];
-  const decision = choice === 0 ? 'approved' : 'declined';
-  await recordApproval(
+  const approved = answer && !answer.declined && answer.selectedChoices?.[0] === 0;
+  const decision = approved ? 'approved' : 'declined';
+  // The card is already answered, so the gezel must hear back even when the
+  // decision could not be saved; throwing here would leave it waiting.
+  const saved = await recordApproval(
     opts.home,
     opts.projectId,
     opts.intent.scope,
     opts.intent.name,
     decision,
     invocationHash,
+  ).then(
+    () => true,
+    (err: unknown) => {
+      log.warn(`[command-approvals] could not save the answer about ${verb}: ${String(err)}`);
+      return false;
+    },
   );
-  if (decision === 'approved') {
+  if (approved && !saved) {
+    return `[command-approval follow-up: user approved ${verb}, but the approval could not be saved. Call the tool again; the user will be asked once more.]`;
+  }
+  if (approved) {
     return `[command-approval follow-up: user approved ${verb}. You may now call the tool again to run it.]`;
   }
   return `[command-approval follow-up: user declined ${verb}. Don't retry; try a different approach.]`;

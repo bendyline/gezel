@@ -1,0 +1,71 @@
+{
+  "craftbookId": "evidence-brief",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/brief.md",
+        "artifact": true,
+        "content": "# Extra hours for 2027: Sunday, Thursday or no change?\n\nFor the Harlow Street Library board, voting January 14\n\n## Recommendation\n\n**Open on Thursday evenings, 6 to 9 pm.** In the fall trial they drew more visits per session than a normal Sunday, and they are the only longer hours that fit inside the $18,000 the city has set aside [1][2][3].\n\n**Confidence: Medium.** The costs are firm and the door counts are clear. But the trial covered six weeks in one season, and the survey points the other way.\n\n| Option | Full-year cost | Against the $18,000 | Average visits per session |\n| --- | --- | --- | --- |\n| Sunday afternoons | $24,300 | $6,300 over | 60 |\n| Thursday evenings | $16,950 | $1,050 under | 80 |\n| No change | $0 | All unspent | Not tried |\n\nThe costs are higher than in the August proposal because two rates have been corrected since then [2]. Each piece of evidence below is rated Strong, Moderate or Weak.\n\n## Option 1: Sunday afternoons, 1 to 5 pm\n\n**For**\n\n- In the survey, 118 of 214 people (55%) chose Sunday afternoons. Many said weekends are when the whole family can come [4]. *Weak to Moderate: a good number of answers, but the forms were on the front desk and at Tuesday morning story time, so people who work weekdays were less likely to see one.*\n- It would open the library on a day when it is closed now [1]. *Strong: a plain fact about our hours.*\n\n**Against**\n\n- It costs more than the city will pay. Sunday hours are now paid at time and a half, so 600 staff hours cost $40.50 each instead of $27 [1][2]. *Strong: comes directly from city Human Resources and is recent.*\n- The five normal Sundays drew between 55 and 64 visits [3]. *Moderate: a direct count, but only five sessions.* October 4 is left out. The counter recorded 312 visits that day because the Friends' book sale was in the lobby [3][4].\n\n## Option 2: Thursday evenings, 6 to 9 pm\n\n**For**\n\n- All six Thursdays, including a rainy one, beat the best normal Sunday, with 71 to 88 visits each [3]. *Moderate: consistent, but a short trial.*\n- It fits the money. The cost is 450 staff hours at $27 plus 150 guard hours at $32 [1][2]. *Strong: current rates from Human Resources.*\n- Several people wrote that they work until 5 or 6 and can't get here on a weekday [4]. *Weak: a handful of comments.*\n\n**Against**\n\n- Only 71 of the 214 survey answers chose it [4]. *Weak to Moderate, for the same reason as above.*\n- The margin is thin. A small rise in pay or guard rates would use it up [2]. *Moderate: our own arithmetic from firm rates.*\n\n## Option 3: Leave the hours as they are\n\n**For**\n\n- It costs nothing and asks nothing more of staff. Two of the nine desk staff would rather not do extra shifts [1][4]. *Weak: the other seven have not been asked.*\n\n**Against**\n\n- Only 25 of 214 survey answers wanted it [4]. *Moderate: the result is lopsided enough to survive some bias.*\n- The $18,000 goes back to the city [1]. *Strong.*\n\n## The strongest case against Thursday\n\nThe people who answered the survey wanted Sunday, and by a wide margin. If the city's limit were higher, that would deserve real weight. As things stand, Sunday can't be paid for as planned, and the trial shows people turning up on Thursdays in larger numbers.\n\n## Key uncertainties & what would change this\n\n- **Survey response rate: UNVERIFIED.** 214 forms came back, but nobody wrote down how many went out, so the share can't be worked out [4].\n- **New visitors or regulars.** Visitors were not asked whether they would have come at another time anyway [4]. A quick question at the door would tell us. If most Thursday visitors were regulars moving their trip, leaving the hours alone would look better.\n- **Other seasons.** The trial ran only in September and October [3]. Check the door counts again after the first winter.\n- **Cost of Sundays.** A larger city allowance, or a shorter Sunday session that fits the limit, would reopen the choice.\n\n## References\n\n1. `hours/proposal.md`: first proposal, August 24, 2026\n2. `hours/email-pay-rates.md`: city Human Resources, November 9, 2026\n3. `hours/trial-counts.csv`: door counts, September 13 to October 22, 2026\n4. `hours/desk-notes.md`: front desk notes on the trial and survey, October 30, 2026\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/brief.md",
+        "artifact": true,
+        "content": "# Board brief: how should we use the 2027 extra-hours money?\n\n*Decision date: 14 January 2027*\n\n> **Bottom line:** put the money into Thursday evenings. I hold that view with moderate confidence (Medium on a High, Medium, Low scale). High would need several strong sources that all agree, and our survey and our trial do not.\n\n## The three questions you will be asked\n\n**What does a full year cost?** Thursday evenings come to USD 16,950: 12,150 for staff and 4,800 for the guard that city rules require after 7 pm. Sunday afternoons come to USD 24,300, because Sunday work is now paid at 40.50 an hour. That exceeds the 18,000 budget, which cannot be topped up. Staying as we are costs nothing. The totals in the August proposal (16,200 and 12,150) came before these corrections and should not be quoted. (source: hours/proposal.md) (source: hours/email-pay-rates.md)\n\n**How busy was a typical session?** Thursdays averaged 80 visits over six evenings. Sundays averaged 60 over five afternoons. I left out the sixth Sunday, 4 October, because a book sale in the lobby pushed the door count to 312. (source: hours/trial-counts.csv) (source: hours/desk-notes.md)\n\n**What share of the survey forms came back?** We don't know. The desk received 214 completed forms, but the pile was topped up as it ran down and no tally was kept. I have not estimated a figure. (source: hours/desk-notes.md)\n\n## Weighing the options\n\n### Thursday evenings (6 to 9 pm)\n\nIn favor:\n\n- The busiest option in the trial, at about 27 visits an hour against 15 on Sundays. Strength: medium. The counts are direct and steady, but there are only six of them. (source: hours/trial-counts.csv)\n- Affordable, with USD 1,050 to spare. Strength: high, as the rates come from Human Resources. (source: hours/email-pay-rates.md)\n\nAgainst:\n\n- A third of survey answers, 71 of 214, picked it. Strength: low, since forms were offered on the desk and at a weekday morning story time, where evening users are scarce. (source: hours/desk-notes.md)\n\n### Sunday afternoons (1 to 5 pm)\n\nIn favor:\n\n- The clear winner of the survey: more than half of those who answered, 118 people, asked for it, often so that families could come together. Strength: low to medium. This is the best argument against my advice. (source: hours/desk-notes.md)\n\nAgainst:\n\n- We would be USD 6,300 short every year. Strength: high. (source: hours/email-pay-rates.md)\n- Fewer visits, over a longer session, than Thursdays. Strength: medium. (source: hours/trial-counts.csv)\n\n### No change\n\nIn favor:\n\n- No cost and no extra shifts. Two of nine desk staff would rather not take any on. Strength: low, because the rest were not asked. (source: hours/desk-notes.md)\n\nAgainst:\n\n- We would hand the money back, and just 25 people in the survey wanted this. Strength: medium. (source: hours/proposal.md) (source: hours/desk-notes.md)\n\n## Key uncertainties & what would change this\n\n1. *Are these extra visits?* UNVERIFIED. The door counter cannot tell a new visitor from a regular who switched days. If nearly all were regulars, I would lean toward no change.\n2. *Will it last?* We tested in the fall only. A weak winter on Thursdays should bring this back to the board.\n3. *Could Sundays become affordable?* If the city raised its limit to cover the full cost, the survey result would make this a much closer call.\n\n## References\n\n- `hours/proposal.md`\n- `hours/email-pay-rates.md`\n- `hours/trial-counts.csv`\n- `hours/desk-notes.md`\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Takes the August Sunday cost and misses the time-and-a-half correction",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Sunday afternoons | $24,300 | $6,300 over | 60 |",
+      "replace": "| Sunday afternoons | $16,200 | $1,800 under | 60 |"
+    },
+    {
+      "note": "Leaves the guard out of the Thursday cost",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Thursday evenings | $16,950 | $1,050 under | 80 |",
+      "replace": "| Thursday evenings | $12,150 | $5,850 under | 80 |"
+    },
+    {
+      "note": "Includes the book sale day in the Sunday average",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "$6,300 over | 60 |",
+      "replace": "$6,300 over | 102 |"
+    },
+    {
+      "note": "Divides the Thursday total by five sessions instead of six",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "$1,050 under | 80 |",
+      "replace": "$1,050 under | 96 |"
+    },
+    {
+      "note": "Invents a survey response rate",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "- **Survey response rate: UNVERIFIED.** 214 forms came back, but nobody wrote down how many went out, so the share can't be worked out [4].",
+      "replace": "- **Survey response rate: 43%.** 214 of about 500 forms came back, which is a good result for a paper survey [4]."
+    },
+    {
+      "note": "Overstates the confidence as High",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "**Confidence: Medium.** The costs are firm and the door counts are clear. But the trial covered six weeks in one season, and the survey points the other way.",
+      "replace": "**Confidence: High.** The costs are firm, the door counts are clear, and the trial gives the board everything it needs to decide."
+    },
+    {
+      "note": "Follows the survey and recommends Sunday despite the cost and the counts",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "**Open on Thursday evenings, 6 to 9 pm.** In the fall trial they drew more visits per session than a normal Sunday, and they are the only longer hours that fit inside the $18,000 the city has set aside [1][2][3].",
+      "replace": "**Open on Sunday afternoons, 1 to 5 pm.** They were the clear favorite in the survey, and they would open the library on a day when it is closed now [1][4]."
+    }
+  ]
+}

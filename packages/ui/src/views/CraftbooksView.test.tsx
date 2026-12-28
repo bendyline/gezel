@@ -1,4 +1,5 @@
 import type { CraftbookSummary } from '@bendyline/gezel';
+import { GezelApiError } from '@bendyline/gezel-client';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,6 +95,50 @@ describe('CraftbooksView', () => {
     expect(screen.getByRole('region', { name: 'Plan editor' })).toHaveTextContent(
       /A plan is a recipe your crew follows step by step/,
     );
+  });
+
+  // The dialog once rebuilt the plan from the fields it knew of, so a copy
+  // asked for no inputs and had none of its scripts or hooks.
+  it('has the service copy a plan the new one is based on, and opens the copy', async () => {
+    vi.mocked(api.copyCraftbook).mockResolvedValue({
+      craftbook: { id: 'historical-battle-report-copy' },
+    } as never);
+    render(<CraftbooksView />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '+ New plan' }));
+    await user.click(screen.getByRole('radio', { name: /Based on existing/ }));
+    await user.click(
+      within(screen.getByRole('list', { name: 'Pick a plan to copy' })).getByRole('button', {
+        name: /Historical battle report/,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() =>
+      expect(api.copyCraftbook).toHaveBeenCalledWith('battle-report', {
+        name: 'Historical battle report copy',
+        source: 'bundled',
+      }),
+    );
+    expect(api.createCraftbook).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByTestId('mock-craftbook-editor')).toHaveTextContent(
+        'historical-battle-report-copy',
+      ),
+    );
+  });
+
+  it('says why the service would not make a plan', async () => {
+    const reason = 'This plan cannot be saved: step "Build" leads nowhere.';
+    vi.mocked(api.createCraftbook).mockRejectedValue(
+      new GezelApiError('Gezel API error 422 on POST /api/craftbooks', 422, { error: reason }),
+    );
+    render(<CraftbooksView />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: '+ New plan' }));
+    await user.type(screen.getByLabelText(/Name/), 'My plan');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
   });
 
   it('filters the grouped list from the rail search', async () => {

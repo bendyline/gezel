@@ -795,7 +795,6 @@ export function ProjectGitStatusBar({
   // "0 of N searchable" on an unstaffed project whose search works fine.
   // Fallback for older daemons that don't send the combined counter.
   const searchReady = enrichment?.searchReady ?? enrichment?.embedded ?? 0;
-  const aiCoverage = enrichment ? coveragePercent(searchReady, enrichment.eligible) : null;
   const skippedCount = enrichment?.skipped ?? 0;
   // The named files behind the skipped count. Older daemons send the count
   // only, so the hover degrades to no tooltip rather than an empty one.
@@ -807,8 +806,7 @@ export function ProjectGitStatusBar({
       }`
     : '';
   // The bar aggregates the totality of indexing (summaries + embeddings +
-  // quality review); `aiCoverage` keeps feeding the caption's search-ready
-  // count, which is a narrower question than "is all the work done".
+  // quality review).
   const overallProgress = enrichment ? overallIndexingPercent(enrichment) : null;
   // Server truth for a running AI drive — set no matter which window, the
   // night-shift catch-up, or the API started it.
@@ -1488,11 +1486,6 @@ export function ProjectGitStatusBar({
       )}
     </div>
   );
-}
-
-function coveragePercent(complete: number, total: number): number | null {
-  if (total <= 0) return null;
-  return Math.round((Math.min(Math.max(complete, 0), total) / total) * 100);
 }
 
 /**

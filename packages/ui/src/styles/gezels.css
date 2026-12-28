@@ -41,7 +41,6 @@
   justify-content: center;
   color: #fff;
   font-weight: 600;
-  font-size: 0.9em;
   font-size: clamp(0.8rem, 40%, 2rem);
 }
 
@@ -218,21 +217,6 @@
   cursor: wait;
 }
 
-.ai-error {
-  display: inline-flex;
-  width: 1.2rem;
-  height: 1.2rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: #c0392b;
-  color: white;
-  font-weight: 700;
-  font-size: var(--text-xs);
-  margin-left: 0.3rem;
-  cursor: help;
-}
-
 .small {
   font-size: var(--text-xs);
 }
@@ -253,27 +237,6 @@
   width: 140px;
 }
 
-.provider-model-input {
-  font-size: var(--text-xs);
-  padding: 0.2rem 0.45rem;
-  background: var(--panel);
-  color: inherit;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  width: 140px;
-}
-
 .provider-usage-panel {
   margin-top: 1rem;
-}
-
-/* An uppercase eyebrow label, not a section heading — the `.settings-panel`
-   prefix keeps its deliberate small size from being pulled up by the
-   `.settings-panel h4` normalization below. */
-.settings-panel .provider-usage-heading {
-  margin: 0 0 0.5rem;
-  font-size: var(--text-md);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
 }

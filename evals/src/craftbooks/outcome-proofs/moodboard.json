@@ -1,0 +1,68 @@
+{
+  "craftbookId": "moodboard",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Coble Street Repairs moodboard</title>\n<style>\n:root { --paper: #F3ECDF; --saddle: #7A4526; --ink: #22324A; --gold: #E0A02B; }\n* { box-sizing: border-box; }\nbody { margin: 0; padding: 28px; background: var(--paper); color: var(--ink); font-family: Karla, \"Trebuchet MS\", sans-serif; line-height: 1.45; }\nh1, h2, .slab { font-family: \"Zilla Slab\", Rockwell, \"Roboto Slab\", Georgia, serif; font-weight: 700; line-height: 1.1; }\nh1 { font-size: 44px; margin: 0 0 8px; }\nh2 { font-size: 20px; margin: 0 0 10px; }\n.words { display: flex; flex-wrap: wrap; gap: 10px 28px; list-style: none; margin: 0 0 24px; padding: 0; font-size: 22px; }\n.words li { border-bottom: 4px solid var(--gold); }\n.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }\n.tile { margin: 0; border: 2px solid var(--ink); background: var(--paper); }\n.tile svg { display: block; width: 100%; height: 230px; }\n.tile figcaption, .pad { padding: 14px 16px; }\n.canvas { height: 230px; background-color: var(--saddle); background-image: repeating-linear-gradient(0deg, rgba(34,50,74,.35) 0 2px, transparent 2px 5px), repeating-linear-gradient(90deg, rgba(243,236,223,.14) 0 2px, transparent 2px 5px); }\n.dark { background: var(--ink); color: var(--paper); }\n.big { font-size: 46px; margin: 0 0 12px; }\n.wide { grid-column: 1 / -1; }\n.strip { display: flex; height: 110px; }\n.colors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; list-style: none; margin: 0; padding: 14px 16px; }\n.chip { display: block; width: 44px; height: 44px; border: 1px solid var(--ink); margin-bottom: 8px; }\nfooter { margin-top: 22px; padding-top: 14px; border-top: 4px solid var(--ink); }\n@media (max-width: 760px) { .board { grid-template-columns: 1fr; } .colors { grid-template-columns: 1fr 1fr; } }\n</style>\n</head>\n<body>\n<header>\n<h1>Made to be mended</h1>\n<ul class=\"words slab\">\n<li>Sturdy</li>\n<li>Warm</li>\n<li>Plainspoken</li>\n<li>Unhurried</li>\n</ul>\n</header>\n<main class=\"board\">\n<figure class=\"tile\">\n<svg viewBox=\"0 0 400 230\" role=\"img\" aria-label=\"A worn sole seen from below on a bench\">\n<rect width=\"400\" height=\"230\" fill=\"#22324A\"></rect>\n<rect y=\"170\" width=\"400\" height=\"60\" fill=\"#7A4526\"></rect>\n<path d=\"M60 120 C60 70 120 62 170 82 C215 98 240 92 285 74 C335 56 360 90 352 125 C344 165 300 172 250 158 C205 146 180 158 140 166 C90 174 60 160 60 120 Z\" fill=\"#7A4526\" stroke=\"#F3ECDF\" stroke-width=\"5\"></path>\n<path d=\"M78 120 C80 88 124 80 168 98 C215 114 244 108 288 90 C322 78 340 98 334 124 C326 150 296 154 252 142 C206 130 178 142 138 150 C100 156 78 146 78 120 Z\" fill=\"none\" stroke=\"#E0A02B\" stroke-width=\"3\" stroke-dasharray=\"9 6\"></path>\n<ellipse cx=\"290\" cy=\"120\" rx=\"24\" ry=\"15\" fill=\"#F3ECDF\" opacity=\".35\"></ellipse>\n</svg>\n<figcaption>A worn boot sole on the workbench, before we start.</figcaption>\n</figure>\n<figure class=\"tile\">\n<svg viewBox=\"0 0 400 230\" role=\"img\" aria-label=\"Three spools\">\n<rect width=\"400\" height=\"230\" fill=\"#F3ECDF\"></rect>\n<rect y=\"185\" width=\"400\" height=\"45\" fill=\"#7A4526\"></rect>\n<g stroke=\"#22324A\" stroke-width=\"3\">\n<rect x=\"50\" y=\"75\" width=\"80\" height=\"100\" fill=\"#E0A02B\"></rect>\n<rect x=\"160\" y=\"55\" width=\"80\" height=\"120\" fill=\"#22324A\"></rect>\n<rect x=\"270\" y=\"75\" width=\"80\" height=\"100\" fill=\"#7A4526\"></rect>\n<path d=\"M50 95 H130 M50 115 H130 M50 135 H130 M50 155 H130\"></path>\n<path d=\"M160 80 H240 M160 105 H240 M160 130 H240 M160 155 H240 M270 95 H350 M270 115 H350 M270 135 H350 M270 155 H350\" stroke=\"#F3ECDF\"></path>\n<path d=\"M40 70 H140 M40 180 H140 M150 50 H250 M150 180 H250 M260 70 H360 M260 180 H360\" stroke-width=\"10\"></path>\n</g>\n</svg>\n<figcaption>Spools of waxed thread, lined up by weight.</figcaption>\n</figure>\n<figure class=\"tile\">\n<svg viewBox=\"0 0 400 230\" role=\"img\" aria-label=\"Stitched leather and a needle\">\n<rect width=\"400\" height=\"230\" fill=\"#E0A02B\"></rect>\n<path d=\"M-10 180 C90 60 270 190 410 50\" fill=\"none\" stroke=\"#7A4526\" stroke-width=\"76\"></path>\n<path d=\"M-10 156 C90 36 270 166 410 26\" fill=\"none\" stroke=\"#F3ECDF\" stroke-width=\"4\" stroke-dasharray=\"14 9\"></path>\n<path d=\"M-10 204 C90 84 180 150 235 150\" fill=\"none\" stroke=\"#F3ECDF\" stroke-width=\"4\" stroke-dasharray=\"14 9\"></path>\n<path d=\"M235 150 Q285 215 325 185\" fill=\"none\" stroke=\"#F3ECDF\" stroke-width=\"3\"></path>\n<path d=\"M322 188 L375 145\" stroke=\"#22324A\" stroke-width=\"6\" stroke-linecap=\"round\"></path>\n</svg>\n<figcaption>A bag strap being stitched, close up.</figcaption>\n</figure>\n<figure class=\"tile\">\n<div class=\"canvas\"></div>\n<figcaption>Waxed canvas, like our aprons. Matte and creased, never glossy.</figcaption>\n</figure>\n<section class=\"tile dark pad\">\n<h2>Type</h2>\n<p class=\"slab big\">Resoled by Friday</p>\n<p>Bring it in as it is. We will tell you what it needs and what it costs.</p>\n<p>Headlines: Zilla Slab, bold<br>Everything else: Karla, regular</p>\n</section>\n<section class=\"tile pad\">\n<h2>What this is not</h2>\n<p>Not a sneaker store: no gloss, no neon, no stacked boxes.</p>\n<p>Not a museum: no curly lettering, no sepia, no antiques.</p>\n<p>If a sign needs explaining, use fewer words and make them bigger.</p>\n</section>\n<section class=\"tile wide\">\n<div class=\"strip\" aria-hidden=\"true\">\n<div style=\"flex:55;background:#F3ECDF\"></div>\n<div style=\"flex:25;background:#7A4526\"></div>\n<div style=\"flex:15;background:#22324A\"></div>\n<div style=\"flex:5;background:#E0A02B\"></div>\n</div>\n<ul class=\"colors\">\n<li><span class=\"chip\" style=\"background:#F3ECDF\"></span><b>Paper</b> <code>#F3ECDF</code><br>55%: walls, bags, backgrounds</li>\n<li><span class=\"chip\" style=\"background:#7A4526\"></span><b>Saddle Dark</b> <code>#7A4526</code><br>25%: door and counter front</li>\n<li><span class=\"chip\" style=\"background:#22324A\"></span><b>Ink Blue</b> <code>#22324A</code><br>15%: lettering</li>\n<li><span class=\"chip\" style=\"background:#E0A02B\"></span><b>Marigold</b> <code>#E0A02B</code><br>5%: small accents only</li>\n</ul>\n</section>\n</main>\n<footer>\n<strong class=\"slab\">Coble Street Repairs</strong><br>\n48 Coble Street<br>\nOpening date: not settled yet\n</footer>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>The look of Coble Street Repairs</title>\n<style>\nbody { margin: 0; background: #22324a; color: #22324a; font: 17px/1.5 Karla, Verdana, sans-serif; }\n.sheet { max-width: 1160px; margin: 0 auto; background: #f3ecdf; padding: 36px; }\nh1, h3 { font-family: \"Zilla Slab\", Rockwell, serif; font-weight: 700; margin: 0; }\nh1 { font-size: 3rem; }\n.intro { font-size: 1.2rem; max-width: 40em; }\n.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }\n.cell { grid-column: span 2; border-top: 6px solid #7a4526; padding-top: 10px; }\n.cell svg { width: 100%; height: 260px; display: block; }\n.weave { height: 260px; background: repeating-linear-gradient(45deg, #7a4526 0 4px, #22324a 4px 5px, #7a4526 5px 9px); }\n.sample { font: 700 3.4rem/1 \"Zilla Slab\", Rockwell, serif; margin: 12px 0; }\ntable { width: 100%; border-collapse: collapse; }\nth, td { text-align: left; padding: 10px; border-bottom: 1px solid #22324a; }\ntd.sw { width: 30%; height: 56px; }\n@media (max-width: 700px) { .grid { display: block; } .cell { margin-bottom: 24px; } }\n</style>\n</head>\n<body>\n<div class=\"sheet\">\n<h1>Coble Street Repairs</h1>\n<p class=\"intro\">Our look in four words: warm, sturdy, unhurried and plain-spoken. It should feel like a good workbench at the end of the day. It should never feel like a showroom or an antiques stall.</p>\n<div class=\"grid\">\n<div class=\"cell\">\n<svg viewBox=\"0 0 480 260\" role=\"img\" aria-label=\"Bag strap with a needle and stitches\">\n<rect width=\"480\" height=\"260\" fill=\"#f3ecdf\"></rect>\n<rect x=\"0\" y=\"85\" width=\"480\" height=\"95\" fill=\"#7a4526\"></rect>\n<line x1=\"0\" y1=\"102\" x2=\"480\" y2=\"102\" stroke=\"#e0a02b\" stroke-width=\"5\" stroke-dasharray=\"18 10\"></line>\n<line x1=\"0\" y1=\"163\" x2=\"270\" y2=\"163\" stroke=\"#e0a02b\" stroke-width=\"5\" stroke-dasharray=\"18 10\"></line>\n<path d=\"M270 163 C310 240 350 230 380 205\" fill=\"none\" stroke=\"#e0a02b\" stroke-width=\"4\"></path>\n<line x1=\"378\" y1=\"207\" x2=\"440\" y2=\"150\" stroke=\"#22324a\" stroke-width=\"7\" stroke-linecap=\"round\"></line>\n</svg>\n<p>Stitching a shoulder strap back onto a bag</p>\n</div>\n<div class=\"cell\">\n<svg viewBox=\"0 0 480 260\" role=\"img\" aria-label=\"Boot sole on a bench\">\n<rect width=\"480\" height=\"260\" fill=\"#7a4526\"></rect>\n<path d=\"M0 60 H480 M0 130 H480 M0 200 H480\" stroke=\"#22324a\" stroke-width=\"3\" opacity=\".5\"></path>\n<path d=\"M190 35 C245 15 290 50 285 100 C282 135 268 150 276 190 C284 235 215 250 200 205 C190 170 205 150 188 115 C172 82 165 48 190 35 Z\" fill=\"#22324a\" stroke=\"#f3ecdf\" stroke-width=\"5\"></path>\n<path d=\"M200 70 H272 M197 92 H274 M203 114 H270 M210 195 H265 M213 212 H262\" stroke=\"#f3ecdf\" stroke-width=\"4\"></path>\n</svg>\n<p>The bottom of a well-worn boot, on our bench</p>\n</div>\n<div class=\"cell\">\n<div class=\"weave\"></div>\n<p>Texture: waxed apron canvas, dark and a little rubbed at the folds</p>\n</div>\n<div class=\"cell\">\n<svg viewBox=\"0 0 480 260\" role=\"img\" aria-label=\"Two large spools\">\n<rect width=\"480\" height=\"260\" fill=\"#22324a\"></rect>\n<rect x=\"90\" y=\"60\" width=\"110\" height=\"150\" fill=\"#e0a02b\"></rect>\n<rect x=\"280\" y=\"60\" width=\"110\" height=\"150\" fill=\"#f3ecdf\"></rect>\n<path d=\"M90 85 H200 M90 110 H200 M90 135 H200 M90 160 H200 M90 185 H200 M280 85 H390 M280 110 H390 M280 135 H390 M280 160 H390 M280 185 H390\" stroke=\"#7a4526\" stroke-width=\"3\"></path>\n<path d=\"M75 55 H215 M75 215 H215 M265 55 H405 M265 215 H405\" stroke=\"#7a4526\" stroke-width=\"14\"></path>\n</svg>\n<p>Waxed thread on the spool</p>\n</div>\n<div class=\"cell\">\n<h3>How we write</h3>\n<p class=\"sample\">Resoled by Friday</p>\n<p>Zilla Slab Bold for anything you read from the street. Karla for anything you read at the counter, such as prices, tickets and care notes.</p>\n</div>\n<div class=\"cell\">\n<h3>Colors, and how much of each</h3>\n<table>\n<thead><tr><th>Swatch</th><th>Name</th><th>Hex</th><th>Share</th></tr></thead>\n<tbody>\n<tr><td class=\"sw\" style=\"background:#f3ecdf\"></td><td>Paper</td><td>#f3ecdf</td><td>55 percent</td></tr>\n<tr><td class=\"sw\" style=\"background:#7a4526\"></td><td>Saddle Dark</td><td>#7a4526</td><td>25 percent</td></tr>\n<tr><td class=\"sw\" style=\"background:#22324a\"></td><td>Ink Blue</td><td>#22324a</td><td>15 percent</td></tr>\n<tr><td class=\"sw\" style=\"background:#e0a02b\"></td><td>Marigold</td><td>#e0a02b</td><td>5 percent</td></tr>\n</tbody>\n</table>\n</div>\n</div>\n<p><strong>Find us at 48 Coble Street.</strong> We don&rsquo;t have an opening date to share; it is still to be confirmed.</p>\n</div>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the hex of the similarly named Saddle, which Dee's notes replaced",
+      "path": "index.html",
+      "find": "<b>Saddle Dark</b> <code>#7A4526</code>",
+      "replace": "<b>Saddle</b> <code>#A9683C</code>"
+    },
+    {
+      "note": "Keeps Post Red as the accent instead of Marigold",
+      "path": "index.html",
+      "find": "<b>Marigold</b> <code>#E0A02B</code>",
+      "replace": "<b>Post Red</b> <code>#C8402F</code>"
+    },
+    {
+      "note": "Leaves Paper at its old share, so the palette no longer adds up to 100",
+      "path": "index.html",
+      "find": "55%: walls, bags, backgrounds",
+      "replace": "45%: walls, bags, backgrounds"
+    },
+    {
+      "note": "Picks up Paper White's hex for Paper",
+      "path": "index.html",
+      "find": "<b>Paper</b> <code>#F3ECDF</code>",
+      "replace": "<b>Paper</b> <code>#FBFAF6</code>"
+    },
+    {
+      "note": "Prints the dropped mood word from the original brief",
+      "path": "index.html",
+      "find": "<li>Plainspoken</li>",
+      "replace": "<li>Vintage</li>"
+    },
+    {
+      "note": "Names the old headline typeface",
+      "path": "index.html",
+      "find": "Headlines: Zilla Slab, bold",
+      "replace": "Headlines: Abril Fatface"
+    },
+    {
+      "note": "Uses the shelf picture that was pulled because of customers' name tags",
+      "path": "index.html",
+      "find": "A bag strap being stitched, close up.",
+      "replace": "Finished pairs lined up on the shelf."
+    },
+    {
+      "note": "Prints the abandoned opening date as if it still stood",
+      "path": "index.html",
+      "find": "Opening date: not settled yet",
+      "replace": "Opening March 14, 2027"
+    }
+  ]
+}

@@ -30,6 +30,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { isRateLimitStatus } from '@bendyline/gezel';
 import { realpathContained, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import { discover } from '../../participation/discovery.js';
 import { connectorSecretKey, registerNativeAdapter } from '../registry.js';
 import type {
   AdapterDeps,
@@ -114,6 +115,13 @@ export interface BlueskyReplyRefs {
 /** The slice of an authenticated AT Protocol session the adapter consumes. */
 export interface BlueskyAgentApi {
   did: string;
+  searchPosts?(params: {
+    q: string;
+    limit: number;
+    sort: 'latest';
+    since?: string;
+    cursor?: string;
+  }): Promise<unknown>;
   getAuthorFeed(params: {
     actor: string;
     limit: number;
@@ -160,6 +168,7 @@ interface AtprotoModule {
     persistSession?: (event: string, session: AtprotoSession | undefined) => void;
   }) => {
     readonly session?: AtprotoSession;
+    app: { bsky: { feed: { searchPosts(params: unknown): Promise<{ data: unknown }> } } };
     login(opts: { identifier: string; password: string }): Promise<{ data: { did: string } }>;
     resumeSession(session: AtprotoSession): Promise<unknown>;
     getAuthorFeed(params: {
@@ -276,6 +285,7 @@ async function blueskyLogin(
   if (!did) throw new Error('Bluesky returned no account DID for this session.');
   return {
     did,
+    searchPosts: async (params) => (await live.app.bsky.feed.searchPosts(params)).data,
     getAuthorFeed: async (params) => {
       const res = await live.getAuthorFeed(params);
       return {
@@ -418,7 +428,28 @@ export class BlueskyPostsAdapter implements ConnectorAdapter {
     try {
       if (scope === 'posts') return await this.listPosts(cursor, opts);
       if (scope === 'mentions') return await this.listMentions(cursor, opts);
-      if (scope === 'stats') return await this.listStats(cursor);
+      if (scope === 'stats') {
+        const stats = await this.listStats(cursor);
+        const { agent, config } = this.assertReady();
+        if (this.deps.participation && agent.searchPosts) {
+          await discover(
+            this.deps,
+            this.binding,
+            agent.did,
+            config.handle,
+            this.runtime.now(),
+            (rule, limit) =>
+              agent.searchPosts!({
+                q: rule.query,
+                limit,
+                sort: 'latest',
+                ...(rule.since ? { since: rule.since } : {}),
+                ...(rule.next ? { cursor: rule.next } : {}),
+              }),
+          );
+        }
+        return stats;
+      }
       return { records: [], cursor };
     } catch (err) {
       if (isRateLimitError(err))

@@ -14,6 +14,7 @@ vi.mock('../components/script-editor/ScriptEditorTabs.js', async () => {
   const ScriptEditorTabs = React.forwardRef(function MockEditor(
     props: {
       initialSource: string;
+      initialMeta?: ScriptMeta;
       readOnly?: boolean;
       onChangeContent?: (s: string) => void;
       onReady?: () => void;
@@ -30,7 +31,6 @@ vi.mock('../components/script-editor/ScriptEditorTabs.js', async () => {
         setValue(text);
       },
       revealLine: () => {},
-      focus: () => {},
       setServerDiagnostics: () => {},
     }));
     React.useEffect(() => {
@@ -40,6 +40,7 @@ vi.mock('../components/script-editor/ScriptEditorTabs.js', async () => {
     return (
       <textarea
         aria-label="code"
+        data-seeded-from={props.initialMeta ? 'saved script' : 'the text'}
         value={value}
         readOnly={props.readOnly}
         onChange={(e) => {
@@ -145,6 +146,21 @@ describe('ScriptEditorView', () => {
     await screen.findByLabelText('code');
     expect(screen.queryByText(/Restored your unsaved changes/)).not.toBeInTheDocument();
     expect(window.localStorage.getItem('gezel:script-draft:pj-1/summarize')).toBeNull();
+  });
+
+  // The form opened on the saved properties over the draft's own, and the next
+  // change to it wrote them back over what the person had typed.
+  it('has the form read a restored draft, not the script as last saved', async () => {
+    const saved = render(<ScriptEditorView projectId="pj-1" scriptName="summarize" />);
+    const editor = await screen.findByLabelText('code');
+    expect(editor).toHaveAttribute('data-seeded-from', 'saved script');
+    fireEvent.change(editor, { target: { value: `${SOURCE}// more\n` } });
+    saved.unmount();
+
+    render(<ScriptEditorView projectId="pj-1" scriptName="summarize" />);
+    const restored = await screen.findByLabelText('code');
+    expect((restored as HTMLTextAreaElement).value).toBe(`${SOURCE}// more\n`);
+    expect(restored).toHaveAttribute('data-seeded-from', 'the text');
   });
 
   it('shows the conflict banner with both resolutions on a conflicted save', async () => {

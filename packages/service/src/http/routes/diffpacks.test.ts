@@ -259,6 +259,25 @@ describe('applying to a folder gezels may not write', () => {
   });
 });
 
+describe('GET /api/projects/:id/diffpacks/:packId/draft/stat', () => {
+  it('says a file deleted in the draft is missing, though the workspace still has it', async () => {
+    await seed('draft/gone.ts', 'a0\n');
+    await seed('draft/kept.ts', 'b0\n');
+    await svc.context.diffpacks.ensure(projectId, '78', {
+      title: 'Drop the old parser',
+      origin: { kind: 'boekwachter-issue', issueRefs: ['BW-1'] },
+      taskRef: `${projectId}/78`,
+      gezelName: 'Rex',
+    });
+    await svc.context.diffpacks.drafts.delete(projectId, '78', 'draft/gone.ts');
+
+    const stat = async (path: string) =>
+      json(await api(`/api/projects/${projectId}/diffpacks/78/draft/stat?path=${path}`));
+    expect((await stat('draft/gone.ts')).kind).toBe('missing');
+    expect((await stat('draft/kept.ts')).kind).toBe('file');
+  });
+});
+
 // A drafting shard passed an absolute path to `stat` and got a bare
 // `internal_error` back (2026-10-10); the workspace routes answer 400 with why.
 describe('draft reads the path rules refuse', () => {

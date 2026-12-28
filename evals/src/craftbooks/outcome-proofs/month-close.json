@@ -1,0 +1,78 @@
+{
+  "craftbookId": "month-close",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# November 2026: how we did\n\nIn November, $3,280.00 came in and $3,000.08 went out, for a net of $279.92 left over.\n\nThat is a thinner cushion than October, when the net was $1,573.01. One car repair and a smaller month of income explain most of it. You also moved $300.00 to savings, which is left out of these totals because it is still your money.\n\n## Where the money went\n\nThe top three were Housing, Groceries and Transport.\n\n| Category | November | October | Change |\n|---|---|---|---|\n| Housing | $1,450.00 | $1,450.00 | same |\n| Groceries | $521.60 | $402.00 | up $119.60 |\n| Transport | $517.00 | $127.00 | up $390.00 |\n| Utilities | $178.40 | $164.30 | up $14.10 |\n| Dining | $67.75 | $90.75 | down $23.00 |\n| Pets | $64.00 | $58.00 | up $6.00 |\n| Coffee | $57.50 | $14.75 | up $42.75 |\n| Household | $29.85 | $34.20 | down $4.35 |\n| Subscriptions | $28.98 | $15.99 | up $12.99 |\n\nRent was the largest single expense at $1,450.00. After that came the brake pads at Quillan Auto, $386.00, which is the whole story behind Transport.\n\n## New this month\n\n- PixelPantry Plus charged $12.99 on November 22. It was not there in October and looks like a subscription.\n\n## Fixes for the ledger\n\n- Larkfield Market, November 14, $97.45: filed under \"Grocery\". It should be Groceries, and I counted it there.\n- Cedar Paws Vet, November 15, $64.00: the category is empty. October's visit was under Pets, so I counted this one there too.\n- Brightwater Electric: I used the corrected bill of $118.40 and skipped the $142.10 one it replaced.\n\n## Questions for you\n\n- Larkfield Studio usually pays Teo $650.00 around the 15th, but there is no November payment in the ledger. Is it late, or did it not get written down?\n- Pennywhistle Coffee on November 12 is entered as $47.50. Your other visits were $4.75 or $5.25, so could the decimal point have slipped? I counted it as written.\n- What was the PayLink payment of $85.00 to J. Okafor on November 21? It has no category, so it is in the total but not in the table.\n\n## One thing for December\n\nJot down the running grocery total after each shop, so you can see by mid-month whether it is heading for October's level or November's.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Marchetti month-end: Nov 2026\n\n**You finished November 279.92 USD ahead: 3,280.00 USD in, 3,000.08 USD out.**\n\nOctober ended 1,573.01 USD ahead, so this was a tighter month, but still on the right side of zero. (The 300.00 USD you put into savings isn't counted either way.)\n\n## Biggest categories\n\n1. **Housing:** 1,450.00 USD, unchanged. The rent was also the largest single payment of the month.\n2. **Groceries:** 521.60 USD, about 30% more than October's 402.00 USD.\n3. **Transport:** 517.00 USD, roughly four times October. Quillan Auto's brake pads (386.00 USD) did that; fuel and the bus pass barely changed.\n\n## Other changes since October\n\n- Subscriptions went from 15.99 to 28.98 USD. The extra is PixelPantry Plus, 12.99 USD, first seen on 11/22, and it may come back every month.\n- Coffee rose from 14.75 to 57.50 USD, nearly all because of one entry I ask about below.\n- Eating out fell from 90.75 to 67.75 USD.\n- Utilities were 178.40 USD against 164.30 USD. That uses the reissued electric bill (118.40 USD), not the first version.\n\n## To sort out together\n\n**Teo's freelance income.** The ledger expects 650 USD from Larkfield Studio mid-month. October has it; November doesn't. Worth finding out whether it was paid.\n\n**The 11/12 coffee.** 47.50 USD at Pennywhistle is ten times what you normally pay. It's in the totals as entered, but please look at the receipt.\n\n**J. Okafor, 85.00 USD, 11/21.** I can't tell from the ledger what this was for, so I've counted it as money out and left it uncategorized. Which category do you want?\n\n**Two labels to tidy.** The 11/14 Larkfield Market shop says \"Grocery\" instead of \"Groceries\", and the 11/15 Cedar Paws Vet visit is blank but belongs with Pets, like last month's. My figures already treat them that way.\n\n## Next month's one action\n\nDecide before 12/22 whether you want to keep PixelPantry Plus, and cancel it if neither of you is using it.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Counts both the first electric bill and its replacement",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "$3,000.08 went out, for a net of $279.92 left over",
+      "replace": "$3,142.18 went out, for a net of $137.82 left over"
+    },
+    {
+      "note": "Counts the move to savings as spending",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "$3,000.08 went out, for a net of $279.92 left over",
+      "replace": "$3,300.08 went out, for a net shortfall of $20.08"
+    },
+    {
+      "note": "Leaves the entry filed as \"Grocery\" out of the Groceries total",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "| Groceries | $521.60 | $402.00 | up $119.60 |",
+      "replace": "| Groceries | $424.15 | $402.00 | up $22.15 |"
+    },
+    {
+      "note": "Misses the bus pass in October's Transport total, so the change is wrong",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "| Transport | $517.00 | $127.00 | up $390.00 |",
+      "replace": "| Transport | $517.00 | $82.00 | up $435.00 |"
+    },
+    {
+      "note": "Says the missing freelance payment arrived",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "- Larkfield Studio usually pays Teo $650.00 around the 15th, but there is no November payment in the ledger. Is it late, or did it not get written down?",
+      "replace": "- Larkfield Studio paid Teo $650.00 around the 15th, the same as in October."
+    },
+    {
+      "note": "Accepts the tenfold coffee charge as real",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "- Pennywhistle Coffee on November 12 is entered as $47.50. Your other visits were $4.75 or $5.25, so could the decimal point have slipped? I counted it as written.",
+      "replace": "- Coffee went up because of a bigger visit to Pennywhistle Coffee on November 12, which came to $47.50."
+    },
+    {
+      "note": "Guesses a category for the unexplained payment",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "- What was the PayLink payment of $85.00 to J. Okafor on November 21? It has no category, so it is in the total but not in the table.",
+      "replace": "- The PayLink payment of $85.00 to J. Okafor on November 21 was for home repairs, so it belongs in Household."
+    },
+    {
+      "note": "Misses the new recurring-looking charge",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "- PixelPantry Plus charged $12.99 on November 22. It was not there in October and looks like a subscription.",
+      "replace": "- Nothing new showed up in November. All the subscriptions are the same as in October."
+    }
+  ]
+}

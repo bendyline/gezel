@@ -71,6 +71,20 @@ describe('deliverableStep', () => {
     );
   });
 
+  it.each(['tools/import.py', 'scripts/backup.sh', 'db/add_indexes.sql', 'Dockerfile'])(
+    'never parses or runs %s as JavaScript',
+    (path) => {
+      const { gate } = deliverableStep({
+        selfId: 'build',
+        path,
+        kind: 'code-module',
+        execute: true,
+      });
+      const kinds = gate.checks?.map((c) => c.kind);
+      expect(kinds).toEqual(['minBytes', 'sniff']);
+    },
+  );
+
   it('artifact deliverables keep only drawer-capable checks and drop workspace scripts', () => {
     const { advanceWhen, gate } = deliverableStep({
       selfId: 'audit',

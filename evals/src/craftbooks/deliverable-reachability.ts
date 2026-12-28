@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { contractDeclaresPath } from './scenario.ts';
 import type { CraftbookEvalSpec, CraftbookTemplateSummary } from './types.ts';
 
 /**
@@ -258,6 +259,21 @@ export function classifyDeliverableReachability(
   }
 
   const document = resolveBookDocument(spec, template);
+  // A goal-only run is told the contract's paths and the request, never the
+  // step prompts, so a file either one names is one the work can produce: a
+  // declared `docs/` folder covers its pages, and a request, or a file that
+  // came with it, can ask for a `results.csv` the recipe leaves to the person.
+  const contracted = contractDeclaresPath(
+    (spec.contractDeliverablePaths ?? []).filter((path) => !/^\.?\/?$/.test(path)),
+  );
+  const request = [
+    spec.prompt ?? '',
+    ...(spec.setup?.files ?? [])
+      .filter((file) => file.surface !== 'harness' && file.modelInput !== false)
+      .map((file) => file.content ?? ''),
+  ].join('\n');
+  const asked = (path: string) =>
+    spec.contractDeliverablePaths !== undefined && (contracted(path) || request.includes(path));
   const mirroredInputs = new Set<string>();
   for (const match of document.matchAll(/([\w./-]+\/)<same relative path>/g)) {
     for (const file of spec.setup?.files ?? []) {
@@ -271,6 +287,7 @@ export function classifyDeliverableReachability(
   for (const path of graded) {
     if (
       document.includes(path) ||
+      asked(path) ||
       documentNamesPathTemplate(document, path) ||
       mirroredInputs.has(path)
     )

@@ -171,11 +171,6 @@ export async function authoredCraftbookSummaries(
   return craftbooks.filter((cb) => cb.source !== 'bundled');
 }
 
-export interface AuthoredCraftbookMatch {
-  summary: CraftbookSummary;
-  craftbook: Craftbook;
-}
-
 /**
  * Best model-authored craftbook for the scenario: prefers a `nameHint`
  * match (id or name), then the highest step count. Returns `null` when no
@@ -184,7 +179,7 @@ export interface AuthoredCraftbookMatch {
 export async function findAuthoredCraftbook(
   client: GezelClient,
   opts: { projectId: string; minSteps: number; nameHint?: RegExp },
-): Promise<AuthoredCraftbookMatch | null> {
+): Promise<Craftbook | null> {
   return (await findAuthoredCraftbooks(client, opts))[0] ?? null;
 }
 
@@ -193,7 +188,7 @@ export async function findAuthoredCraftbook(
 export async function findAuthoredCraftbooks(
   client: GezelClient,
   opts: { projectId: string; minSteps: number; nameHint?: RegExp },
-): Promise<AuthoredCraftbookMatch[]> {
+): Promise<Craftbook[]> {
   const summaries = await authoredCraftbookSummaries(client, opts.projectId);
   const eligible = summaries.filter((cb) => cb.stepCount >= opts.minSteps);
   const hintScore = (cb: CraftbookSummary): number =>
@@ -205,7 +200,7 @@ export async function findAuthoredCraftbooks(
         source: summary.source === 'bundled' ? undefined : summary.source,
         projectId: opts.projectId,
       });
-      return { summary, craftbook };
+      return craftbook;
     }),
   );
 }

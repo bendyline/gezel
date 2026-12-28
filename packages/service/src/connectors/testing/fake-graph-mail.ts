@@ -113,10 +113,8 @@ export class FakeGraphMail {
   private generation = 0;
   private seq = 0;
   private ids = 0;
-  private readonly now: () => number;
 
-  constructor(opts: { now?: () => number } = {}) {
-    this.now = opts.now ?? Date.now;
+  constructor() {
     for (const [wellKnownName, displayName] of [
       ['inbox', 'Inbox'],
       ['drafts', 'Drafts'],
@@ -147,7 +145,7 @@ export class FakeGraphMail {
   addMessage(fixture: FakeGraphFixture = {}): string {
     const folderId = this.folderId(fixture.folder ?? 'inbox');
     if (!folderId) throw new Error(`FakeGraphMail: no folder ${fixture.folder}`);
-    const date = fixture.date ?? new Date(this.now()).toISOString();
+    const date = fixture.date ?? new Date(Date.now()).toISOString();
     const internetMessageId = fixture.messageId ?? `graph-${this.ids + 1}@fixture.test`;
     const root = fixture.references?.[0] ?? fixture.inReplyTo ?? internetMessageId;
     const m: FakeGraphMessage = {
@@ -194,10 +192,6 @@ export class FakeGraphMail {
   /** Invalidate every outstanding skip and delta token (Graph's cache eviction). */
   expireTokens(): void {
     this.generation++;
-  }
-
-  messageIds(): string[] {
-    return [...this.messages.keys()];
   }
 
   private must(id: string): FakeGraphMessage {
@@ -326,7 +320,7 @@ export class FakeGraphMail {
         folderId: draftsId,
         conversationId: `AAQkdraft${this.ids}=`,
         internetMessageId: header?.[1] ?? `<draft-${this.ids}@fake.outlook>`,
-        receivedDateTime: new Date(this.now()).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+        receivedDateTime: new Date(Date.now()).toISOString().replace(/\.\d{3}Z$/, 'Z'),
         isRead: true,
         isDraft: true,
         subject,

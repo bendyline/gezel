@@ -7,7 +7,6 @@ export interface ProjectSectionTab {
   value: string;
   label: string;
   icon: SectionIconName;
-  disabled?: boolean;
   /** A tab holding several choices of its own (the Views tab). */
   menu?: FittedTabMenu;
 }

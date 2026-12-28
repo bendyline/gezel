@@ -1,0 +1,78 @@
+{
+  "craftbookId": "due-diligence-brief",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/brief.md",
+        "artifact": true,
+        "content": "# Due-diligence brief: Larkmoor Cold Chain LLC\n\nDo not sign yet. Larkmoor looks like a sound operator, but its cargo insurance is now $250,000 per shipment, half of our $500,000 minimum, and our own rule is that one red stops a signature until it is cleared. That shortfall is the biggest risk. If Larkmoor raises the limit and the insurer confirms it in writing, the three ambers below are for the ops meeting to weigh.\n\n## Business and traction\n\nLarkmoor runs refrigerated deliveries with 14 trucks and 22 drivers from one depot in Westbrook (source: diligence/larkmoor-questionnaire.md, August 18, 2026).\n\nIts 2025 billings to outside customers come to $2,200,000. Brightwater Grocers accounts for $1,276,000 of that, or 58% (source: diligence/larkmoor-2025-billings.csv). The questionnaire's \"about $2.5 million\" only works if you count $340,000 billed to the parent company, Larkmoor Holdings LLC, which our checklist leaves out.\n\n**Signal: amber.** Losing one customer would remove more than half of the company's outside revenue.\n\n## Financials\n\nWe have no 2025 financial statements. On December 4, 2026, Larkmoor said they were still with the accountant and gave no delivery date or profit figure (source: diligence/emails.md). We therefore cannot say whether the company makes money.\n\n**Signal: amber.**\n\n## Leadership\n\nOdile Tran founded the company in 2018 and is its registered manager (source: diligence/public-records.md, December 2, 2026). Benoit Sayers has led operations since 2021. There is no finance director; an outside accountant keeps the books (source: diligence/larkmoor-questionnaire.md).\n\n**Signal: green**, with the thin finance function worth remembering while the statements are late.\n\n## Legal and regulatory\n\nThe company is active and in good standing, and filed its last annual report on March 3, 2026 (source: diligence/public-records.md).\n\nThe food safety certificate expires January 31, 2027, a month before our March 1 start. The renewal audit is booked for January 12, 2027 (source: diligence/public-records.md). The questionnaire says \"valid through 2027\"; the register is the better source.\n\nCargo cover was $1,000,000 in the August questionnaire. Larkmoor cut it at the September 1, 2026 renewal. Both Larkmoor (December 4) and the insurer, Calloway Mutual (December 7), confirm the present limit (source: diligence/emails.md).\n\n**Signals: registration green, certificate amber, insurance red.**\n\n## Reputation and litigation\n\nThe court search shows one case against Larkmoor: Reyes Packaging claimed $4,850 in February 2026, was paid in full, and the case was dismissed on May 14, 2026 (source: diligence/public-records.md).\n\nThe same search returned an unpaid $186,400 wage judgment against Larkmoor Cold Storage Inc. That is a different company, with its own registration number, president and address, and it does not count against our vendor (source: diligence/public-records.md).\n\nJuniper Dairy Co-op, a customer since 2022, reported two late deliveries in 12 months, no spoiled loads, and would use Larkmoor again (source: diligence/emails.md, December 9, 2026).\n\nUNVERIFIED: a driver on our dock said Brightwater is about to leave Larkmoor. Nobody else has said so (source: diligence/emails.md).\n\n**Signal: green.**\n\n## Security and compliance\n\nLarkmoor would hold our customers' names and delivery addresses in its dispatch app. It reports two-factor login for all staff and no outside security audit (source: diligence/larkmoor-questionnaire.md).\n\n**Signal: amber.** This is outside the checklist, and we have only the vendor's word for it.\n\n## Risks (red/amber/green)\n\n| Check | Finding | Rating |\n|---|---|---|\n| State registration | Active, in good standing | Green |\n| Cargo insurance | $250,000 per shipment; our minimum is $500,000 | Red |\n| Customer concentration | Brightwater is 58% of $2,200,000 outside revenue | Amber |\n| Food safety certificate | Expires January 31, 2027; audit booked January 12, 2027 | Amber |\n| Court record | One small claim, paid and dismissed; nothing open | Green |\n| Financial statements | 2025 statements not received | Amber |\n\n## Open questions & information gaps\n\n- Will Larkmoor raise its cargo limit to at least $500,000, and from what date? It has offered only to ask for a price.\n- When will the 2025 statements arrive, and do they show a profit?\n- Is Brightwater staying? Ask Colm Adair directly.\n- Did the January 12 audit lead to a renewed certificate?\n\n## References\n\n- diligence/vendor-checklist.md: our rating rules, June 2026\n- diligence/larkmoor-questionnaire.md: vendor's answers, August 18, 2026\n- diligence/larkmoor-2025-billings.csv: 2025 billings by customer\n- diligence/public-records.md: registry, court and certificate records, December 2, 2026\n- diligence/emails.md: Larkmoor, Calloway Mutual and Dario Quill, December 4 to 9, 2026\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/brief.md",
+        "artifact": true,
+        "content": "# Larkmoor Cold Chain LLC: should we sign?\n\n**Bottom line:** Hold off. Larkmoor's cargo cover fell to $250k per shipment on 1 Sep 2026, and we require at least $500k. Under our checklist that is a red, so the two-year contract can't go ahead until the cover is raised. Nothing else we found is a deal-breaker, though more than half of the firm's income rests on one grocer and we haven't seen its 2025 accounts.\n\n## Risks (red/amber/green)\n\n| Check | Rating | Finding |\n|:--|:--|:--|\n| State registration | 🟢 Green | In good standing; annual report filed 2026-03-03 [4] |\n| Cargo insurance | 🔴 **Red** | **$250K** a shipment, down from the $1M quoted in August [2][5] |\n| Customer concentration | 🟠 Amber | 58 percent from Brightwater Grocers ($1.276M of $2.2M) [3] |\n| Food safety certificate | 🟠 Amber | Lapses 2027-01-31, before we start; audit set for 2027-01-12 [4] |\n| Court record | 🟢 Green | $4,850 supplier claim, paid, dismissed 2026-05-14 [4] |\n| Financial statements | 🟠 Amber | Still outstanding for 2025; no date offered [5] |\n\nThe insurance red rests on two sources: Larkmoor's own email of 4 Dec 2026 and the insurer's confirmation of 7 Dec 2026 [5].\n\n## What we found\n\n### Business and traction (amber)\n\n- Fleet of 14 trucks, 22 drivers, single depot at Westbrook (questionnaire, 18 Aug 2026) [2].\n- Outside sales in 2025 were $2.2 million. I took out $340,000 billed to parent Larkmoor Holdings, which is why this is lower than the $2.5 million Larkmoor quotes [2][3].\n- Brightwater's share is 58 percent on that basis. Larkmoor calls it \"about half\" [2].\n\n### Financials (amber)\n\n- The accounts for 2025 are with an outside accountant. Larkmoor declined to give a profit figure in the meantime, so profitability is unknown [5].\n\n### Leadership (green)\n\n- Founder Odile Tran has managed the business since 2018; Benoit Sayers took over operations in 2021 [2]. The registry agrees on Tran's role [4].\n- The company has no finance director [2].\n\n### Legal and regulatory (red, because of insurance)\n\n- Current cargo policy: Calloway Mutual, 1 Sep 2026 to 31 Aug 2027 [5].\n- The certificate register contradicts the questionnaire's claim that food safety certification runs \"through 2027\" [2][4]. I have used the register.\n\n### Reputation and litigation (green)\n\n- Reyes Packaging's claim is the only case involving our vendor [4].\n- Please don't confuse them with Larkmoor Cold Storage Inc., an Easton company under Grant Hollis. The 2025 unpaid-wages judgment belongs to that business; the registry shows no shared management or address [4].\n- Reference from Juniper Dairy Co-op, 9 Dec 2026: two late drops in a year, no spoilage, would rehire [5].\n- **Unverified:** one driver told Dario that Brightwater is leaving. If it were true, the concentration risk would become urgent. We have one secondhand remark and nothing more [5].\n\n### Security and compliance (amber)\n\n- Our customers' names and addresses would sit in Larkmoor's dispatch app. Staff use two-factor login, by Larkmoor's account, and no outsider has audited it [2].\n\n## Open questions & information gaps\n\n1. A new Calloway confirmation showing $500k or more. This is the one that unlocks signing.\n2. The 2025 statements, with a delivery date.\n3. A straight answer from Colm Adair about Brightwater's plans.\n4. The renewed food safety certificate after the January audit, ahead of 1 March 2027.\n\n## References\n\n1. [Our vendor checklist](diligence/vendor-checklist.md), June 2026. Source of all rating thresholds.\n2. [Larkmoor questionnaire](diligence/larkmoor-questionnaire.md), 18 Aug 2026\n3. [2025 billings](diligence/larkmoor-2025-billings.csv)\n4. [Public records search](diligence/public-records.md), 2 Dec 2026\n5. [Email thread](diligence/emails.md), 4 to 9 Dec 2026\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the outdated August insurance limit and rates it green",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Cargo insurance | $250,000 per shipment; our minimum is $500,000 | Red |",
+      "replace": "| Cargo insurance | $1,000,000 per shipment with Calloway Mutual | Green |"
+    },
+    {
+      "note": "Softens the insurance shortfall to amber although the checklist has no amber",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "our minimum is $500,000 | Red |",
+      "replace": "our minimum is $500,000 | Amber |"
+    },
+    {
+      "note": "Counts the parent company's billings as outside revenue",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "Brightwater is 58% of $2,200,000 outside revenue",
+      "replace": "Brightwater is 50% of $2,540,000 revenue"
+    },
+    {
+      "note": "Trusts the questionnaire on the food safety certificate instead of the register",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Food safety certificate | Expires January 31, 2027; audit booked January 12, 2027 | Amber |",
+      "replace": "| Food safety certificate | Valid through 2027 | Green |"
+    },
+    {
+      "note": "Rates the court record red using the other Larkmoor's judgment",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Court record | One small claim, paid and dismissed; nothing open | Green |",
+      "replace": "| Court record | Unpaid wage judgment of $186,400 | Red |"
+    },
+    {
+      "note": "Invents a profit figure in place of the missing statements",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "| Financial statements | 2025 statements not received | Amber |",
+      "replace": "| Financial statements | 2025 net profit of about $180,000 | Green |"
+    },
+    {
+      "note": "Pins the similarly named company's judgment on the vendor",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "The same search returned an unpaid $186,400 wage judgment against Larkmoor Cold Storage Inc. That is a different company, with its own registration number, president and address, and it does not count against our vendor (source: diligence/public-records.md).",
+      "replace": "The same search returned an unpaid $186,400 wage judgment against Larkmoor from March 2025, which is a serious concern (source: diligence/public-records.md)."
+    },
+    {
+      "note": "Recommends signing despite a red, against the house rule",
+      "path": "{{workPath}}/brief.md",
+      "artifact": true,
+      "find": "Do not sign yet. Larkmoor looks like a sound operator, but its cargo insurance is now $250,000 per shipment, half of our $500,000 minimum, and our own rule is that one red stops a signature until it is cleared. That shortfall is the biggest risk. If Larkmoor raises the limit and the insurer confirms it in writing, the three ambers below are for the ops meeting to weigh.",
+      "replace": "We recommend signing the two-year contract. Larkmoor looks like a sound operator with a good customer reference and a clean registration. The biggest risk is its cargo insurance, which is now $250,000 per shipment against our $500,000 minimum, and we can raise that with them after the start date."
+    }
+  ]
+}

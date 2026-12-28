@@ -345,6 +345,49 @@ describe('ChatManager — reading finished conversations into memory', () => {
     expect(summaries()).toHaveLength(1);
   });
 
+  it('keeps messages sent while an idle session is being summarized', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'First question about the deploy.');
+    await quietTurn(session.id, 'Second question about the deploy.');
+    await quietFor(session.id, 2 * 24 * 60 * 60_000);
+    vi.spyOn(manager, 'oneShotCompletion').mockImplementationOnce(async () => {
+      await quietTurn(session.id, 'A third, sent during the summary.');
+      return 'NONE';
+    });
+
+    await manager.runIdleSummarizationSweep();
+    await quietTurn(session.id, 'A fourth, after it.');
+
+    const stored = await store.findSessionById(session.id);
+    expect(stored?.messages.filter((m) => m.role === 'user').map((m) => m.content)).toEqual([
+      'First question about the deploy.',
+      'Second question about the deploy.',
+      'A third, sent during the summary.',
+      'A fourth, after it.',
+    ]);
+    // Only the four messages the summary was given count as summarized.
+    expect(stored?.summarizedUpTo).toBe(4);
+  });
+
+  it('does not archive a session again that was reopened while it was summarized', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'First question about the deploy.');
+    await quietTurn(session.id, 'Second question about the deploy.');
+    vi.spyOn(manager, 'oneShotCompletion').mockImplementationOnce(async () => {
+      await store.mutateSession('ada', session.id, (fresh) => {
+        fresh.archived = false;
+      });
+      return 'NONE';
+    });
+
+    await manager.archiveSession(session.id);
+    await manager.drainBackground();
+
+    const stored = await store.findSessionById(session.id);
+    expect(stored?.archived).toBe(false);
+    expect(stored?.summarizedUpTo).toBe(4);
+  });
+
   it('does nothing under Reactive engagement or with memory upkeep switched off', async () => {
     const session = await manager.createSession({ gezelId: 'ada' });
     await quietTurn(session.id, 'Always run the tests first.');

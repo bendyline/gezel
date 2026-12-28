@@ -78,7 +78,7 @@ export function TipOfDayPresentation({
   return (
     <div className="home-workshop-tip">
       <span className="home-workshop-tip-sprout">
-        <SproutGlyph size={18} />
+        <SproutGlyph />
       </span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="home-workshop-tip-label-row">

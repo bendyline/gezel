@@ -98,7 +98,6 @@ export async function writeOgCards(opts: {
   home: string;
   dir: string;
   plans: OgCardPlan[];
-  onProgress?: (done: number, total: number) => void;
 }): Promise<OgCardsResult> {
   const { home, dir, plans } = opts;
   if (!(await isOgRendererReady(home))) {
@@ -115,7 +114,6 @@ export async function writeOgCards(opts: {
   const next: Manifest = { version: 1, cards: {} };
   const result: OgCardsResult = { rendered: 0, reused: 0, swept: 0, failed: [] };
 
-  let done = 0;
   for (const plan of plans) {
     const hash = specHash(plan);
     const file = join(dir, ...ogCardPath(plan.id).split('/'));
@@ -133,8 +131,6 @@ export async function writeOgCards(opts: {
         result.failed.push(plan.id);
       }
     }
-    done += 1;
-    opts.onProgress?.(done, plans.length);
   }
 
   const wanted = new Set(plans.map((p) => p.id));

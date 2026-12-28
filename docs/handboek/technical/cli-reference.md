@@ -287,9 +287,15 @@ gezel env indexing [on|off] pause or resume background indexing for this project
 gezel cleanup               see how much space Gezel is using
 gezel cleanup --redownloadable
                             reclaim everything Gezel can download again
-gezel backup <file>         write your crew, projects, and documents to a file
+gezel backup <file>         write your crew, projects, documents, and the scripts,
+                            craftbooks, apps, and knowledge you added to a file
 gezel restore <file>        bring them back (--list to look first)
 ```
+
+A backup leaves out saved credentials, and anything Gezel can download again:
+models, engines, and knowledge catalogs from Gezel's own list. A restore only
+replaces something you name; scripts, craftbooks, apps, and catalogs that are
+already there stay as they are.
 
 ## This documentation
 

@@ -34,13 +34,9 @@ export function buildUnattendedGuardStopNudge(guardMessage: string): string {
  * again, which no one does in an unattended run: keep its first sentence,
  * what happened, and say that the run goes on.
  */
-export function buildUnattendedGuardStopWarning(
-  personMessage: string,
-  recovery: number,
-  recoveries: number = UNATTENDED_GUARD_STOP_RECOVERIES,
-): string {
+export function buildUnattendedGuardStopWarning(personMessage: string, recovery: number): string {
   const happened = personMessage.trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0] ?? personMessage;
-  return `${happened} Gezel told the model why and let the run continue (${recovery} of ${recoveries}).`;
+  return `${happened} Gezel told the model why and let the run continue (${recovery} of ${UNATTENDED_GUARD_STOP_RECOVERIES}).`;
 }
 
 /**
@@ -74,9 +70,6 @@ export const UNATTENDED_CUT_OFF_NUDGE = [
 ].join('\n');
 
 /** What a person reads when an unattended run goes on past a cut-off reply. */
-export function buildUnattendedCutOffWarning(
-  recovery: number,
-  recoveries: number = UNATTENDED_CUT_OFF_RECOVERIES,
-): string {
-  return `The model's reply was cut off at the length limit. Gezel asked it to go on (${recovery} of ${recoveries}).`;
+export function buildUnattendedCutOffWarning(recovery: number): string {
+  return `The model's reply was cut off at the length limit. Gezel asked it to go on (${recovery} of ${UNATTENDED_CUT_OFF_RECOVERIES}).`;
 }

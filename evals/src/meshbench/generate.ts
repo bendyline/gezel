@@ -83,8 +83,6 @@ export interface GenerateModelOptions {
   readonly sourceHome?: string;
   readonly allowDownload: boolean;
   readonly keepHome: boolean;
-  /** Skip a trial whose outcomes for every case already exist (resume). */
-  readonly resume: boolean;
   readonly log: (line: string) => void;
 }
 
@@ -180,7 +178,8 @@ async function runJobs(
     let infraRetried = 0;
     try {
       for (let trial = 0; trial < job.trials; trial += 1) {
-        const done = options.resume ? await finishedCases(casesDir, trial) : new Set<string>();
+        // A case this trial already answered is skipped, so a rerun picks up where it stopped.
+        const done = await finishedCases(casesDir, trial);
         const todo = job.cases.filter((id) => !done.has(id));
         if (todo.length === 0) continue;
         const request = (cases: readonly string[]) => ({

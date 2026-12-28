@@ -129,7 +129,14 @@ holds one session's evidence:
   engine calculated is checked against the query's result, and the reply's
   source reads "Calculated from <table>" with the SQL beside what it
   returned (`GroundingEvidence.query`). Left out, a correct sum the engine
-  produced read as "not found in any source". A third-party server's tools
+  produced read as "not found in any source". `calculate` and `run_sql` count
+  on one condition: the figures must come from project files, or from numbers
+  the session had already been shown. A number the model typed into its own
+  code proves nothing, so it is taken out of the evidence, and a sum of such
+  numbers is not evidence at all
+  ([calculation-evidence.ts](../packages/service/src/chat/calculation-evidence.ts)).
+  The source reads "Worked out from <file>", with the code beside it. A
+  third-party server's tools
   count when their names read as lookups (`search_*`, `read_*`, `get_*`, `fetch_*`, … and nothing that
   writes), through `isEvidenceTool`; gezel's own tools count only from the
   list, so a model cannot ground a claim by reading back its own task notes.

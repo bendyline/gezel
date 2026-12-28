@@ -253,25 +253,6 @@ export async function isGitInstalled(): Promise<boolean> {
 }
 
 /**
- * Bare clone of `url` into `dest`. Bare clones hold the `.git/`
- * objects and refs but no working tree — perfect as the storage layer
- * for Phase 3's shared-clone-plus-worktrees design. Multiple projects
- * can `worktreeAdd` their own checkouts off this bare clone, sharing
- * the object database while keeping independent working trees + HEADs.
- *
- * `--filter=blob:none` keeps the initial clone fast (commit graph +
- * trees only); blobs are fetched lazily by `git worktree add` when
- * the working tree actually needs file contents.
- */
-export async function cloneBare(
-  url: string,
-  dest: string,
-  opts?: RunGitOptions,
-): Promise<RunGitResult> {
-  return runGit(['clone', '--bare', '--filter=blob:none', url, dest], opts);
-}
-
-/**
  * Create a new git worktree at `worktreePath` off the bare repository
  * at `bareDir`, checked out at `ref` (branch / tag / SHA). The bare
  * repo doesn't have a working tree itself, so this is how we materialize

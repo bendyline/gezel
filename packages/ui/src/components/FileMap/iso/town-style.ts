@@ -99,10 +99,6 @@ export type TownRoof =
 
 export type RidgeAxis = 'x' | 'y';
 
-/** Which facade fronts the street: `eave` = ridge runs along it (terraces,
- *  shopfronts), `gable` = the gable end faces it (cottages, chapels). */
-export type EavesFront = 'eave' | 'gable';
-
 /** Ground-floor treatment — the strongest single "what is this building for"
  *  cue at street zoom. */
 export type GroundFloor = 'plain' | 'shopfront' | 'arcade' | 'cart-door' | 'portico';
@@ -147,8 +143,6 @@ export interface TownTrim {
 export interface TownStyle {
   frontage?: PeriodFrontage;
   archetype: TownArchetype;
-  /** What the file is for — decides between a building, a field, and a park. */
-  use: FileUse;
   roof: TownRoof;
   ridge: RidgeAxis;
   storeys: number;
@@ -163,7 +157,6 @@ export interface TownStyle {
   seed: number;
   /** The urbanity register this building was resolved in. */
   band: UrbanityBand;
-  eaves: EavesFront;
   ground: GroundFloor;
   cap: RoofCap;
   trim: TownTrim;
@@ -236,7 +229,6 @@ const FAMILY_TABLE: Record<UrbanityBand, Record<Family, readonly TownArchetype[]
 interface ArchetypeSpec {
   /** Candidate roofs. A single entry consumes NO draw — see `roofFor`. */
   roofs: readonly TownRoof[];
-  eaves: EavesFront;
   ground: GroundFloor;
   cap: RoofCap;
   trim: Partial<TownTrim>;
@@ -291,61 +283,53 @@ function resolvedMaterials(
  */
 const ARCHETYPE_SPEC: Record<TownArchetype, ArchetypeSpec> = {
   // ── village ──────────────────────────────────────────────────────────────
-  cottage: { roofs: ['gable'], eaves: 'gable', ground: 'plain', cap: 'none', trim: {} },
+  cottage: { roofs: ['gable'], ground: 'plain', cap: 'none', trim: {} },
   'cottage-row': {
     roofs: ['thatch', 'gable'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: {},
   },
   farmhouse: {
     roofs: ['catslide', 'half-hip'],
-    eaves: 'gable',
     ground: 'plain',
     cap: 'finial',
     trim: {},
   },
   'village-shop': {
     roofs: ['gable', 'catslide'],
-    eaves: 'gable',
     ground: 'shopfront',
     cap: 'none',
     trim: {},
   },
   smithy: {
     roofs: ['shed', 'catslide'],
-    eaves: 'eave',
     ground: 'cart-door',
     cap: 'none',
     trim: {},
   },
   'market-cross': {
     roofs: ['pyramid'],
-    eaves: 'gable',
     ground: 'arcade',
     cap: 'finial',
     trim: {},
   },
-  chapel: { roofs: ['gable'], eaves: 'gable', ground: 'plain', cap: 'bellcote', trim: {} },
+  chapel: { roofs: ['gable'], ground: 'plain', cap: 'bellcote', trim: {} },
   'parish-hall': {
     roofs: ['half-hip', 'gable'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: {},
   },
   barn: {
     roofs: ['gable', 'catslide'],
-    eaves: 'gable',
     ground: 'cart-door',
     cap: 'none',
     trim: {},
   },
-  mill: { roofs: ['monitor', 'gable'], eaves: 'eave', ground: 'cart-door', cap: 'none', trim: {} },
+  mill: { roofs: ['monitor', 'gable'], ground: 'cart-door', cap: 'none', trim: {} },
   kiln: {
     roofs: ['conical'],
-    eaves: 'gable',
     ground: 'cart-door',
     cap: 'none',
     trim: {},
@@ -355,90 +339,78 @@ const ARCHETYPE_SPEC: Record<TownArchetype, ArchetypeSpec> = {
   // ── town (original vocabulary) ───────────────────────────────────────────
   'boarding-house': {
     roofs: ['hip', 'mansard'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: { cornice: true },
   },
   townhouse: {
     roofs: ['mansard', 'gable'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: { cornice: true, stringCourse: true },
   },
   'corner-shop': {
     roofs: ['mansard', 'gable'],
-    eaves: 'eave',
     ground: 'shopfront',
     cap: 'none',
     trim: { cornice: true },
   },
   'market-hall': {
     roofs: ['gable', 'hip'],
-    eaves: 'eave',
     ground: 'arcade',
     cap: 'none',
     trim: { cornice: true },
   },
   inn: {
     roofs: ['hip', 'mansard'],
-    eaves: 'eave',
     ground: 'shopfront',
     cap: 'none',
     trim: { cornice: true },
   },
   guildhall: {
     roofs: ['hip', 'mansard'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'cupola',
     trim: { cornice: true, quoins: true },
   },
   library: {
     roofs: ['hip', 'mansard'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'cupola',
     trim: { cornice: true, quoins: true },
   },
-  schoolhouse: { roofs: ['gable'], eaves: 'gable', ground: 'plain', cap: 'bellcote', trim: {} },
-  foundry: { roofs: ['sawtooth'], eaves: 'eave', ground: 'cart-door', cap: 'none', trim: {} },
-  'rail-depot': { roofs: ['gable'], eaves: 'eave', ground: 'arcade', cap: 'none', trim: {} },
-  workshop: { roofs: ['sawtooth'], eaves: 'eave', ground: 'cart-door', cap: 'none', trim: {} },
+  schoolhouse: { roofs: ['gable'], ground: 'plain', cap: 'bellcote', trim: {} },
+  foundry: { roofs: ['sawtooth'], ground: 'cart-door', cap: 'none', trim: {} },
+  'rail-depot': { roofs: ['gable'], ground: 'arcade', cap: 'none', trim: {} },
+  workshop: { roofs: ['sawtooth'], ground: 'cart-door', cap: 'none', trim: {} },
 
   // ── city ─────────────────────────────────────────────────────────────────
   'terrace-house': {
     roofs: ['parapet', 'mansard'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: { cornice: true, parapet: true, stringCourse: true },
   },
   tenement: {
     roofs: ['mansard', 'parapet'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: { cornice: true, stringCourse: true },
   },
   'mansion-flat': {
     roofs: ['mansard', 'hip'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: { cornice: true, stringCourse: true, quoins: true },
   },
   'shopfront-block': {
     roofs: ['parapet', 'mansard'],
-    eaves: 'eave',
     ground: 'shopfront',
     cap: 'none',
     trim: { cornice: true, parapet: true, stringCourse: true },
   },
   hotel: {
     roofs: ['mansard', 'hip'],
-    eaves: 'eave',
     ground: 'shopfront',
     cap: 'lantern',
     trim: { cornice: true, stringCourse: true, quoins: true },
@@ -446,28 +418,24 @@ const ARCHETYPE_SPEC: Record<TownArchetype, ArchetypeSpec> = {
   },
   arcade: {
     roofs: ['barrel', 'monitor'],
-    eaves: 'eave',
     ground: 'arcade',
     cap: 'none',
     trim: { cornice: true, parapet: true },
   },
   bank: {
     roofs: ['parapet', 'hip'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'none',
     trim: { cornice: true, parapet: true, quoins: true },
   },
   institute: {
     roofs: ['hip', 'parapet'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'cupola',
     trim: { cornice: true, quoins: true },
   },
   'town-hall': {
     roofs: ['hip', 'mansard'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'clock-tower',
     trim: { cornice: true, quoins: true, stringCourse: true },
@@ -475,44 +443,39 @@ const ARCHETYPE_SPEC: Record<TownArchetype, ArchetypeSpec> = {
   },
   warehouse: {
     roofs: ['monitor', 'gable'],
-    eaves: 'eave',
     ground: 'cart-door',
     cap: 'none',
     trim: { cornice: true, parapet: true },
   },
   works: {
     roofs: ['sawtooth'],
-    eaves: 'eave',
     ground: 'cart-door',
     cap: 'none',
     trim: { parapet: true },
   },
   terminus: {
     roofs: ['barrel', 'monitor'],
-    eaves: 'eave',
     ground: 'arcade',
     cap: 'none',
     trim: { cornice: true, parapet: true },
   },
 
   // ── by use ───────────────────────────────────────────────────────────────
-  // A field and a park are not buildings; their roof/eaves entries only keep
+  // A field and a park are not buildings; their roof entries only keep
   // the struct total so the renderer contract tests can drive them. The
   // painters branch on the archetype before any roof is drawn.
   field: {
     roofs: ['shed'],
-    eaves: 'eave',
     ground: 'plain',
     cap: 'none',
     trim: {},
     roofFactor: 1.4,
   },
-  park: { roofs: ['hip'], eaves: 'eave', ground: 'plain', cap: 'none', trim: {}, roofFactor: 2.2 },
+  park: { roofs: ['hip'], ground: 'plain', cap: 'none', trim: {}, roofFactor: 2.2 },
   // The control tower: a squat municipal block under a parapet, with the
   // glazed cab on the roof. Declares the cab's height like any lantern.
   'signal-tower': {
     roofs: ['parapet'],
-    eaves: 'eave',
     ground: 'portico',
     cap: 'lantern',
     trim: { cornice: true, parapet: true, quoins: true },
@@ -749,7 +712,6 @@ export function townStyleForBlock(block: MapBlock): TownStyle {
 
   return {
     archetype,
-    use,
     frontage: frontageFor(seed, spec.ground),
     roof,
     ridge,
@@ -766,7 +728,6 @@ export function townStyleForBlock(block: MapBlock): TownStyle {
     sawteeth: roof === 'sawtooth' ? Math.max(2, Math.min(5, bays)) : 0,
     seed,
     band,
-    eaves: spec.eaves,
     ground: spec.ground,
     cap,
     trim: { ...NO_TRIM, ...spec.trim },
@@ -832,7 +793,6 @@ export function townStyleForSymbol(symbol: MapBuilding, parent: MapBlock): TownS
   const roofFactor = resolvedRoofFactor(roof, cap, chimneys, spec.roofFactor);
   return {
     archetype,
-    use: 'code',
     frontage: frontageFor(seed, spec.ground),
     roof,
     // Per-symbol, not the parent's. Sharing one ridge axis across a campus
@@ -849,7 +809,6 @@ export function townStyleForSymbol(symbol: MapBuilding, parent: MapBlock): TownS
     sawteeth,
     seed,
     band,
-    eaves: spec.eaves,
     ground: spec.ground,
     cap,
     // Trim is gated on projected width at draw time, so a mini that is big

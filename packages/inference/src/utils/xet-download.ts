@@ -78,13 +78,11 @@ export interface XetDownloadOptions {
    * the classic downloader, so a bounded caller can take the Xet path.
    */
   maxBytes?: number;
-  /** Most reconstruction terms fetched ahead of the writer. Fewer after trouble. */
-  termConcurrency?: number;
   /** Most compressed bytes the terms fetched ahead of the writer may hold. */
   windowBytes?: number;
 }
 
-const DEFAULT_XET_TERM_CONCURRENCY = 8;
+const XET_TERM_CONCURRENCY = 8;
 
 /**
  * A xorb segment is up to 64 MiB and is buffered whole before it decodes, so
@@ -92,7 +90,7 @@ const DEFAULT_XET_TERM_CONCURRENCY = 8;
  * is room for eight of the largest segments and so changes nothing by itself:
  * a link that limits each connection needs all eight streams (halving them
  * halved the speed of a real download, 2026-11-12). It is here so a larger
- * `termConcurrency`, or a host that makes segments larger, cannot grow what is
+ * {@link XET_TERM_CONCURRENCY}, or a host that makes segments larger, cannot grow what is
  * held without limit.
  */
 const DEFAULT_XET_WINDOW_BYTES = 512 * 1024 * 1024;
@@ -372,9 +370,7 @@ export async function* downloadXet(
   const budget = new DownloadRetryBudget(maxAttempts, startBytes);
   const transfer: XetTransfer = {
     segments: new SegmentStore(),
-    window: new PrefetchWindow(
-      Math.max(1, Math.floor(opts.termConcurrency ?? DEFAULT_XET_TERM_CONCURRENCY)),
-    ),
+    window: new PrefetchWindow(XET_TERM_CONCURRENCY),
     reported: startBytes,
   };
   let lastFriendly = 'Xet download failed';

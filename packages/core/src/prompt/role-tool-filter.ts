@@ -240,6 +240,7 @@ const MEESTER_STRIPPED_TOOLS: ReadonlySet<string> = new Set([
   ...MEESTER_STRIPPED_CRAFTBOOK_TOOLS,
   'write_document',
   'delete_document',
+  'replace_in_artifact',
 ]);
 
 /**
@@ -1421,6 +1422,10 @@ function applySecurityPolicyGates(
     // browser tools available for local-preview policy exceptions, but hide
     // this execution sink whenever scripts are disabled.
     next.delete('run_playwright_script');
+    // `calculate` reaches nothing outside its sandbox, but it runs code a
+    // gezel wrote, which is what this switch promises to stop. `run_sql`
+    // stays for the same reason `query_table` does.
+    next.delete('calculate');
   }
   if (!policy.allowExternalServices) {
     for (const name of EXTERNAL_SERVICE_TOOLS) next.delete(name);

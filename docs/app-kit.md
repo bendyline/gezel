@@ -108,6 +108,15 @@ beside them (DocBlocks keeps `reviewMode`): the host merges a patch over what
 it stored, and the bridge carries up to 16 extra keys whose values are short
 strings, finite numbers, booleans or null.
 
+The host reads the whole record, merges the patch and writes it back, so a
+`KitPreferenceStore` must tell "nothing saved yet" from "could not read it".
+`read()` answers the defaults, `{ enabled: false, model: null }`, for the
+first and rejects for the second. When the rejection carries a file system code
+that means the file is there (`EBUSY`, `EPERM`, `EACCES` and the like), the
+host reads once more and then refuses the change. Any other rejection counts as
+nothing saved. A screen that only shows preferences gets the defaults either
+way.
+
 ## Model policy
 
 `toAiModelList` and `toAiModelDownloadList` read Gezel's `/v1/models`

@@ -25,8 +25,6 @@ const FRAME_PREFIX = STDIO_RPC
   : '';
 let stdioLeftover = '';
 
-export type { ScriptInit as InitMessage } from './transport.js';
-
 interface RpcRequest {
   id: number;
   method: string;

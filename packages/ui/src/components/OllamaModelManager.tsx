@@ -86,21 +86,13 @@ interface Props {
    * the server's down.
    */
   enabled: boolean;
-  /**
-   * Called whenever the installed model list changes (install succeeded,
-   * delete succeeded). The Home tab uses this to re-run its probe so the
-   * "no models yet" state flips to "ready" without a page reload.
-   */
+  /** Called whenever the installed model list changes (install or delete succeeded). */
   onModelsChanged?: () => void;
-  /** When true, swap headings for compact copy suitable for onboarding. */
-  compact?: boolean;
 }
 
 /**
- * The shared Ollama model install/pick UX. Used by both Settings
- * (full view) and the Home tab's onboarding flow (when Ollama is up but
- * no models are installed yet). Owns the installed-models fetch, pull
- * lifecycle, delete confirmation, and catalog picker.
+ * The Ollama model install/pick UX in Settings. Owns the installed-models
+ * fetch, pull lifecycle, delete confirmation, and catalog picker.
  */
 type CategoryTab = ChatModelCategory | 'all';
 
@@ -119,7 +111,7 @@ function asOllamaChatModel(
   return m as ChatModelManifest & { ollama: NonNullable<ChatModelManifest['ollama']> };
 }
 
-export function OllamaModelManager({ enabled, onModelsChanged, compact = false }: Props) {
+export function OllamaModelManager({ enabled, onModelsChanged }: Props) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [modelsError, setModelsError] = useState<string | null>(null);
   const [modelsLoaded, setModelsLoaded] = useState(false);
@@ -377,10 +369,7 @@ export function OllamaModelManager({ enabled, onModelsChanged, compact = false }
       )}
 
       <div className="ollama-section">
-        <ModelListHeading
-          title={compact ? 'Models on this device' : 'Local models'}
-          onAdd={() => setAddOpen(true)}
-        />
+        <ModelListHeading title="Local models" onAdd={() => setAddOpen(true)} />
         {modelsError && <p className="error">{modelsError}</p>}
         {enabled && modelsLoaded && !modelsError && models.length === 0 && (
           <p className="muted small">No models on this device yet.</p>

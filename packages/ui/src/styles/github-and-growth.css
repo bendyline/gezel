@@ -351,7 +351,6 @@
   white-space: nowrap;
 }
 
-.gh-changes-loading,
 .gh-changes-empty {
   padding: 1.5rem;
 }
@@ -736,7 +735,6 @@
   margin-bottom: 0.2rem;
 }
 
-.gh-timeline-loading,
 .gh-timeline-empty {
   padding: 1.5rem;
 }

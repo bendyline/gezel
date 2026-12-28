@@ -38,12 +38,9 @@ const ERROR_STATUS: Record<EnsureErrorCode, 404 | 409 | 422 | 503> = {
   cancelled: 409,
 };
 
-export function v1KnowledgeAssetsRoutes(deps: { catalog?: CatalogService } = {}): Hono {
+export function v1KnowledgeAssetsRoutes(deps: { catalog: CatalogService }): Hono {
   const app = new Hono();
-  const broker = createKnowledgeAssetsBroker(
-    process.env,
-    deps.catalog ? { catalog: deps.catalog } : {},
-  );
+  const broker = createKnowledgeAssetsBroker(process.env, deps);
 
   app.post('/ensure', async (c) => {
     const { coordinate } = CoordinateBodySchema.parse(await c.req.json());

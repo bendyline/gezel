@@ -183,9 +183,11 @@ export class DocumentsStore {
     filePath: string,
     content: string,
     actor?: DocumentWriteActor,
+    options?: { createOnly?: boolean },
   ): Promise<void> {
     const full = await this.resolveWritePath(filePath);
     const existed = await pathExists(full);
+    if (existed && options?.createOnly) throw new DocumentPathExistsError(filePath);
     // Read the prior content before overwriting so the audit trail can say
     // how much moved, not merely that something did.
     const before =

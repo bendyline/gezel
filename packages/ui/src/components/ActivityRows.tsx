@@ -31,13 +31,11 @@ const baseName = (path: string) => path.split('/').pop() || path;
 /** Who is on the work: their figure, or a plain dot when there is none to show. */
 export function ActivityMark({
   gezel,
-  name,
   plain,
   pulsing,
   size = 24,
 }: {
   gezel?: GezelSummary | undefined;
-  name?: string | undefined;
   /** Names-only mode: no figures anywhere. */
   plain?: boolean;
   pulsing?: boolean;
@@ -50,7 +48,7 @@ export function ActivityMark({
           svg={gezel.icon ?? null}
           poppetje={gezel.poppetje}
           iconOverride={gezel.iconOverride}
-          name={name ?? gezel.name}
+          name={gezel.name}
           size={size}
           variant="icon"
           pulsing={pulsing ?? false}

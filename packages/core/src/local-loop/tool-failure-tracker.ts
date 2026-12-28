@@ -589,6 +589,9 @@ function isCommandExitFailure(toolName: string, output: string): boolean {
 }
 
 function isTransportFailureOutput(output: string): boolean {
+  // A command report came back over that connection. A refused connection in it
+  // is the command's own: a test run against a server that is not up yet.
+  if (/^(?:ERROR:\s*)?✗ /.test(output.trimStart())) return false;
   return /\bfetch failed\b|\bECONNREFUSED\b|\bECONNRESET\b|\bsocket hang up\b|\bconnection refused\b/i.test(
     output,
   );

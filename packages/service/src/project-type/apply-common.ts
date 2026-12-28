@@ -74,7 +74,7 @@ export async function rosterGezels(
   );
 }
 
-export function sha256Hex(content: string | Buffer): string {
+export function sha256Hex(content: string | Uint8Array): string {
   return createHash('sha256').update(content).digest('hex');
 }
 
@@ -100,7 +100,7 @@ export function semverGreater(a: string, b: string): boolean {
  * record of what the app last wrote to this path.
  */
 export function classifySeed(args: {
-  existing: Buffer | null;
+  existing: Uint8Array | null;
   renderedSha: string;
   priorSha: string | undefined;
   policy: 'overwrite' | 'preserve';

@@ -36,11 +36,6 @@ import { approvalErrorMessage } from './grant-verification.js';
  *     remembers, marked when they are on the network right now.
  */
 
-interface DeviceIdentity {
-  deviceId: string;
-  fingerprint: string;
-}
-
 /** A pairing request waiting on this device, from either host. */
 interface PendingDevice {
   id: string;
@@ -338,7 +333,7 @@ function ConnectCodeDialog({
 
 export function RemoteServersPanel() {
   const [remotes, setRemotes] = useState<PairedRemoteInfo[]>([]);
-  const [identity, setIdentity] = useState<DeviceIdentity | null>(null);
+  const [identity, setIdentity] = useState<{ fingerprint: string } | null>(null);
   const [serving, setServing] = useState(false);
   const [servingPort, setServingPort] = useState<number | undefined>(undefined);
   const [servingBind, setServingBind] = useState<string | undefined>(undefined);
@@ -458,8 +453,8 @@ export function RemoteServersPanel() {
     try {
       const res = await fetch(`${api.getBaseUrl()}/v1/identity`, { headers: api.authHeader() });
       if (res.ok) {
-        const j = (await res.json()) as DeviceIdentity;
-        setIdentity({ deviceId: j.deviceId, fingerprint: j.fingerprint });
+        const j = (await res.json()) as { fingerprint: string };
+        setIdentity({ fingerprint: j.fingerprint });
       }
     } catch {
       /* identity is best-effort */

@@ -63,7 +63,7 @@ async function authorizeWithTransport(
   if (input.scopes.includes('images')) await assertImagesSupported(baseUrlAndFetch);
 
   // Try a token the caller already has (env, keychain, prior session).
-  let existing =
+  const existing =
     input.existingToken ??
     (input.tokenStorage?.load ? await input.tokenStorage.load(input.appId) : null);
   if (existing) {
@@ -100,7 +100,6 @@ async function authorizeWithTransport(
     }
     await revoke.body?.cancel();
     await input.tokenStorage?.delete?.(input.appId);
-    existing = null;
   }
 
   assertVerificationHandler(input, expectsVerification);

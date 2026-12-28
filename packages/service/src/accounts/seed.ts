@@ -10,14 +10,12 @@ import type { AccountManager } from './manager.js';
  */
 export async function seedOwnerFromEnvironment(
   accounts: AccountManager,
-  env: NodeJS.ProcessEnv = process.env,
-  read: (path: string) => Promise<string> = (path) => readFile(path, 'utf8'),
 ): Promise<'created' | 'exists' | 'not-configured'> {
-  const name = env.GEZEL_OWNER_NAME?.trim();
-  const file = env.GEZEL_OWNER_PASSWORD_FILE?.trim();
+  const name = process.env.GEZEL_OWNER_NAME?.trim();
+  const file = process.env.GEZEL_OWNER_PASSWORD_FILE?.trim();
   if (!name || !file) return 'not-configured';
   if (accounts.hasAccounts()) return 'exists';
   // Secret files usually end in a newline the person never meant to type.
-  const password = (await read(file)).replace(/\r?\n$/, '');
+  const password = (await readFile(file, 'utf8')).replace(/\r?\n$/, '');
   return (await accounts.seedOwner(name, password)) ? 'created' : 'exists';
 }

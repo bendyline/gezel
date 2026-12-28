@@ -16,7 +16,6 @@ export interface RecognitionManagerOptions {
   home: string;
   modelId?: string;
   provider?: RecognitionProvider;
-  cache?: RecognitionCache;
   env?: NodeJS.ProcessEnv;
   /**
    * Start (or join) the llama.cpp engine download when no engine is known,
@@ -45,7 +44,7 @@ export class RecognitionManager {
     this.home = opts.home;
     this.modelId = opts.modelId;
     this.provider = opts.provider ?? null;
-    this.cache = opts.cache ?? new RecognitionCache({ home: opts.home });
+    this.cache = new RecognitionCache({ home: opts.home });
     this.env = opts.env;
     if (opts.ensureEngine) this.ensureEngine = opts.ensureEngine;
   }

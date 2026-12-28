@@ -1,12 +1,57 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { access, appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import { BackupManifestSchema } from '@bendyline/gezel';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KnowledgeRegistry } from '@bendyline/gezel-inference/internal/knowledge/registry';
+import { knowledgeCatalogVersionDir } from '@bendyline/gezel/paths';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as yauzl from 'yauzl';
 import { Store } from '../fs/store.js';
 import { planBackup, runBackup } from './backup.js';
 import { StorageJobManager } from './job-manager.js';
+
+/** Runs between a file being listed and being opened for the archive. */
+const beforeOpen = vi.hoisted(() => ({ run: async (_path: string): Promise<void> => {} }));
+/** Folders that are there and will not open. */
+const locked = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    open: async (...args: Parameters<typeof fs.open>) => {
+      await beforeOpen.run(String(args[0]));
+      return fs.open(...args);
+    },
+    readdir: (path: string, options: never) => {
+      if (!locked.has(path)) return fs.readdir(path, options);
+      return Promise.reject(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }));
+    },
+  };
+});
+
+/** When set, the archive's disk is full after this many bytes. */
+const disk = vi.hoisted(() => ({ room: Number.POSITIVE_INFINITY }));
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...fs,
+    createWriteStream: (...args: Parameters<typeof fs.createWriteStream>) => {
+      if (disk.room === Number.POSITIVE_INFINITY) return fs.createWriteStream(...args);
+      let room = disk.room;
+      return new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          room -= chunk.length;
+          done(
+            room < 0 ? Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' }) : null,
+          );
+        },
+      });
+    },
+  };
+});
 
 let home: string;
 let out: string;
@@ -22,6 +67,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  beforeOpen.run = async () => {};
+  locked.clear();
+  disk.room = Number.POSITIVE_INFINITY;
   await rm(home, { recursive: true, force: true });
   await rm(out, { recursive: true, force: true });
 });
@@ -88,6 +136,22 @@ describe('planBackup', () => {
     expect(plan.items.some((i) => i.kind === 'gezel' && i.id === gezel.id)).toBe(true);
     expect(plan.items.some((i) => i.kind === 'project')).toBe(true);
     expect(plan.totalBytes).toBeGreaterThan(0);
+  });
+
+  it('says which catalogs it leaves out because Gezel can download them again', async () => {
+    new KnowledgeRegistry(home).upsert(
+      {
+        publisherId: 'gezel',
+        catalogId: 'world-facts',
+        version: '1.0.0',
+        contentDigest: 'a'.repeat(64),
+        storageScope: 'user',
+      },
+      { source: 'gilde' },
+    );
+    const plan = await planBackup(deps());
+    expect(plan.items.some((i) => i.id === 'knowledge')).toBe(false);
+    expect(plan.warnings.join(' ')).toMatch(/can download again are not in this backup/);
   });
 
   it('reports the destination’s free space when asked about one', async () => {
@@ -219,6 +283,172 @@ describe('runBackup', () => {
     expect(await readEntry(file, 'documents/mission.md')).toContain('# Mission');
   });
 
+  it('carries what the person made or added beside their crew and projects', async () => {
+    const put = async (path: string, text = path) => {
+      await mkdir(join(home, path, '..'), { recursive: true });
+      await writeFile(join(home, path), text);
+    };
+    await store.createGezel({ name: 'Archivist' });
+    await put('scripts/tally.ts');
+    await put('craftbook-templates/ro/roof-check/manifest.json');
+    await put('craftbook-templates/ro/roof-check/versions/1.0.0/manifest.json');
+    await put('project-types/fi/field-visit/manifest.json');
+    const registry = new KnowledgeRegistry(home);
+    for (const [catalogId, digit, source] of [
+      ['roof-codes', 'a', 'file'],
+      ['world-facts', 'b', 'gilde'],
+    ] as const) {
+      const ref = {
+        publisherId: 'me',
+        catalogId,
+        version: '1.0.0',
+        contentDigest: digit.repeat(64),
+        storageScope: 'user' as const,
+      };
+      registry.upsert(ref, { source });
+      const dir = knowledgeCatalogVersionDir(home, 'me', catalogId, '1.0.0', ref.contentDigest);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'manifest.json'), '{}');
+    }
+    await put('knowledge/downloads/half.gezk.partial');
+
+    const file = join(out, 'backup.zip');
+    const { result } = await backupTo(file);
+
+    const content = (await entriesOf(file)).filter((e) => e.startsWith('content/')).sort();
+    expect(content).toEqual([
+      'content/craftbook-templates/ro/roof-check/manifest.json',
+      'content/craftbook-templates/ro/roof-check/versions/1.0.0/manifest.json',
+      `content/knowledge/catalogs/me/roof-codes/1.0.0/${'a'.repeat(16)}/manifest.json`,
+      'content/knowledge/registry.json',
+      'content/project-types/fi/field-visit/manifest.json',
+      'content/scripts/tally.ts',
+    ]);
+    expect(
+      result.manifest.items.filter((i) => i.kind === 'content-folder').map((i) => i.id),
+    ).toEqual(['scripts', 'craftbook-templates', 'project-types', 'knowledge']);
+
+    const without = join(out, 'without.zip');
+    await backupTo(without, { include: { content: false } });
+    expect((await entriesOf(without)).some((e) => e.startsWith('content/'))).toBe(false);
+  });
+
+  it('finishes when files it has listed are deleted before the archive is written', async () => {
+    // The ZIP library opened every file only after the last one was listed. A
+    // file deleted meanwhile raised an event nobody handled, which stopped
+    // the daemon.
+    const project = await store.createProject({ name: 'Roof Survey' });
+    const workspace = join(home, 'projects', project.id, 'workspace');
+    for (let n = 0; n < 40; n++) await writeFile(join(workspace, `note-${n}.md`), `note ${n}`);
+    const update = jobs.update.bind(jobs);
+    vi.spyOn(jobs, 'update').mockImplementation((id, patch) => {
+      update(id, patch);
+      if (patch.itemsDone) rmSync(workspace, { recursive: true, force: true });
+    });
+
+    const file = join(out, 'backup.zip');
+    const { job } = await backupTo(file, { include: { gezels: [], projects: [project.id] } });
+    expect(job.status).toBe('done');
+    expect((await entriesOf(file)).filter((e) => e.includes('/note-'))).toHaveLength(40);
+  });
+
+  it('leaves out a file that is gone, and says exactly what it holds', async () => {
+    const project = await store.createProject({ name: 'Roof Survey' });
+    const workspace = join(home, 'projects', project.id, 'workspace');
+    const log = join(workspace, 'visits.log');
+    await writeFile(join(workspace, 'draft.md'), 'soon gone');
+    await writeFile(log, 'one\n');
+    beforeOpen.run = async (path) => {
+      if (path.endsWith('draft.md')) await rm(path, { force: true });
+      if (path === log) await appendFile(path, 'two\n');
+    };
+
+    const file = join(out, 'backup.zip');
+    await backupTo(file, { include: { projects: [project.id] } });
+
+    const entries = await entriesOf(file);
+    expect(entries.some((e) => e.endsWith('draft.md'))).toBe(false);
+    expect(await readEntry(file, `projects/${project.id}/workspace/visits.log`)).toBe('one\ntwo\n');
+    const manifest = BackupManifestSchema.parse(JSON.parse(await readEntry(file, 'manifest.json')));
+    const item = manifest.items.find((i) => i.id === project.id)!;
+    const files = entries.filter((e) => e.startsWith(`${item.entryPrefix}/`));
+    expect(item.fileCount).toBe(files.length);
+    let bytes = 0;
+    for (const entry of files) bytes += Buffer.byteLength(await readEntry(file, entry));
+    expect(item.bytes).toBe(bytes);
+  });
+
+  it('stops with the reason when the disk fills while a file is being read', async () => {
+    const project = await store.createProject({ name: 'Roof Survey' });
+    const video = join(home, 'projects', project.id, 'workspace', 'walkthrough.mp4');
+    await writeFile(video, randomBytes(4 * 1024 * 1024));
+    disk.room = 512 * 1024;
+
+    const job = jobs.create('backup');
+    await expect(runBackup(deps(), { outPath: join(out, 'backup.zip') }, job)).rejects.toThrow(
+      /no space left/,
+    );
+    expect(jobs.get(job.id)?.error).toMatch(/no space left/);
+  });
+
+  it('names the file it cannot read, and leaves no archive behind', async () => {
+    const project = await store.createProject({ name: 'Roof Survey' });
+    await writeFile(join(home, 'projects', project.id, 'workspace', 'open.xlsx'), 'cells');
+    beforeOpen.run = async (path) => {
+      if (path.endsWith('open.xlsx'))
+        throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+    };
+
+    const file = join(out, 'backup.zip');
+    const job = jobs.create('backup');
+    await expect(runBackup(deps(), { outPath: file }, job)).rejects.toThrow(/open\.xlsx/);
+    expect(jobs.get(job.id)).toMatchObject({ status: 'error' });
+    expect(jobs.get(job.id)?.error).toMatch(/No backup was made.*open\.xlsx.*try again/);
+    await expect(access(file)).rejects.toThrow();
+    await expect(access(`${file}.partial`)).rejects.toThrow();
+  });
+
+  it('stops at a folder it cannot read, which the plan already named', async () => {
+    const project = await store.createProject({ name: 'Roof Survey' });
+    const photos = join(home, 'projects', project.id, 'workspace', 'photos');
+    await mkdir(photos);
+    await writeFile(join(photos, 'roof.jpg'), 'pixels');
+    locked.add(photos);
+
+    const plan = await planBackup(deps(), {});
+    expect(plan.warnings.join('\n')).toContain(photos);
+    const file = join(out, 'backup.zip');
+    const job = jobs.create('backup');
+    await expect(runBackup(deps(), { outPath: file }, job)).rejects.toThrow(/photos/);
+    await expect(access(file)).rejects.toThrow();
+  });
+
+  it('keeps a project in the backup when its whole folder will not open', async () => {
+    const project = await store.createProject({ name: 'Roof Survey' });
+    locked.add(join(home, 'projects', project.id));
+    const plan = await planBackup(deps(), {});
+    expect(plan.items.map((item) => item.id)).toContain(project.id);
+  });
+
+  it('carries a gezel and a project Gezel can no longer open, and says so', async () => {
+    const gezel = await store.createGezel({ name: 'Archivist' });
+    const project = await store.createProject({ name: 'Roof Survey' });
+    await writeFile(join(home, 'gezels', gezel.id, 'gezel.md'), '---\nid: [cut off');
+    await writeFile(join(home, 'projects', project.id, 'project.json'), '{"id": "cut off');
+    store = new Store({ home });
+
+    const plan = await planBackup(deps(), {});
+    for (const id of [gezel.id, project.id]) {
+      expect(plan.items.map((item) => item.id)).toContain(id);
+      expect(plan.warnings.join('\n')).toContain(`"${id}" does not open in Gezel`);
+    }
+    const file = join(out, 'backup.zip');
+    await backupTo(file);
+    const entries = await entriesOf(file);
+    expect(entries.some((e) => e.endsWith(`${gezel.id}/gezel.md`))).toBe(true);
+    expect(entries).toContain(`projects/${project.id}/project.json`);
+  });
+
   it('leaves no file behind when the run fails', async () => {
     // Nothing to archive is a failure, not an empty archive that looks like
     // a successful backup of an empty account.
@@ -232,7 +462,6 @@ describe('runBackup', () => {
       ),
     ).rejects.toThrow(/Nothing selected/);
 
-    const { access } = await import('node:fs/promises');
     await expect(access(file)).rejects.toThrow();
     await expect(access(`${file}.partial`)).rejects.toThrow();
     expect(jobs.get(job.id)?.status).toBe('error');

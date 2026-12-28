@@ -25,6 +25,7 @@ import { realpathContained, safeJoin } from '@bendyline/gezel-inference/internal
 import type { ChatManager } from '../chat/manager.js';
 import type { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
+import { participationPage } from '../participation/page.js';
 import { dispatchToolReaction } from '../project-type/reactions.js';
 import {
   resolvePageReads,
@@ -120,6 +121,21 @@ export async function invokePageTool(
         },
       };
     }
+  }
+
+  // A native page action keeps private data out of script inputs, outputs,
+  // reactions and run history. The visitor head never acquires this authority.
+  if (tool.script === 'native:participation') {
+    if (
+      args.origin !== 'page' ||
+      tool.name !== 'page_participation' ||
+      project.projectType?.id !== 'social-participation' ||
+      project.projectType.source !== 'bundled' ||
+      project.storageScope === 'machine-shared'
+    ) {
+      return { status: 403, body: { error: 'Available only in the local participation project.' } };
+    }
+    return participationPage(deps.store, projectId, request.input, deps.chat);
   }
 
   const run = await deps.scriptRunner.run({

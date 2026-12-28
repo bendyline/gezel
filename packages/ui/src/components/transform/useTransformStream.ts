@@ -43,7 +43,6 @@ function reduce(prev: TransformStreamState, event: TransformStreamEvent): Transf
 export function useTransformStream(): {
   state: TransformStreamState;
   start: (body: TransformTextRequest) => void;
-  reset: () => void;
 } {
   const [state, setState] = useState<TransformStreamState>(IDLE);
   const abortRef = useRef<AbortController | null>(null);
@@ -69,13 +68,7 @@ export function useTransformStream(): {
       });
   }, []);
 
-  const reset = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setState(IDLE);
-  }, []);
-
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  return { state, start, reset };
+  return { state, start };
 }

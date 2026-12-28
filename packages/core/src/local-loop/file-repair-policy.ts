@@ -181,6 +181,19 @@ export function buildImmediateFileWriteNoMutationNudge(context: {
   return `[system] Your required file-write turn produced no \`write_file\` tool call.${target} ${retryText} Your next response must START with \`write_file\` for the required file, with the complete file contents in the \`content\` argument. Do not describe the result until after that tool succeeds.`;
 }
 
+/** The refusal for a write to a file other than the one this turn is for. */
+export function otherPathRefusedOutput(
+  expected: string,
+  sent: unknown,
+  expectedLanded: boolean,
+): string {
+  const given = typeof sent === 'string' && sent.trim() ? `\`${sent}\`` : 'no path';
+  const next = expectedLanded
+    ? `\`${expected}\` is already written. End your turn now; other files come in a later message.`
+    : `Send the call again with path \`${expected}\`.`;
+  return `ERROR: NOT WRITTEN. This turn is for \`${expected}\` only, and the call gave ${given}. ${next}`;
+}
+
 export function normalizeWorkspacePathForCompare(path: string): string {
   return path
     .replace(/\\/g, '/')

@@ -62,7 +62,6 @@ function tools(
     status,
     error: null,
     busy: null,
-    refresh: vi.fn(),
     updateConfig: vi.fn().mockResolvedValue(undefined),
     configure: vi.fn().mockResolvedValue(true),
     remove: vi.fn().mockResolvedValue(true),

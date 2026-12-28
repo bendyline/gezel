@@ -414,11 +414,12 @@ export function readMatch(
 /** Turns an SVG into a PNG file the judge can look at. */
 export type SvgRenderer = (svg: string) => Promise<string>;
 
+/** Tries per case: a second one when a verdict fails to parse or leaves something unanswered. */
+const JUDGE_ATTEMPTS = 2;
+
 export interface JudgeCaseOptions {
   readonly provider: JudgeProvider;
   readonly renderSvg?: SvgRenderer;
-  /** Attempts per case when a verdict fails to parse or leaves something unanswered. */
-  readonly attempts?: number;
 }
 
 function base(provider: JudgeProvider, spec: BenchJudgeSpec) {
@@ -482,7 +483,7 @@ export async function judgeOutcome(
   }
 
   const errors: string[] = [];
-  for (let attempt = 0; attempt < (options.attempts ?? 2); attempt += 1) {
+  for (let attempt = 0; attempt < JUDGE_ATTEMPTS; attempt += 1) {
     try {
       const raw = await provider.ask({ prompt, schema, ...(imagePath ? { imagePath } : {}) });
       return {

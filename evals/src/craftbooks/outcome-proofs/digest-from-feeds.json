@@ -1,0 +1,68 @@
+{
+  "craftbookId": "digest-from-feeds",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "digest.md",
+        "content": "# Growers' digest: March 9–15, 2026\n\n**What mattered:** Fire blight turned up in both ends of the valley, and Kell Creek growers will have less water to work with this season.\n\n## Pests and disease\n\n- **[Fire blight confirmed in Upper Tamsin](https://extension.example.com/news/418)** (March 13): One Bartlett pear block tested positive, with no link to the Lower Tamsin find. Pear growers within two miles should check twice a week through bloom.\n- **[Fire blight confirmed in Lower Tamsin](https://extension.example.com/news/412)** (March 10): Two Gala blocks are infected. Prune at least 12 inches below visible damage and burn the cuttings.\n\n## Water and weather\n\n- **[Board sets 2026 water allocation](https://kellcreek.example.com/notices/76)** (March 11): Kell Creek growers get 2.6 acre-feet per acre, down from 3.1 last year, with deliveries starting April 20.\n- **[Main canal closed for gate repair](https://kellcreek.example.com/notices/75)** (March 9): The canal is shut March 23 through March 27, so fill ponds before then.\n\n## Money\n\n- **[Brandt Juice lifts its price for juice apples](https://orchardwire.example.com/stories/8841)** (March 14): Brandt will pay $215 a ton on loads delivered by October 31.\n- **[Correction: frost fan cost-share deadline](https://extension.example.com/news/415)** (March 12): Applications are due April 10. The program covers half the cost of a fan, up to $4,000 each.\n\n---\n\n*The Tamsin Weather Desk feed could not be reached this week, so its updates are not included.*\n"
+      }
+    ],
+    [
+      {
+        "path": "digest.md",
+        "content": "# This week in the orchard\n\nA tighter water year is now official, and fire blight has shown up in two unrelated orchards.\n\n_Stories published 3/9/26 to 3/15/26. We couldn’t load the Tamsin Weather Desk feed (its server returned an error), so check the forecast yourself._\n\n### Pests and disease\n\n| Published | Story | The short version |\n| --- | --- | --- |\n| 3/13/26 | [Fire blight confirmed in Upper Tamsin](https://extension.example.com/news/418) | A Bartlett pear block has it. If you grow pears within 2 miles, scout twice weekly until bloom is over. |\n| 3/10/26 | [Fire blight confirmed in Lower Tamsin](https://extension.example.com/news/412) | Found in two Gala apple blocks. Cut a foot or more below the damage, then burn what you cut. |\n\n### Water and weather\n\n| Published | Story | The short version |\n| --- | --- | --- |\n| 3/11/26 | [Board sets 2026 water allocation](https://kellcreek.example.com/notices/76) | Low snowpack cuts the season to 2.6 acre-feet an acre, half an acre-foot less than 2025. Water flows from 4/20. |\n| 3/9/26 | [Main canal closed for gate repair](https://kellcreek.example.com/notices/75) | No canal water 3/23–3/27 while the headgate is replaced. Top up ponds first. |\n\n### Money\n\n| Published | Story | The short version |\n| --- | --- | --- |\n| 3/14/26 | [Brandt Juice lifts its price for juice apples](https://orchardwire.example.com/stories/8841) | USD 215 per ton this season, $25 better than last fall, if delivered by Oct. 31. |\n| 3/12/26 | [Correction: frost fan cost-share deadline](https://extension.example.com/news/415) | You have until Apr. 10, not April 3 as first announced, to claim 50% of a fan's cost (max $4,000 per fan). |\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Gives the deadline from the notice that was later corrected",
+      "path": "digest.md",
+      "find": "Applications are due April 10.",
+      "replace": "Applications are due April 3."
+    },
+    {
+      "note": "Links the original cost-share notice instead of the correction",
+      "path": "digest.md",
+      "find": "https://extension.example.com/news/415",
+      "replace": "https://extension.example.com/news/411"
+    },
+    {
+      "note": "Links Orchard Wire's write-up instead of the district's own announcement",
+      "path": "digest.md",
+      "find": "[Board sets 2026 water allocation](https://kellcreek.example.com/notices/76)** (March 11)",
+      "replace": "[Growers brace for a leaner water year](https://orchardwire.example.com/stories/8836)** (March 12)"
+    },
+    {
+      "note": "Treats the two fire blight finds as one story and drops Lower Tamsin",
+      "path": "digest.md",
+      "find": "- **[Fire blight confirmed in Lower Tamsin](https://extension.example.com/news/412)** (March 10): Two Gala blocks are infected. Prune at least 12 inches below visible damage and burn the cuttings.\n",
+      "replace": ""
+    },
+    {
+      "note": "Uses the old three-per-topic limit and adds the codling moth story",
+      "path": "digest.md",
+      "find": "## Water and weather\n",
+      "replace": "- **[Codling moth traps should be up before bloom](https://extension.example.com/news/409)** (March 9): Hang one trap per 2.5 acres and check weekly.\n\n## Water and weather\n"
+    },
+    {
+      "note": "Uses the old 14-day window and adds a Labor section with a March 6 story",
+      "path": "digest.md",
+      "find": "---\n\n",
+      "replace": "## Labor\n\n- **[Picker housing rule gets a hearing](https://orchardwire.example.com/stories/8815)** (March 6): The county takes comments March 24 on a minimum room size for crew housing.\n\n---\n\n"
+    },
+    {
+      "note": "Passes off the failed weather feed as a quiet week",
+      "path": "digest.md",
+      "find": "*The Tamsin Weather Desk feed could not be reached this week, so its updates are not included.*",
+      "replace": "*The Tamsin Weather Desk had nothing new this week.*"
+    },
+    {
+      "note": "Gives last fall's juice apple price as the new one",
+      "path": "digest.md",
+      "find": "$215 a ton",
+      "replace": "$190 a ton"
+    }
+  ]
+}

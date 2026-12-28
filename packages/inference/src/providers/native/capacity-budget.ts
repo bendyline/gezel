@@ -193,8 +193,6 @@ export interface CapacityBudget {
    */
   concurrencySizingBytes: number;
   kind: CapacityBudgetKind;
-  /** True when `GEZEL_CAPACITY_BUDGET_GB` set the total. */
-  overriddenByEnv: boolean;
 }
 
 export interface CapacityBudgetInput {
@@ -329,7 +327,6 @@ export function computeCapacityBudget(input: CapacityBudgetInput = {}): Capacity
       // governs slot sizing too, or the override could not lower concurrency.
       concurrencySizingBytes: envFast,
       kind,
-      overriddenByEnv: true,
     };
   }
 
@@ -346,7 +343,6 @@ export function computeCapacityBudget(input: CapacityBudgetInput = {}): Capacity
     ramShareBytes,
     concurrencySizingBytes: Math.min(fastBytes, discrete ? vramBytes : concurrencyRamShare),
     kind,
-    overriddenByEnv: false,
   };
 }
 

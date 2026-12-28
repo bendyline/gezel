@@ -163,10 +163,7 @@ export async function verifyNativeFileTree({ root, manifest, expectedRelease, pl
   };
 }
 
-export function assertNativeFileManifest(
-  manifest,
-  { expectedRelease, allowEmptyPlatforms = false } = {},
-) {
+export function assertNativeFileManifest(manifest, { expectedRelease } = {}) {
   if (!isRecord(manifest)) throw new Error('native file manifest is not an object');
   if (!SUPPORTED_SCHEMA_VERSIONS.has(manifest.schemaVersion)) {
     throw new Error(
@@ -185,7 +182,7 @@ export function assertNativeFileManifest(
     throw new Error('native file manifest platforms is not an object');
   }
   const platformEntries = Object.entries(manifest.platforms);
-  if (!allowEmptyPlatforms && platformEntries.length === 0) {
+  if (platformEntries.length === 0) {
     throw new Error('native file manifest contains no platform entries');
   }
   for (const [platformKey, platform] of platformEntries) {

@@ -162,6 +162,26 @@ describe('VSCodeSetupManager', () => {
     });
   });
 
+  it('keeps every other provider when it repairs two Gezel entries', async () => {
+    const f = await fixture();
+    const foreign = JSON.stringify([
+      { name: 'Gezel', vendor: 'customendpoint', apiKey: 'old', models: [] },
+      { name: 'Other', vendor: 'customendpoint', apiKey: 'keep' },
+      { name: 'Gezel', vendor: 'customendpoint', apiKey: 'foreign', models: [] },
+    ]);
+    await writeFile(f.configPath, foreign);
+
+    const repaired = await f.manager.configure({
+      profileId: 'code:default',
+      backupConflictingConfig: true,
+    });
+    expect(repaired.state).toBe('configured');
+    expect(await readFile(`${f.configPath}.backup`, 'utf8')).toBe(foreign);
+    const { providers, gezelIndexes } = inspectVSCodeConfig(await readFile(f.configPath, 'utf8'));
+    expect(gezelIndexes).toHaveLength(1);
+    expect(providers).toContainEqual({ name: 'Other', vendor: 'customendpoint', apiKey: 'keep' });
+  });
+
   it('clear removes only Gezel and revokes its credential', async () => {
     const f = await fixture();
     await writeFile(f.configPath, '[{"name":"Other","vendor":"customendpoint","apiKey":"keep"}]\n');

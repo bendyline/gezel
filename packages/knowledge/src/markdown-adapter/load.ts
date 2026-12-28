@@ -947,7 +947,6 @@ export async function loadMarkdownCatalog(
     applyOverride(root, rootOverride);
     applyOverride(root, opts.topics?.['']);
     topics.unshift(root);
-    topicById.set(root.id, root);
   }
 
   // ── pass 2: links and assets, now that every target is known ─────────────

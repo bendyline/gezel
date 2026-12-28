@@ -351,25 +351,6 @@ export interface OAuthClient {
   clientSecret?: string;
 }
 
-/**
- * Resolve an install's OAuth client from env vars named by the connector-type's
- * `secretShape` (`clientIdEnv` / `clientSecretEnv`) alone. The connect flow
- * uses {@link resolveOAuthClient}, which also tries saved and built-in apps.
- */
-export function resolveOAuthClientFromEnv(
-  clientIdEnv: string,
-  clientSecretEnv?: string,
-): OAuthClient {
-  const clientId = readOAuthClientEnv(clientIdEnv, clientSecretEnv)?.clientId;
-  if (!clientId) {
-    throw new Error(
-      `OAuth is not configured for this connector — set ${clientIdEnv}${clientSecretEnv ? ` (and ${clientSecretEnv})` : ''}.`,
-    );
-  }
-  const clientSecret = clientSecretEnv ? process.env[clientSecretEnv] : undefined;
-  return { clientId, ...(clientSecret ? { clientSecret } : {}) };
-}
-
 const OAUTH_CLIENT_ENV_NAME = /^GEZEL_[A-Z0-9_]{1,120}$/;
 
 function readOAuthClientEnv(clientIdEnv: string, clientSecretEnv?: string): OAuthClient | null {

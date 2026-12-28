@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isProcessAlive, readRuntime } from '@bendyline/gezel-client/node';
 import { type HostingPin, readHostingPin } from './home-signals.js';
-import { type MachineServiceState, queryMachineServiceState } from './service-registration.js';
+import { queryMachineServiceState } from './service-registration.js';
 import { type StoreRendezvous, findStoreRendezvous } from './store-rendezvous.js';
 import { readSystemServiceRuntime, systemServiceHome } from './system-service.js';
 import type { SystemServiceRuntime } from './system-service.js';
@@ -58,10 +58,6 @@ export interface ResolveModeOptions {
   /** Forces embedded regardless of everything else. */
   forceEmbedded: boolean;
   logger?: { info?: (m: string) => void; warn?: (m: string) => void };
-  /** Test seam for the OS service-manager query. */
-  queryMachineService?: () => Promise<MachineServiceState>;
-  /** Test seam for runtime-file discovery. */
-  readSystemRuntime?: (home: string) => Promise<SystemServiceRuntime | null>;
   /**
    * True in an App Store / Microsoft Store build. Such a build may CONNECT to
    * a daemon a direct-download install is running, but must never manage one:
@@ -140,9 +136,8 @@ export async function resolveMode(opts: ResolveModeOptions): Promise<Mode> {
     const sysHome = systemServiceHome();
     if (sysHome) {
       const pin = await readHostingPin(home);
-      const readRuntimeFiles = opts.readSystemRuntime ?? readSystemServiceRuntime;
-      const registration = await (opts.queryMachineService ?? queryMachineServiceState)();
-      const runtime = await readRuntimeFiles(sysHome);
+      const registration = await queryMachineServiceState();
+      const runtime = await readSystemServiceRuntime(sysHome);
       const startingOrUp =
         registration.status === 'running' || registration.status === 'start-pending';
       const splitEngine = runtime?.serviceRole === 'machine-engine';

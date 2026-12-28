@@ -227,13 +227,10 @@ export function useImagePulls(endpoints: ImagePullEndpoints, onDone: () => void)
 
 export function ImagePullProgress({
   pull,
-  label,
   onCancel,
   onRetry,
 }: {
   pull: ActivePull;
-  /** What to call the download; its id when absent. */
-  label?: string;
   onCancel: () => void;
   /** Called when the user clicks the manual Retry link after all auto-retries
    *  have been exhausted. Starts a fresh pull for the same id — the
@@ -261,7 +258,7 @@ export function ImagePullProgress({
       className={`ollama-pull${pull.error ? ' ollama-pull-error' : pull.retrying ? ' ollama-pull-warning' : ''}`}
     >
       <div className="ollama-pull-head">
-        {label ? <span>{label}</span> : <code>{pull.id}</code>}
+        <code>{pull.id}</code>
         <span className="muted small">{statusLine}</span>
         {pull.error ? (
           <button type="button" className="gz-link-button" onClick={onRetry}>

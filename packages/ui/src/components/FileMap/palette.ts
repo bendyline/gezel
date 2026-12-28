@@ -51,7 +51,6 @@ export interface CityPalette {
   pavementAvenue: string;
   pavementStreet: string;
   pavementLane: string;
-  avenueDash: string;
   /** District label plate (iso label engine). */
   labelPlate: string;
   labelPlateStroke: string;
@@ -62,8 +61,6 @@ export interface CityPalette {
   /** Street surfaces below macadam: village dirt lane, town cobble. */
   dirtLane: string;
   cobble: string;
-  /** Market-stall awning on a village square. */
-  stall: string;
   /** Leaf-district ground by register: meadow out in the village band, the
    *  plain paving in town, a harder grey in the city core. */
   districtFillVillage: string;
@@ -108,7 +105,6 @@ export interface StreetPalette {
   cart: LifePrism;
   horse: LifePrism;
   trolley: LifePrism;
-  trolleyRoof: string;
   walker: string;
   /** Industrial chimney smoke. */
   smoke: string;
@@ -149,7 +145,6 @@ export function buildPalette(dark: boolean): CityPalette {
         pavementAvenue: 'hsl(36 8% 25%)',
         pavementStreet: 'hsl(36 8% 22%)',
         pavementLane: 'hsl(36 7% 19%)',
-        avenueDash: 'hsl(45 45% 48%)',
         labelPlate: 'hsl(228 10% 10% / 0.85)',
         labelPlateStroke: 'hsl(228 10% 34%)',
         hedge: 'hsl(128 22% 22%)',
@@ -157,7 +152,6 @@ export function buildPalette(dark: boolean): CityPalette {
         orchard: 'hsl(120 18% 20%)',
         dirtLane: 'hsl(32 16% 20%)',
         cobble: 'hsl(30 9% 23%)',
-        stall: 'hsl(12 42% 42%)',
         districtFillVillage: 'hsl(120 9% 14%)',
         districtFillCity: 'hsl(40 5% 16%)',
         street: {
@@ -174,7 +168,6 @@ export function buildPalette(dark: boolean): CityPalette {
             wallL: 'hsl(46 50% 60%)',
             wallR: 'hsl(46 40% 46%)',
           },
-          trolleyRoof: 'hsl(150 16% 28%)',
           walker: 'hsl(40 10% 62%)',
           smoke: 'hsl(40 6% 58%)',
           water: 'hsl(200 30% 36%)',
@@ -220,7 +213,6 @@ export function buildPalette(dark: boolean): CityPalette {
         pavementAvenue: 'hsl(46 10% 72%)',
         pavementStreet: 'hsl(46 12% 78%)',
         pavementLane: 'hsl(46 14% 82%)',
-        avenueDash: 'hsl(46 40% 94%)',
         labelPlate: 'hsl(46 30% 96% / 0.88)',
         labelPlateStroke: 'hsl(44 16% 72%)',
         hedge: 'hsl(122 26% 42%)',
@@ -228,7 +220,6 @@ export function buildPalette(dark: boolean): CityPalette {
         orchard: 'hsl(104 28% 68%)',
         dirtLane: 'hsl(34 24% 70%)',
         cobble: 'hsl(44 8% 74%)',
-        stall: 'hsl(10 48% 58%)',
         districtFillVillage: 'hsl(92 22% 84%)',
         districtFillCity: 'hsl(44 14% 85%)',
         street: {
@@ -245,7 +236,6 @@ export function buildPalette(dark: boolean): CityPalette {
             wallL: 'hsl(46 62% 70%)',
             wallR: 'hsl(46 48% 56%)',
           },
-          trolleyRoof: 'hsl(150 20% 36%)',
           walker: 'hsl(30 18% 32%)',
           smoke: 'hsl(40 8% 62%)',
           water: 'hsl(200 42% 62%)',

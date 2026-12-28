@@ -53,10 +53,6 @@ export const DEFAULT_CONNECTOR_RUNTIME_PARAMS: Readonly<Record<string, readonly 
   'github-pulls': ['number', 'corpusScope'],
 };
 
-export interface CraftbookParameterAuditOptions {
-  connectorRuntimeParams?: Readonly<Record<string, readonly string[]>>;
-}
-
 type ParamProperty = Record<string, unknown>;
 
 const TOKEN_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g;
@@ -87,13 +83,11 @@ function requiredParams(template: CraftbookTemplateSummary): string[] {
     : [];
 }
 
-function connectorParams(
-  template: CraftbookTemplateSummary,
-  options: CraftbookParameterAuditOptions,
-): Set<string> {
-  const registry = options.connectorRuntimeParams ?? DEFAULT_CONNECTOR_RUNTIME_PARAMS;
+function connectorParams(template: CraftbookTemplateSummary): Set<string> {
   return new Set(
-    (template.connectors ?? []).flatMap((connector) => registry[connector.typeId] ?? []),
+    (template.connectors ?? []).flatMap(
+      (connector) => DEFAULT_CONNECTOR_RUNTIME_PARAMS[connector.typeId] ?? [],
+    ),
   );
 }
 
@@ -373,13 +367,12 @@ function dedupeFindings(
 export function auditCraftbookParameterContracts(
   specs: readonly CraftbookEvalSpec[],
   templates: readonly CraftbookTemplateSummary[],
-  options: CraftbookParameterAuditOptions = {},
 ): CraftbookParameterContractSummary {
   const specsById = new Map(specs.map((spec) => [spec.craftbookId, spec]));
   const all: CraftbookParameterContractFinding[] = [];
   for (const template of templates) {
     const spec = specsById.get(template.id);
-    const provided = connectorParams(template, options);
+    const provided = connectorParams(template);
     all.push(
       ...auditSchema(template, spec),
       ...auditFixture(template, spec, provided),

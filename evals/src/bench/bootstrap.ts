@@ -64,13 +64,3 @@ export function assignBands(
   }
   return bands;
 }
-
-/** A Wilson score interval for k successes in n trials. */
-export function wilson(k: number, n: number, z = 1.959964): Interval {
-  if (n === 0) return [Number.NaN, Number.NaN];
-  const p = k / n;
-  const denominator = 1 + (z * z) / n;
-  const center = (p + (z * z) / (2 * n)) / denominator;
-  const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / denominator;
-  return [Math.max(0, center - half), Math.min(1, center + half)];
-}

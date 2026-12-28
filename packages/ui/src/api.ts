@@ -382,11 +382,6 @@ declare global {
         callback: (mode: 'proactive' | 'scheduled' | 'reactive' | 'off') => void,
       ) => void;
       /**
-       * Raise an OS notification (e.g. when Gezel needs input while the
-       * window is backgrounded). Resolves to whether it was shown.
-       */
-      notify?: (opts: { title: string; body?: string; view?: string }) => Promise<boolean>;
-      /**
        * A host whose own notifications the UI drives (the phone): the app
        * runs its earned-notification policy here and hands the results to
        * the OS. Electron leaves this out — its main process owns them.

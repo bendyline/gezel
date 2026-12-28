@@ -61,6 +61,40 @@ describe('normalizeWorkspaceWriteContent', () => {
     expect(validateSourceContent('index.html', normalized)).toEqual({ ok: true });
   });
 
+  it.each([
+    ['prose', '<p>Call it if (a) or (b)) as a list.</p><script>run(1);</script>'],
+    ['a string', `<script>const help = 'Use if (x)) to close';</script>`],
+    ['a comment', '<script>// if (ready)) then start\nstart();</script>'],
+    ['an argument list', '<script>show(ready, () => { if (ready) go(); }, (if_ (a)));</script>'],
+    ['a call around an if', `<script>on('x', () => { if (a) (b)(); });</script>`],
+  ])('keeps every bracket of a page that already parses: %s', (_name, body) => {
+    const html = `<!DOCTYPE html><html><body>${body}</body></html>`;
+    expect(normalizeWorkspaceWriteContent('index.html', html)).toBe(html);
+  });
+
+  it('repairs the script and leaves the same words in text and strings alone', () => {
+    const html = [
+      '<!DOCTYPE html><html><body><p>Use if (a)) here.</p><script>',
+      "const help = 'Use if (x)) to close';",
+      "if (keys['ArrowUp'] || keys['W'])) y -= speed;",
+      '</script></body></html>',
+    ].join('\n');
+
+    const normalized = normalizeWorkspaceWriteContent('index.html', html);
+    expect(normalized).toBe(html.replace("keys['W']))", "keys['W'])"));
+    expect(validateSourceContent('index.html', normalized)).toEqual({ ok: true });
+  });
+
+  it('keeps projectile.splice where projectile is a list of its own', () => {
+    const page = (script: string) => `<!DOCTYPE html><html><script>${script}</script></html>`;
+    for (const script of [
+      'const projectile = [1, 2]; projectile.splice(0, 1);',
+      'const projectiles = [[1]]; const projectile = projectiles[0]; projectile.splice(0, 1);',
+    ]) {
+      expect(normalizeWorkspaceWriteContent('index.html', page(script))).toBe(page(script));
+    }
+  });
+
   it('leaves unrelated parse errors alone', () => {
     const html = [
       '<!DOCTYPE html><html><body><script>',

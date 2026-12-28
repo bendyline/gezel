@@ -16,8 +16,6 @@ import {
 } from './plan.ts';
 import { type CampaignRow, campaignReport, campaignStopReason } from './report.ts';
 
-export { campaignIdentity } from './identity.ts';
-
 interface CampaignState {
   version: 1;
   createdAt: string;

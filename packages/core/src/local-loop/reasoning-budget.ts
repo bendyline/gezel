@@ -81,7 +81,7 @@ export function applyReducedThinkingBudget(
  */
 export const REASONING_CHARS_PER_TOKEN = 4;
 
-function thinkingDisabledOnRequest(body: Record<string, unknown>): boolean {
+export function thinkingDisabledOnRequest(body: Record<string, unknown>): boolean {
   const kwargs = body.chat_template_kwargs;
   if (
     kwargs &&

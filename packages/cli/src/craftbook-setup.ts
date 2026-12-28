@@ -81,8 +81,6 @@ export interface CraftbookSetupOptions {
   autoDownload?: boolean;
   /** Status lines and download progress — stderr, so `--json` stdout stays clean. */
   write: (text: string) => void;
-  platform?: NodeJS.Platform;
-  arch?: string;
 }
 
 const BRAVE_KEY_URL = 'https://brave.com/search/api/';
@@ -107,7 +105,7 @@ export async function ensureCraftbookSetup(
   const models = resolveCraftbookModelNeeds(options.needs.models, {
     ...(options.params ? { params: options.params } : {}),
     ...(options.paramSchema ? { paramSchema: options.paramSchema } : {}),
-    defaultProvider: defaultModelEngine(config, options.platform, options.arch),
+    defaultProvider: defaultModelEngine(config),
   });
   const gaps = craftbookSetupGaps(
     { services, models, commands },
@@ -352,15 +350,11 @@ function ask(
   );
 }
 
-function defaultModelEngine(
-  config: ConfigResponse,
-  platform: NodeJS.Platform = process.platform,
-  arch: string = process.arch,
-): CraftbookModelEngine {
+function defaultModelEngine(config: ConfigResponse): CraftbookModelEngine {
   const configured = config.provider;
   return configured && isCraftbookModelEngine(configured)
     ? configured
-    : resolveOnDeviceProvider(platform, arch);
+    : resolveOnDeviceProvider(process.platform, process.arch);
 }
 
 async function readSetupState(

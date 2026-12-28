@@ -90,16 +90,10 @@ export class SignInThrottle {
   recordSuccess(
     name: string,
     address: string | undefined,
-    attempt?: Extract<SignInAttempt, { allowed: true }>,
+    attempt: Extract<SignInAttempt, { allowed: true }>,
   ): void {
     for (const key of this.keys(name, address)) this.counters.delete(key);
-    if (
-      attempt &&
-      attempt.installWindowStart === this.installWindowStart &&
-      this.installFailures > 0
-    ) {
-      this.installFailures--;
-    }
+    if (attempt.installWindowStart === this.installWindowStart) this.installFailures--;
   }
 
   private keys(name: string, address: string | undefined): string[] {

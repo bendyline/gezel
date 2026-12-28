@@ -9,14 +9,10 @@ import { streamSharedAllChatEvents, streamSharedProjectChatEvents } from '../sha
  * The handler always sees the latest props and state; changing it does not
  * reopen the subscription.
  */
-export function useAllChatEvents(
-  onEvent: (envelope: ChatEventEnvelope) => void,
-  enabled = true,
-): void {
+export function useAllChatEvents(onEvent: (envelope: ChatEventEnvelope) => void): void {
   const handle = useEffectEvent(onEvent);
   // biome-ignore lint/correctness/useExhaustiveDependencies: an effect event is never a dependency; it always calls the latest handler.
   useEffect(() => {
-    if (!enabled) return;
     const controller = new AbortController();
     void forEachEvent(
       streamSharedAllChatEvents({
@@ -28,7 +24,7 @@ export function useAllChatEvents(
       (envelope) => handle(envelope as ChatEventEnvelope),
     );
     return () => controller.abort();
-  }, [enabled]);
+  }, []);
 }
 
 /** The same for one project's events. Subscribes again when the project changes. */

@@ -4,7 +4,8 @@ import { markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
-import { gezelReportTheme } from './chat-theme.js';
+import { useEffectiveTheme } from '../theme.js';
+import { gezelReadingSurfaceForMode, gezelReportThemeForMode } from './chat-theme.js';
 import { makeReportActionFenceRenderers } from './report-actions/ReportActionFence.js';
 
 /** Squisq blocks unknown link schemes; `gezel-nav:` links open in place, so they may render. */
@@ -55,6 +56,8 @@ export function ReportDocument({
   transformContent?: (content: string) => string;
   className?: string;
 }) {
+  // The app's theme: without a surface of its own Squisq follows the computer's.
+  const mode = useEffectiveTheme();
   const [content, setContent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -152,7 +155,8 @@ export function ReportDocument({
       {doc ? (
         <LinearDocView
           doc={doc}
-          theme={gezelReportTheme}
+          theme={gezelReportThemeForMode(mode)}
+          surface={gezelReadingSurfaceForMode(mode)}
           thinMargins
           imageDisplayMode="thumbnail"
           fenceRenderers={fenceRenderers}

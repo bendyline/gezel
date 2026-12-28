@@ -68,7 +68,6 @@ export const QualityPatternSchema = z
     label: z.string().min(1),
   })
   .strict();
-export type QualityPattern = z.infer<typeof QualityPatternSchema>;
 
 export const QualityOutputSchema = z
   .object({
@@ -98,7 +97,6 @@ export const QualityPhaseSchema = z
     capabilityFloor: ModelTierSchema.optional(),
   })
   .strict();
-export type QualityPhase = z.infer<typeof QualityPhaseSchema>;
 
 export const QualityReviewSchema = z
   .object({
@@ -128,7 +126,6 @@ export const QualityReviewSchema = z
       .optional(),
   })
   .strict();
-export type QualityReview = z.infer<typeof QualityReviewSchema>;
 
 export const QualityWorkflowSchema = z
   .object({

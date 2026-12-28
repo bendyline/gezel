@@ -81,18 +81,20 @@ const MATERIAL: Record<MaterialKey, MaterialTone> = {
   iron: { satMul: 0.35, litDelta: -10, hue: 210 },
 };
 
-/** Wall / roof material candidates per register. Village walls are limewash and
- *  timber under thatch and tile; city walls are brick and stone under slate. */
-const WALL_BY_BAND: Record<UrbanityBand, readonly MaterialKey[]> = {
-  village: ['timber', 'stucco', 'brick', 'stone'],
+/** Wall / roof material candidates in town and city: brick and stone under
+ *  slate. `materialsFor` weights a village by hand. */
+type BuiltUpBand = Exclude<UrbanityBand, 'village'>;
+const WALL_BY_BAND: Record<BuiltUpBand, readonly MaterialKey[]> = {
   town: ['brick', 'stucco', 'stone'],
   city: ['brick', 'stone'],
 };
-const ROOF_BY_BAND: Record<UrbanityBand, readonly MaterialKey[]> = {
-  village: ['tile', 'slate', 'thatch'],
+const ROOF_BY_BAND: Record<BuiltUpBand, readonly MaterialKey[]> = {
   town: ['tile', 'slate'],
   city: ['slate', 'tile'],
 };
+
+const pick = (from: readonly MaterialKey[], roll: number): MaterialKey =>
+  from[Math.min(from.length - 1, Math.floor(roll * from.length))]!;
 
 export interface MaterialPair {
   wall: MaterialKey;
@@ -106,8 +108,6 @@ export interface MaterialPair {
  */
 export function materialsFor(seed: number, band: UrbanityBand, industrial: boolean): MaterialPair {
   const random = seeded(seed);
-  const walls = WALL_BY_BAND[band];
-  const roofs = ROOF_BY_BAND[band];
   const wallRoll = random();
   // An Edwardian village is mostly painted timber, limewash, and local brick;
   // stone is an accent. Equal weighting made every fourth cottage a grey block
@@ -121,7 +121,7 @@ export function materialsFor(seed: number, band: UrbanityBand, industrial: boole
           : wallRoll < 0.88
             ? 'brick'
             : 'stone'
-      : walls[Math.min(walls.length - 1, Math.floor(wallRoll * walls.length))]!;
+      : pick(WALL_BY_BAND[band], wallRoll);
   const roof = industrial
     ? // Works and foundries are iron-and-glass sheds, in every register.
       random() < 0.5
@@ -131,7 +131,7 @@ export function materialsFor(seed: number, band: UrbanityBand, industrial: boole
       ? // Thatch survives on the oldest cottages, but tile and slate define
         // the 1910 roofscape. It is a signature, not the default.
         ((roll: number) => (roll < 0.5 ? 'tile' : roll < 0.9 ? 'slate' : 'thatch'))(random())
-      : roofs[Math.min(roofs.length - 1, Math.floor(random() * roofs.length))]!;
+      : pick(ROOF_BY_BAND[band], random());
   return { wall, roof };
 }
 

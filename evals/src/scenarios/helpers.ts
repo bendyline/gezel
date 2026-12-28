@@ -490,14 +490,6 @@ export async function pollHtmlSniff<TExtra>(opts: {
    */
   runtimeAssertions?: (html: string, extra: TExtra) => readonly RuntimeAssertion[];
   /**
-   * Whether to fail the trial when the runtime check has *any* failed
-   * assertion. Default false: any failed runtime assertion only logs
-   * and keeps polling, since a small model may iterate. Set to `true`
-   * for scenarios where a runtime miss is definitive (the file looks
-   * right but doesn't actually run).
-   */
-  requireRuntime?: boolean;
-  /**
    * Workspace path to demand when a non-default project exists but no
    * HTML candidate has been written yet.
    */
@@ -598,7 +590,7 @@ export async function pollHtmlSniff<TExtra>(opts: {
       // Sniff passed. If a runtime layer is configured, run it before
       // declaring success — the page LOOKS like a tic-tac-toe, but
       // does it actually click? Failing runtime keeps the trial open
-      // (model may fix on next iteration), unless requireRuntime=true.
+      // (model may fix on next iteration).
       if (opts.runtimeAssertions) {
         const assertions = opts.runtimeAssertions(text, extra);
         const report = runtimeReportForGate(await renderAndAssert(text, assertions));
@@ -640,7 +632,7 @@ export async function pollHtmlSniff<TExtra>(opts: {
             reason: `${ref.projectId}/${ref.surface}/${ref.filePath} passed sniff; runtime layer unavailable`,
           };
         }
-        if (report.failed.length > 0 && opts.requireRuntime !== false) {
+        if (report.failed.length > 0) {
           // Runtime check failed in a meaningful way. Keep polling
           // (don't terminate the trial) so the model can self-correct,
           // but DON'T return success yet — a half-working page isn't
@@ -712,11 +704,10 @@ export async function materializeProjectWorkspace(
   projectId: string,
   destDir: string,
   opts?: { include?: RegExp },
-): Promise<number> {
+): Promise<void> {
   const { mkdir: mkdirP, writeFile: writeFileP } = await import('node:fs/promises');
   const { dirname: dirnameP, join: joinP } = await import('node:path');
   const files = await client.listProjectWorkspace(projectId, undefined, true);
-  let count = 0;
   for (const f of files.files) {
     if (f.isDirectory) continue;
     if (/(^|\/)node_modules\//.test(f.path)) continue;
@@ -729,9 +720,7 @@ export async function materializeProjectWorkspace(
     const target = joinP(destDir, f.path);
     await mkdirP(dirnameP(target), { recursive: true });
     await writeFileP(target, content, 'utf8');
-    count += 1;
   }
-  return count;
 }
 
 /**

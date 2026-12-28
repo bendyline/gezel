@@ -232,6 +232,40 @@ export function interpolateContextDeep<T>(value: T, context: Record<string, stri
 }
 
 /**
+ * Undo {@link interpolateContextDeep} where that is certain. A string that is
+ * still what `template` became under `context` gets the template back, with
+ * its `{{tokens}}`; one that was edited since, or has no template, stays as it
+ * is. A value is never searched for inside other text: a launch that asked for
+ * "5" would turn every 5 in the recipe into a token.
+ */
+export function restoreContextTokens<T>(
+  current: T,
+  template: unknown,
+  context: Record<string, string>,
+): T {
+  if (typeof current === 'string') {
+    return typeof template === 'string' && interpolateContext(template, context) === current
+      ? (template as T)
+      : current;
+  }
+  if (Array.isArray(current)) {
+    if (!Array.isArray(template)) return current;
+    return current.map((entry, i) => restoreContextTokens(entry, template[i], context)) as T;
+  }
+  if (current && typeof current === 'object') {
+    if (!template || typeof template !== 'object' || Array.isArray(template)) return current;
+    const from = template as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(current).map(([key, entry]) => [
+        key,
+        restoreContextTokens(entry, from[key], context),
+      ]),
+    ) as T;
+  }
+  return current;
+}
+
+/**
  * Apply {@link interpolateContext} across the text-bearing fields of a
  * child craftbook's steps: name/description/prompt plus the file paths in
  * `advanceWhen`, every string inside the gate, and every string inside the

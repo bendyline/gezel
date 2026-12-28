@@ -22,12 +22,7 @@ export interface AudioInputBytes {
 }
 
 export interface TranscribeInput {
-  /**
-   * The audio to transcribe. Either pre-resolved bytes or an absolute
-   * filesystem path (the provider opens it locally — used by sd-server-
-   * style flows where bytes already sit in the artifact tree).
-   */
-  audio: AudioInputBytes | { path: string };
+  audio: AudioInputBytes;
   /**
    * Manifest id of the STT model to use. Provider falls back to the
    * first installed model when omitted.

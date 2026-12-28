@@ -383,6 +383,7 @@
 .thinking-tool-file-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
   border-radius: var(--radius-sm);
 }
 
@@ -672,13 +673,6 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--radius-md);
   background: #000;
-}
-.thinking-tool-video-loading {
-  display: block;
-  width: 280px;
-  height: 158px;
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.04);
 }
 /* A clip before it is played: its poster with a play mark; the video loads on press. */
 .thinking-tool-video-start {
@@ -1183,6 +1177,7 @@
 .image-preview-download:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* Queued state: turn is waiting in the provider queue, not actually
@@ -2854,12 +2849,9 @@ body.chat-rail-resizing webview {
   pointer-events: none;
 }
 
-/* Floating toggle for "pinned to bottom" mode — small circular button
-   at the lower-right of the timeline, just inside the scrollbar gutter.
-   Orange when pinned (actively following new messages); muted when
-   unpinned. Kept outside the scrolling content so it never scrolls
-   away. `right: 14px` clears macOS overlay scrollbars and a typical
-   Windows 15px gutter without pixel-probing per-OS. */
+/* Jump to the newest message: a small circular button at the lower right of
+   the timeline, just inside the scrollbar gutter. Kept outside the scrolling
+   content so it never scrolls away. */
 .chat-timeline-pin-toggle {
   position: absolute;
   right: 22px;
@@ -2888,14 +2880,6 @@ body.chat-rail-resizing webview {
 }
 .chat-timeline-pin-toggle:active {
   transform: scale(0.94);
-}
-.chat-timeline-pin-toggle-on {
-  background: color-mix(in srgb, var(--wash-tint) 20%, transparent);
-  color: #e0b897;
-  border-color: rgba(176, 114, 76, 0.5);
-}
-.chat-timeline-pin-toggle-on:hover {
-  background: color-mix(in srgb, var(--wash-tint) 30%, transparent);
 }
 .chat-timeline-pin-glyph {
   display: block;
@@ -3141,6 +3125,7 @@ button.timeline-session-divider::before {
 .timeline-indexing-receipt > summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .timeline-indexing-receipt-label {
@@ -3196,13 +3181,12 @@ button.timeline-session-divider::before {
 .timeline-indexing-file-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
   border-radius: var(--radius-sm);
 }
 
 .timeline-session-divider-active {
   opacity: 1;
-  border-top-color: var(--accent, #b0724c);
-  border-top-style: solid;
 }
 
 button.timeline-session-divider-active::before {
@@ -3215,7 +3199,6 @@ button.timeline-session-divider-active::before {
  * fresh-conversation divider — it's a "you're back here" marker, not
  * a "new thread starting" marker. */
 .timeline-session-divider-continuing {
-  border-top-style: dotted;
   margin-top: 0.25rem;
   padding-top: 0.2rem;
   opacity: 0.55;
@@ -4229,6 +4212,7 @@ button.timeline-session-divider-child::before {
 .chat-rail-task-status-trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .chat-rail-task-status-trigger:disabled {
@@ -4495,22 +4479,6 @@ button.timeline-session-divider-child::before {
 
 .chat-rail-viewer-action-error {
   margin: 0 0.2rem 0.4rem;
-}
-
-.chat-rail-viewer-close {
-  background: transparent;
-  color: var(--muted);
-  border: none;
-  font-size: var(--text-xl);
-  line-height: 1;
-  padding: 0.1rem 0.45rem;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-
-.chat-rail-viewer-close:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
 }
 
 .chat-rail-viewer-body {

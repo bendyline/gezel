@@ -1,20 +1,16 @@
 import { createLogger } from '@bendyline/gezel';
 import { v1ResponsesRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-responses';
 import { Hono } from 'hono';
-import { bearerAuth, requireScope } from './auth.js';
 import type { ServiceContext } from './context.js';
 import { hostGuard } from './host-guard.js';
 import {
   type LocalBridgeController,
   type LocalBridgeFetch,
   type LocalBridgeIdentity,
-  type LocalBridgeStatus,
   createLocalBridgeController,
   localBridgeHardening,
   mountAuthenticatedRoute,
 } from './local-bridge.js';
-import { openAiErrorEnvelope } from './openai-compat/error-envelope.js';
-import { requireOpenAiEndpointsEnabled } from './openai-endpoints-gate.js';
 import { opaqueServerErrors } from './server.js';
 
 /**
@@ -82,7 +78,6 @@ export function buildCodexBridgeApp(
   return app;
 }
 
-export type CodexBridgeStatus = LocalBridgeStatus;
 export type CodexBridgeController = LocalBridgeController;
 
 /**

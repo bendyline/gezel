@@ -1,3 +1,4 @@
+import { GezelApiError } from '@bendyline/gezel-client';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
@@ -54,7 +55,7 @@ describe('CraftbookEditor', () => {
           craftbook: { ...craftbook, ...body },
         }) as never,
     );
-    vi.mocked(api.createCraftbook).mockResolvedValue({
+    vi.mocked(api.copyCraftbook).mockResolvedValue({
       craftbook: { ...craftbook, id: 'review-copy', name: 'Review changes (copy)' },
     } as never);
   });
@@ -139,13 +140,33 @@ describe('CraftbookEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Plan details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy to edit' }));
 
-    await waitFor(() => expect(api.createCraftbook).toHaveBeenCalled());
+    // The service copies the plan itself: this page once sent the fields it
+    // knew of, and the copy lost its inputs, scripts and hooks.
+    await waitFor(() =>
+      expect(api.copyCraftbook).toHaveBeenCalledWith('review', {
+        name: 'Review changes (copy)',
+        source: 'bundled',
+      }),
+    );
     expect((openTab.mock.calls[0]?.[0] as CustomEvent).detail).toMatchObject({
       kind: 'craftbook',
       id: 'review-copy',
       source: 'local',
     });
     window.removeEventListener('gezel:open-tab', openTab);
+  });
+
+  it('says why a plan could not be copied', async () => {
+    const reason = 'This plan cannot be copied: step "Inspect" names a script that is not in it.';
+    vi.mocked(api.copyCraftbook).mockRejectedValue(
+      new GezelApiError('Gezel API error 422 on POST /api/craftbooks/review/copy', 422, {
+        error: reason,
+      }),
+    );
+    render(<CraftbookEditor craftbookId="review" source="bundled" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan details' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy to edit' }));
+    expect(await screen.findByText(reason)).toBeInTheDocument();
   });
 
   // The Plans area offered "Copy to edit" as its only key, and no way to use

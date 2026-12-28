@@ -118,7 +118,6 @@ export class MailConnectorAdapter implements ConnectorAdapter<NormalizedRecord, 
       records,
       cursor: changes.cursor,
       ...(changes.partial ? { partial: true } : {}),
-      ...(changes.rateLimited ? { rateLimited: true } : {}),
     };
   }
 

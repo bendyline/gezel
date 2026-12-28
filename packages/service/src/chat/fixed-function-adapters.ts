@@ -350,18 +350,15 @@ export function sanitizeExpandedVideoPrompt(raw: string): string {
 export async function expandVideoPrompt(
   prompt: string,
   complete: (input: string, timeoutMs: number) => Promise<string>,
-  opts: { timeoutMs?: number; wordCeiling?: number; mode?: 'text' | 'animate' } = {},
+  opts: { mode?: 'text' | 'animate' } = {},
 ): Promise<string> {
   const cleaned = prompt.trim();
   if (!cleaned) return prompt;
-  const ceiling = opts.wordCeiling ?? VIDEO_PROMPT_EXPANSION_WORD_CEILING;
-  if (countWords(cleaned) >= ceiling) return cleaned; // already detailed
+  // Already detailed.
+  if (countWords(cleaned) >= VIDEO_PROMPT_EXPANSION_WORD_CEILING) return cleaned;
   let raw: string;
   try {
-    raw = await complete(
-      buildVideoPromptExpansionInput(cleaned, opts.mode),
-      opts.timeoutMs ?? 30_000,
-    );
+    raw = await complete(buildVideoPromptExpansionInput(cleaned, opts.mode), 30_000);
   } catch {
     return cleaned;
   }

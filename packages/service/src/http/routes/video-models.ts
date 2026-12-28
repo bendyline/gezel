@@ -31,14 +31,13 @@ export function videoModelRoutes(ctx: EngineContext): Hono {
       provider.listInstalledModels(),
       ctx.store.readConfig().catch(() => undefined),
     ]);
-    const kind = providerKind(provider.name);
     const defaultModelId = config?.defaultVideoModel;
     const defaultModel = chooseVideoModel(models, { defaultModelId, hasSource: false });
     const animator = models.some(videoModelAnimates)
       ? chooseVideoModel(models, { defaultModelId, hasSource: true })
       : undefined;
     return c.json({
-      models: models.map((m) => ({ ...m, kind })),
+      models: models.map((m) => ({ ...m, kind: 'local' as const })),
       ...(defaultModel ? { defaultModel } : {}),
       ...(animator ? { defaultImageToVideoModel: animator } : {}),
     });
@@ -64,7 +63,7 @@ export function videoModelRoutes(ctx: EngineContext): Hono {
     return c.json({
       engine: {
         ...engine,
-        kind: providerKind(provider.name),
+        kind: 'local' as const,
         provider: provider.name,
         ...(cpuReason ? { cpuReason } : {}),
         ...(engines ? { engines } : {}),
@@ -170,9 +169,4 @@ function withResolvers<T>(): { promise: Promise<T>; resolve: (value: T) => void 
     resolve = res;
   });
   return { promise, resolve };
-}
-function providerKind(name: string): 'local' | 'cloud' {
-  // Only local engines today; the helper mirrors the image route so a
-  // future cloud video provider slots in here.
-  return name === 'cloud' ? 'cloud' : 'local';
 }

@@ -46,18 +46,20 @@ function makeDispatcher(deps: Partial<DispatcherDeps>) {
 }
 
 describe('dispatcher: fs mutations', () => {
+  const person = { initiatedByGezel: false };
+
   it('fs.rm forwards to store.rmProjectWorkspacePath under workspace.write', async () => {
     const rmProjectWorkspacePath = vi.fn().mockResolvedValue(undefined);
     const { dispatch } = makeDispatcher({ store: { rmProjectWorkspacePath } as unknown as Store });
     await dispatch(ctx(['workspace.write']), 'fs.rm', { path: 'a/b.txt' });
-    expect(rmProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a/b.txt');
+    expect(rmProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a/b.txt', person);
   });
 
   it('fs.mkdir forwards to store.mkdirProjectWorkspace', async () => {
     const mkdirProjectWorkspace = vi.fn().mockResolvedValue(undefined);
     const { dispatch } = makeDispatcher({ store: { mkdirProjectWorkspace } as unknown as Store });
     await dispatch(ctx(['workspace.write']), 'fs.mkdir', { path: 'out' });
-    expect(mkdirProjectWorkspace).toHaveBeenCalledWith('p1', 'out');
+    expect(mkdirProjectWorkspace).toHaveBeenCalledWith('p1', 'out', undefined, person);
   });
 
   it('fs.rename forwards from/to to store.renameProjectWorkspacePath', async () => {
@@ -66,7 +68,13 @@ describe('dispatcher: fs mutations', () => {
       store: { renameProjectWorkspacePath } as unknown as Store,
     });
     await dispatch(ctx(['workspace.write']), 'fs.rename', { from: 'a.txt', to: 'b.txt' });
-    expect(renameProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a.txt', 'b.txt');
+    expect(renameProjectWorkspacePath).toHaveBeenCalledWith(
+      'p1',
+      'a.txt',
+      'b.txt',
+      undefined,
+      person,
+    );
   });
 
   it('fs.rm without workspace.write is denied', async () => {
@@ -76,6 +84,26 @@ describe('dispatcher: fs mutations', () => {
     await expect(dispatch(ctx([]), 'fs.rm', { path: 'a' })).rejects.toBeInstanceOf(
       CapabilityDeniedError,
     );
+  });
+});
+
+// A script's record store starts a fresh file on "not found" and saves it, so
+// the reply must not say that about a file that is there but would not open.
+describe.each([
+  ['fs.read', 'workspace.read', 'readProjectWorkspaceFile', 'statProjectWorkspacePath'],
+  ['artifact.read', 'artifacts.read', 'readProjectArtifact', 'statProjectArtifactPath'],
+] as const)('dispatcher: %s with nothing to return', (method, capability, read, stat) => {
+  const readWhen = (kind: 'file' | 'dir' | 'missing') =>
+    makeDispatcher({
+      store: { [read]: async () => null, [stat]: async () => ({ kind }) } as unknown as Store,
+    }).dispatch(ctx([capability]), method, { path: 'crm/members.json' });
+
+  it('tells a missing file from one it could not open', async () => {
+    await expect(readWhen('missing')).rejects.toThrow(/not found: crm\/members\.json/);
+    await expect(readWhen('dir')).rejects.toThrow(/not found: crm\/members\.json/);
+    const unopened = await readWhen('file').catch((err: Error) => err.message);
+    expect(unopened).toMatch(/could not read .*crm\/members\.json/);
+    expect(unopened).not.toMatch(/not found/);
   });
 });
 

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
+import { openChatTab } from '../e2e/helpers/greeting.js';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 
@@ -23,7 +24,7 @@ test('Home keeps the draft reachable beside starters on an established install',
   page,
 }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: /^Home ·/ }).click();
+  await page.getByTestId('sidebar-meester').click();
   await expect(page.getByTestId('home-workshop')).toBeVisible();
   // Use the native host's actual safe-area and keyboard rules around the shared UI.
   await page.addStyleTag({
@@ -33,15 +34,15 @@ test('Home keeps the draft reachable beside starters on an established install',
     document.documentElement.style.setProperty('--safe-area-inset-top', '59px');
     document.documentElement.style.setProperty('--safe-area-inset-bottom', '34px');
   });
+  // Too narrow for the Meester's name, and every tab still inside the window.
+  await expect(page.getByRole('tab', { name: 'Chat', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Help', exact: true })).toBeInViewport({ ratio: 1 });
+  const conversation = page.getByTestId('meester-chat');
   await page.getByRole('tab', { name: 'Create', exact: true }).click();
   await expect(page.locator('.home-make-card').first()).toBeVisible();
-  const conversation = page.getByRole('region', { name: 'Meester chat', exact: true });
-  await expect(conversation).toHaveAttribute('inert');
-  await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
-  await expect(conversation).not.toHaveAttribute('inert');
-  await expect(
-    conversation.locator('[data-testid="chat-composer"] [contenteditable="true"]'),
-  ).toBeFocused();
+  await expect(conversation).toBeHidden();
+  await openChatTab(page);
+  await expect(conversation).toBeVisible();
   // This seeded install already has a folder-backed project. Folder setup
   // is offered only after a first wrap-up when no folder is connected.
   await expect(page.locator('.folder-onboarding')).toHaveCount(0);
@@ -52,9 +53,8 @@ test('Home keeps the draft reachable beside starters on an established install',
   await editor.fill(draft);
   await page.getByRole('tab', { name: 'Create', exact: true }).click();
   await expect(page.locator('.home-make-card').first()).toBeVisible();
-  await expect(conversation).toHaveAttribute('inert');
-  await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
-  await expect(conversation).not.toHaveAttribute('inert');
+  await expect(conversation).toBeHidden();
+  await openChatTab(page);
   await expect(editor).toHaveText(draft);
 
   // A keyboard shrinks WebKit's visual viewport without resizing its layout viewport.

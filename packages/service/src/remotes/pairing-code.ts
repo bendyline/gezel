@@ -117,12 +117,10 @@ export function createPairingCodes(opts: {
   serverFingerprint: () => string | null;
   ttlMs?: number;
   maxAttempts?: number;
-  sessionTtlMs?: number;
   now?: () => number;
 }): PairingCodes {
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
   const maxAttempts = opts.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-  const sessionTtlMs = opts.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS;
   const now = opts.now ?? Date.now;
   let window: Window | null = null;
   let generation = 0;
@@ -193,7 +191,7 @@ export function createPairingCodes(opts: {
       const sessionId = randomUUID();
       sessions.set(sessionId, {
         generation: w.generation,
-        expiresAt: now() + sessionTtlMs,
+        expiresAt: now() + DEFAULT_SESSION_TTL_MS,
         confirmA: keys.confirmA,
         confirmB: keys.confirmB,
         client: input.client,

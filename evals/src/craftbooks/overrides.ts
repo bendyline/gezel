@@ -99,15 +99,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
       'Generalize the Prometheus alert checker into a reusable YAML/schema gate for other config craftbooks.',
     ],
   },
-  'alt-text-pass': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8; generated smoke spec passed 6 deterministic checks.',
-    },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
-  },
   'annual-document-review': {
     validatedSpecVersion: '1.0.5',
     coverage: {
@@ -487,17 +478,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Windows trial craftbook-celebration-day-plan-gemma4-e4b-q4-2026-12-02T04-14-10-549Z-qp1q passed 13 checks. The schedule included three confirmed guests, both timed commitments, and the unassigned cleanup. The guest roster and budget were preserved.',
     },
   },
-  'changelog-cut': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8. The run repaired the changelog to preserve the 2.3.1 block, add the 2.4.0 release block, remove internal-only PR #831, and meet the final size/structure gates. Needs an append-only diff checker for unchanged previous blocks.',
-    },
-    gaps: [
-      'Add a structural diff checker for the previous version block and Unreleased emptiness.',
-    ],
-  },
   'changelog-writeup': {
     coverage: {
       status: 'validated',
@@ -566,14 +546,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Validated locally with gemma4-e4b-q8. Exact JSON-path assertions caught invented W22 users, W21 W2 nulling, and estimated incomplete W22 W2 retention before the repair loop produced a correct readout and cohorts.json. Needs a reusable retention-matrix oracle and better secondary-deliverable feedback targeting.',
     },
     gaps: ['Add a property checker for exact W0/W1/W2 cohort rates and impossible >100% values.'],
-  },
-  'company-research-brief': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
   'comparison-matrix': {
     coverage: {
@@ -922,16 +894,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     // (2026-10-06 eval review, F11).
     mode: 'workflow',
   },
-  'drive-wrap-up': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic data smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: [
-      'MISMATCH: the craftbook builds an interactive index.html spreadsheet, but this eval grades a prose analysis.md the book never mentions. The artifact-task prompt drives the run, so it grades the prompt, but a model that invokes the book will build the wrong artifact. Realigning changes what this measures from office analysis to HTML app building — a suite-composition decision.',
-    ],
-  },
   'due-diligence-brief': {
     coverage: {
       status: 'validated',
@@ -1052,15 +1014,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Validated locally with gemma4-e4b-q8; generated media smoke spec passed 5 deterministic checks.',
     },
     gaps: ['Add active binary/media fixture assertions for deeper media-pipeline coverage.'],
-  },
-  'feature-flag-release': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8; generated external-automation smoke spec passed 6 deterministic checks after classifier routing was fixed.',
-    },
-    gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
   },
   'feature-flag-rollout': {
     coverage: {
@@ -1351,15 +1304,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
       'Add a no-source-edit assertion if local runs show the model fixes code instead of investigating.',
     ],
   },
-  'investigate-root-cause': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8; generated corpus smoke spec passed 8 deterministic checks after classifier routing was fixed.',
-    },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
-  },
   'invoice-generator': {
     coverage: {
       status: 'validated',
@@ -1444,15 +1388,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
-  'live-browser-qa': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8; generated external-automation smoke spec passed 6 deterministic checks.',
-    },
-    gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
-  },
   'localize-content': {
     coverage: {
       status: 'validated',
@@ -1531,14 +1466,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
       'Add Playwright interaction and canvas-pixel checks before calling this a full game eval.',
     ],
   },
-  'mock-interview': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic corpus smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
-  },
   'monitor-and-alert': {
     coverage: {
       status: 'validated',
@@ -1547,14 +1474,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Validated locally with gemma4-e4b-q8; generated external-automation smoke spec passed 6 deterministic checks.',
     },
     gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
-  },
-  'month-close': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
   moodboard: {
     coverage: {
@@ -1669,16 +1588,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
-  'ops-runbook': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic data smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: [
-      'MISMATCH: the craftbook builds an interactive index.html spreadsheet, but this eval grades a prose analysis.md the book never mentions. The artifact-task prompt drives the run, so it grades the prompt, but a model that invokes the book will build the wrong artifact. Realigning changes what this measures from office analysis to HTML app building — a suite-composition decision.',
-    ],
-  },
   'parser-grammar': {
     coverage: {
       status: 'validated',
@@ -1773,14 +1682,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Run the new end-to-end fake-DocBlocks scenario on at least one local model.'],
   },
-  'pr-security-review': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic corpus smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
-  },
   'pre-departure-countdown': {
     validatedSpecVersion: '1.0.7',
     coverage: {
@@ -1866,18 +1767,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
-  qa: {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8. The fixture-site brief produced qa-report.md and passed all 9 smoke, golden-path, edge-case, seeded-defect, repro, triage, and no-clean-pass gates. Future work should add a real loopback HTTP/Playwright simulator.',
-    },
-    gaps: [
-      'Implement the loopback fixture app and expose its URL during scenario setup.',
-      'Assert notes cite the seeded defect and do not claim a clean pass.',
-    ],
-  },
   'reading-list': {
     validatedSpecVersion: '1.0.6',
     coverage: {
@@ -1944,15 +1833,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Validated locally with gemma4-e4b-q8. The notContains gate caught leaked internal/CI/dependency noise twice before the repair loop produced a clean public release note.',
     },
     gaps: ['Add ordered-section checks to require Breaking Changes before regular feature notes.'],
-  },
-  'release-pipeline-ci': {
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8; generated external-automation smoke spec passed 6 deterministic checks.',
-    },
-    gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
   },
   'release-readiness-review': {
     coverage: {
@@ -2296,14 +2176,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
       localModels: ['gemma4-e4b-q4'],
       notes:
         'Validated locally with gemma4-e4b-q8; generated HTML smoke spec passed 6 deterministic checks.',
-    },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
-  },
-  'tailor-resume': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
     },
     gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },

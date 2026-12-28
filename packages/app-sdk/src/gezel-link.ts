@@ -62,7 +62,10 @@ export interface GezelLink {
   readonly state: GezelLinkState;
   /** Call it when the person asks to connect, and at no other time. */
   connect(): Promise<GezelLinkState>;
-  /** Look now, without ever asking the person. Also finds out that Gezel was closed. */
+  /**
+   * Look now, without ever asking the person. Also finds out that Gezel was closed.
+   * Callers share a look, but none is told that Gezel is away by one that began before they asked.
+   */
   resume(): Promise<GezelLinkState>;
   /** The connection, or null while Gezel is away or the link is off. Cheap to call often. */
   current(): Promise<GezelApp | null>;
@@ -107,6 +110,8 @@ export function createGezelLink(options: GezelLinkOptions): GezelLink {
   let state: GezelLinkState = { status: 'off' };
   let open: Open | null = null;
   let looking: Promise<GezelLinkState> | null = null;
+  /** For those who asked while a look was under way: its answer, or that of one more look. */
+  let lookingAgain: Promise<GezelLinkState> | null = null;
   let lookedAt = 0;
   /** Moves on when the person connects or disconnects, so that an older answer changes nothing. */
   let era = 0;
@@ -214,12 +219,28 @@ export function createGezelLink(options: GezelLinkOptions): GezelLink {
     return attempt(false);
   };
 
-  const resume = (): Promise<GezelLinkState> => {
-    if (isClosed || state.status === 'connecting') return Promise.resolve(state);
+  const joinLook = (): Promise<GezelLinkState> => {
     looking ??= look().finally(() => {
       looking = null;
     });
     return looking;
+  };
+
+  /** Gezel can open just after a look found nothing, and nobody may ask again for a long time. */
+  const lookAfter = async (earlier: Promise<GezelLinkState>): Promise<GezelLinkState> => {
+    const own = era;
+    const found = await earlier.finally(() => {
+      lookingAgain = null;
+    });
+    if (own !== era) return state;
+    return found.status === 'away' ? joinLook() : found;
+  };
+
+  const resume = (): Promise<GezelLinkState> => {
+    if (isClosed || state.status === 'connecting') return Promise.resolve(state);
+    if (!looking) return joinLook();
+    lookingAgain ??= lookAfter(looking);
+    return lookingAgain;
   };
 
   return {
@@ -238,8 +259,9 @@ export function createGezelLink(options: GezelLinkOptions): GezelLink {
 
     async current() {
       if (open && state.status === 'connected') return open.app;
-      if (state.status !== 'away' || Date.now() - lookedAt < retryAfterMs) return null;
-      await resume();
+      if (isClosed || state.status !== 'away') return null;
+      if (Date.now() - lookedAt < retryAfterMs) return null;
+      await joinLook();
       return open?.app ?? null;
     },
 

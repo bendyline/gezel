@@ -1,0 +1,75 @@
+{
+  "craftbookId": "hero-image",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "assets/hero.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1600 900\" width=\"1600\" height=\"900\" preserveAspectRatio=\"xMidYMid slice\">\n  <defs>\n    <linearGradient id=\"sky\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#111C35\"/>\n      <stop offset=\"0.6\" stop-color=\"#1B2A4A\"/>\n      <stop offset=\"1\" stop-color=\"#5B6A86\"/>\n    </linearGradient>\n    <linearGradient id=\"water\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#465674\"/>\n      <stop offset=\"0.35\" stop-color=\"#1B2A4A\"/>\n      <stop offset=\"1\" stop-color=\"#0D1629\"/>\n    </linearGradient>\n    <radialGradient id=\"glow\">\n      <stop offset=\"0\" stop-color=\"#F2A541\" stop-opacity=\"0.85\"/>\n      <stop offset=\"0.35\" stop-color=\"#F2A541\" stop-opacity=\"0.3\"/>\n      <stop offset=\"1\" stop-color=\"#F2A541\" stop-opacity=\"0\"/>\n    </radialGradient>\n    <linearGradient id=\"paper\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#F2A541\"/>\n      <stop offset=\"0.55\" stop-color=\"#FFE3AE\"/>\n      <stop offset=\"1\" stop-color=\"#F2A541\"/>\n    </linearGradient>\n  </defs>\n  <rect width=\"1600\" height=\"500\" fill=\"url(#sky)\"/>\n  <path d=\"M0 470 Q220 425 460 462 T900 448 T1300 440 T1600 456 V505 H0Z\" fill=\"#24345A\"/>\n  <path d=\"M0 490 Q300 465 640 486 T1200 474 T1600 484 V510 H0Z\" fill=\"#172440\"/>\n  <rect y=\"500\" width=\"1600\" height=\"400\" fill=\"url(#water)\"/>\n  <rect y=\"488\" width=\"1600\" height=\"26\" fill=\"#DCE6EA\" opacity=\"0.14\"/>\n  <circle cx=\"1130\" cy=\"560\" r=\"330\" fill=\"url(#glow)\"/>\n  <g fill=\"#F2A541\">\n    <ellipse cx=\"1130\" cy=\"682\" rx=\"62\" ry=\"6\" opacity=\"0.75\"/>\n    <ellipse cx=\"1134\" cy=\"710\" rx=\"48\" ry=\"5\" opacity=\"0.55\"/>\n    <ellipse cx=\"1127\" cy=\"740\" rx=\"36\" ry=\"5\" opacity=\"0.4\"/>\n    <ellipse cx=\"1132\" cy=\"774\" rx=\"24\" ry=\"4\" opacity=\"0.25\"/>\n  </g>\n  <path d=\"M1070 632 Q1270 668 1500 628 Q1460 672 1280 674 Q1120 674 1070 632Z\" fill=\"#0B1222\"/>\n  <path d=\"M1070 632 Q1270 654 1500 628\" fill=\"none\" stroke=\"#F2A541\" stroke-width=\"3\" opacity=\"0.7\"/>\n  <path d=\"M1288 640 Q1290 566 1324 562 Q1358 566 1358 640Z\" fill=\"#0B1222\"/>\n  <circle cx=\"1322\" cy=\"540\" r=\"22\" fill=\"#0B1222\"/>\n  <path d=\"M1222 604 L1420 572\" stroke=\"#0B1222\" stroke-width=\"7\" stroke-linecap=\"round\"/>\n  <path d=\"M1130 640 V606\" stroke=\"#0B1222\" stroke-width=\"5\"/>\n  <rect x=\"1102\" y=\"528\" width=\"56\" height=\"78\" rx=\"20\" fill=\"url(#paper)\"/>\n  <path d=\"M1104 550 H1156 M1102 568 H1158 M1104 586 H1156\" stroke=\"#C97B22\" stroke-width=\"2\" opacity=\"0.6\"/>\n</svg>\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Lantern Paddle | Tidewick Kayaks</title>\n<style>\n  :root { --indigo: #1B2A4A; --amber: #F2A541; --mist: #DCE6EA; }\n  * { box-sizing: border-box; }\n  body { margin: 0; background: var(--indigo); color: var(--mist); font-family: Georgia, \"Times New Roman\", serif; }\n  .hero { position: relative; min-height: 100vh; display: flex; align-items: center; overflow: hidden; }\n  .hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 75% center; }\n  .hero::after { content: \"\"; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(17, 28, 53, 0.55), rgba(17, 28, 53, 0) 55%); }\n  .copy { position: relative; z-index: 1; width: min(46%, 620px); margin-left: 7vw; }\n  h1 { margin: 0 0 1rem; font-size: clamp(2.5rem, 5.5vw, 5rem); line-height: 1.05; color: #fff; }\n  .lede { margin: 0 0 2rem; font-size: 1.25rem; line-height: 1.5; }\n  .cta { display: inline-block; padding: 1rem 2rem; border-radius: 999px; background: var(--amber); color: #111C35; font-weight: bold; font-size: 1.1rem; text-decoration: none; }\n  .cta:hover, .cta:focus-visible { background: #FFC064; outline: 3px solid var(--mist); outline-offset: 3px; }\n  .small { margin: 1rem 0 0; font-size: 0.95rem; }\n  @media (max-width: 700px) {\n    .hero { align-items: flex-start; }\n    .copy { width: auto; margin: 0; padding: 2.5rem 1.5rem; }\n    .hero::after { background: linear-gradient(180deg, rgba(17, 28, 53, 0.6), rgba(17, 28, 53, 0) 60%); }\n  }\n</style>\n</head>\n<body>\n<main>\n  <section class=\"hero\">\n    <img src=\"assets/hero.svg\" alt=\"A kayak on still water at dusk with a glowing paper lantern on its bow\">\n    <div class=\"copy\">\n      <h1>Follow the Lanterns Home</h1>\n      <p class=\"lede\">Four Friday evenings on the water, starting June 4. Just 76 places all season, at $48 per person.</p>\n      <a class=\"cta\" href=\"https://book.example.com/lantern-paddle-2027\">Save My Seat</a>\n      <p class=\"small\">Rain date: to be announced.</p>\n    </div>\n  </section>\n</main>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "assets/hero.png"
+      },
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en-US\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Tidewick Kayaks: evening lantern paddles, summer 2027</title>\n  <style>\n    body {\n      margin: 0;\n      font-family: system-ui, -apple-system, \"Segoe UI\", sans-serif;\n      color: #DCE6EA;\n      background-color: #1B2A4A;\n    }\n    header.banner {\n      min-height: 56.25vw;\n      display: grid;\n      grid-template-columns: 1fr 1fr;\n      align-items: center;\n      background-image: linear-gradient(to right, rgba(27, 42, 74, .6), transparent 50%), url(\"assets/hero.png\");\n      background-size: cover;\n      background-position: right center;\n    }\n    .words { padding: 3rem 2rem 3rem 6vw; }\n    .brand { text-transform: uppercase; letter-spacing: .15em; font-size: .85rem; color: #F2A541; }\n    h1 { font-size: clamp(2.4rem, 5vw, 4.6rem); line-height: 1.08; margin: .5rem 0 1.25rem; color: white; }\n    ul.facts { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; padding: 0; margin: 0 0 2rem; font-size: 1.1rem; }\n    .button { display: inline-block; background: #F2A541; color: #1B2A4A; font-weight: 700; padding: .95rem 1.8rem; border-radius: 8px; text-decoration: none; }\n    .button:focus, .button:hover { background: #ffd08a; }\n    footer { font-size: .9rem; margin-top: 1rem; }\n    @media (max-width: 720px) {\n      header.banner { grid-template-columns: 1fr; min-height: 100vh; align-items: start; background-position: 78% center; }\n      .words { padding: 2rem 1.25rem; }\n    }\n  </style>\n</head>\n<body>\n  <header class=\"banner\">\n    <div class=\"words\">\n      <div class=\"brand\">Tidewick Kayaks Lantern Paddle</div>\n      <h1>Follow the <br>Lanterns Home</h1>\n      <ul class=\"facts\">\n        <li>Opens Fri., Jun 4, 2027</li>\n        <li><strong>4</strong> evenings this season</li>\n        <li><strong>76</strong> seats in total</li>\n        <li><strong>$48.00</strong> each</li>\n      </ul>\n      <a class=\"button\" href=\"https://book.example.com/lantern-paddle-2027\">Save my seat</a>\n      <footer>We haven’t set a rain date yet. We’ll post it here as soon as it’s confirmed.</footer>\n    </div>\n  </header>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Keeps the headline from the original brief",
+      "path": "index.html",
+      "find": "<h1>Follow the Lanterns Home</h1>",
+      "replace": "<h1>Paddle Into the Dark</h1>"
+    },
+    {
+      "note": "Keeps the old button wording",
+      "path": "index.html",
+      "find": ">Save My Seat</a>",
+      "replace": ">Reserve a Spot</a>"
+    },
+    {
+      "note": "Links to the old booking page, which shows last year's trips",
+      "path": "index.html",
+      "find": "https://book.example.com/lantern-paddle-2027",
+      "replace": "https://book.example.com/lantern-paddle"
+    },
+    {
+      "note": "Counts the canceled June 25 evening in the total places",
+      "path": "index.html",
+      "find": "Just 76 places all season",
+      "replace": "Just 100 places all season"
+    },
+    {
+      "note": "Counts the canceled evening as running",
+      "path": "index.html",
+      "find": "Four Friday evenings on the water",
+      "replace": "Five Friday evenings on the water"
+    },
+    {
+      "note": "Uses the old price from the brief",
+      "path": "index.html",
+      "find": "at $48 per person",
+      "replace": "at $42 per person"
+    },
+    {
+      "note": "Uses the old first date, lost to the dock repair",
+      "path": "index.html",
+      "find": "starting June 4.",
+      "replace": "starting May 28."
+    },
+    {
+      "note": "Invents a rain date",
+      "path": "index.html",
+      "find": "Rain date: to be announced.",
+      "replace": "Rain date: Friday, July 9."
+    }
+  ]
+}

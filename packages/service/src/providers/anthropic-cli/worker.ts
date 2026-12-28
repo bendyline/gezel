@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { createLogger, stripMcpPrefix, toolActivityLabel } from '@bendyline/gezel';
+import { AwakeBudget, createLogger, stripMcpPrefix, toolActivityLabel } from '@bendyline/gezel';
 import { SessionResumeError } from '@bendyline/gezel-inference/internal/providers/types';
 import type {
   SessionOpts,
@@ -35,6 +35,13 @@ import { isResumeFailureSignal } from './session.js';
 import { type StreamEvent, parseStreamLine } from './stream-parser.js';
 
 const log = createLogger('anthropic-cli');
+
+/**
+ * Which worker last wrote each `.mcp.json`. A session's workers share one path,
+ * and a stopped one can take seconds to exit: by then the file is its
+ * replacement's, and deleting it left the new CLI without its tools.
+ */
+const mcpConfigWriters = new Map<string, ClaudeWorker>();
 
 /**
  * One long-lived `claude` subprocess pinned to a single chat session.
@@ -135,6 +142,8 @@ export interface WorkerTurnHooks {
   emitToolArgsDelta(name: string, chunk: string, meta?: ToolArgsDeltaMeta): void;
   emitWarning(message: string): void;
   emitUsage(usage: TurnUsage): void;
+  /** The upstream session id, as soon as the CLI reports it. */
+  onSessionId?(id: string): void;
   onToolCall?: (ev: ToolCallEvent) => void | Promise<void>;
   knownSecretValues?: Set<string>;
 }
@@ -185,8 +194,6 @@ export interface ClaudeWorkerOpts {
   onCrash?: (err: Error) => void;
   /** Test seam — defaults to `node:child_process.spawn`. */
   spawnImpl?: typeof nodeSpawn;
-  /** Test seam — defaults to `Date.now`. */
-  now?: () => number;
 }
 
 export interface SendTurnOpts {
@@ -319,15 +326,13 @@ export class ClaudeWorker {
   private stderrSize = 0;
   private lastUsedAtMs: number;
   private readonly idleTimeoutMs: number;
-  private readonly nowFn: () => number;
   private readonly spawn: typeof nodeSpawn;
 
   constructor(private readonly opts: ClaudeWorkerOpts) {
     this.capturedSessionId = opts.initialResumeId ?? null;
     this.idleTimeoutMs = opts.idleTimeoutMs ?? 600_000;
-    this.nowFn = opts.now ?? Date.now;
     this.spawn = opts.spawnImpl ?? nodeSpawn;
-    this.lastUsedAtMs = this.nowFn();
+    this.lastUsedAtMs = Date.now();
   }
 
   // ── Accessors used by the pool ────────────────────────────────────────
@@ -450,7 +455,7 @@ export class ClaudeWorker {
 
     return new Promise<string>((resolve, reject) => {
       const timeoutMs = opts?.timeoutMs ?? TURN_TIMEOUT_DEFAULT_MS;
-      const startedAt = this.nowFn();
+      const startedAt = Date.now();
       const turn: PendingTurn = {
         startedAt,
         hooks,
@@ -490,7 +495,7 @@ export class ClaudeWorker {
       hooks.emitHeartbeat(turn.currentPhase);
       turn.heartbeatTimer = setInterval(() => {
         if (this.pending !== turn) return;
-        const silentMs = this.nowFn() - turn.lastEventAt;
+        const silentMs = Date.now() - turn.lastEventAt;
         if (silentMs >= SILENCE_THRESHOLD_MS) {
           const silentSec = Math.round(silentMs / 1000);
           hooks.emitHeartbeat(`${turn.currentPhase} · silent ${silentSec}s`);
@@ -500,20 +505,15 @@ export class ClaudeWorker {
       }, HEARTBEAT_INTERVAL_MS);
       turn.heartbeatTimer.unref?.();
 
-      // Wallclock-based deadline poll. Node `setTimeout(timeoutMs)`
-      // pauses when macOS suspends the process during sleep, so a
-      // turn started just before sleep won't abort `timeoutMs` later
-      // — the timer effectively re-anchors to wake time and the user
-      // sees a multi-thousand-second hang. setInterval also pauses,
-      // but the first post-wake tick compares `Date.now()` to the
-      // precomputed wallclock `turnDeadline` and aborts within the
-      // poll period.
-      const turnDeadline = this.nowFn() + timeoutMs;
+      // Awake time only: a night's sleep must not end a healthy turn.
+      const turnBudget = new AwakeBudget(timeoutMs);
       turn.timer = setInterval(() => {
         if (this.pending !== turn) return;
-        if (this.nowFn() < turnDeadline) return;
+        if (!turnBudget.expired()) return;
         this.failPendingTurn(
-          new Error(`[anthropic-cli/worker] turn timed out after ${Math.round(timeoutMs / 1000)}s`),
+          new Error(
+            `[anthropic-cli/worker] turn timed out after ${Math.round(timeoutMs / 1000)}s${turnBudget.describeSuspension()}`,
+          ),
           { kill: true, reason: 'turn timeout' },
         );
       }, 2_000);
@@ -637,7 +637,7 @@ export class ClaudeWorker {
   // ── Internals ────────────────────────────────────────────────────────
 
   private markUsed(): void {
-    this.lastUsedAtMs = this.nowFn();
+    this.lastUsedAtMs = Date.now();
   }
 
   private resetIdleTimer(): void {
@@ -836,6 +836,7 @@ export class ClaudeWorker {
       this.opts.context.projectId,
       `${this.opts.context.sessionId}.mcp.json`,
     );
+    mcpConfigWriters.set(path, this);
     return writeRuntimeMcpConfig({ path, servers });
   }
 
@@ -857,6 +858,19 @@ export class ClaudeWorker {
     }
   }
 
+  /** Its server has started (or never will); the next start writes a fresh one. */
+  private removeMcpConfig(): void {
+    const path = this.mcpConfigPath;
+    if (!path || mcpConfigWriters.get(path) !== this) return;
+    mcpConfigWriters.delete(path);
+    try {
+      // Synchronous, so a replacement cannot write the file in between.
+      rmSync(path, { force: true });
+    } catch {
+      /* the next start replaces it */
+    }
+  }
+
   private onChildError(err: Error): void {
     if (this.pending) {
       this.failPendingTurn(err, { kill: false, reason: 'child error' });
@@ -867,8 +881,7 @@ export class ClaudeWorker {
   }
 
   private onChildClose(code: number | null): void {
-    // Its server has started (or never will); the next start writes a fresh one.
-    if (this.mcpConfigPath) void rm(this.mcpConfigPath, { force: true }).catch(() => {});
+    this.removeMcpConfig();
     // Drain any tail line that wasn't terminated with `\n`.
     if (this.stdoutBuffer.length > 0) {
       this.handleStreamLine(this.stdoutBuffer);
@@ -912,15 +925,17 @@ export class ClaudeWorker {
       this.startupAttemptedResumeId &&
       isResumeFailureSignal({ stderr: stderrText, exitCode: code })
     ) {
-      this.capturedSessionId = null;
-      return new SessionResumeError(
-        `[anthropic-cli/worker] session ${this.startupAttemptedResumeId} not found upstream`,
-      );
+      return this.resumeFailure(this.startupAttemptedResumeId);
     }
     const detail = stderrText.trim() || `exit ${code ?? 'null'}`;
     return new Error(
       `[anthropic-cli/worker] claude exited${this.seenFirstResult ? ' mid-conversation' : ' before first turn'}: ${detail.slice(0, 1000)}`,
     );
+  }
+
+  private resumeFailure(resumeId: string): SessionResumeError {
+    this.capturedSessionId = null;
+    return new SessionResumeError(`[anthropic-cli/worker] session ${resumeId} not found upstream`);
   }
 
   private transitionToCrashed(reason: string): void {
@@ -974,6 +989,7 @@ export class ClaudeWorker {
       if (!this.capturedSessionId) {
         this.capturedSessionId = event.sessionId;
       }
+      this.pending?.hooks.onSessionId?.(this.capturedSessionId);
       for (const server of event.mcpServers ?? []) {
         if (/^(failed|error|needs-auth)$/i.test(server.status)) {
           this.pending?.hooks.emitWarning(
@@ -1013,7 +1029,7 @@ export class ClaudeWorker {
     // watchdog — incl. tool-use, tool-result, partial-thinking-delta,
     // etc. The heartbeat tick reads `lastEventAt` to decide whether
     // to annotate its label with "silent Ns".
-    turn.lastEventAt = this.nowFn();
+    turn.lastEventAt = Date.now();
     switch (event.kind) {
       case 'partial-text-delta':
         state.usingPartialStream = true;
@@ -1067,7 +1083,7 @@ export class ClaudeWorker {
         // The same reasoning applies once the posture *is* worth saying:
         // the CLI repeats it every turn until the window rolls, so only
         // a change in posture earns a second banner.
-        const notice = formatRateLimitNotice(event, this.nowFn());
+        const notice = formatRateLimitNotice(event, Date.now());
         if (!notice) {
           this.lastRateLimitKey = null;
           return;
@@ -1117,7 +1133,7 @@ export class ClaudeWorker {
           id: event.id,
           name: event.name,
           input: event.input,
-          startedAt: this.nowFn(),
+          startedAt: Date.now(),
         });
         // Strip Claude CLI's `mcp__<server>__` wire prefix and humanize
         // underscores so the heartbeat names the actual operation (for
@@ -1138,7 +1154,7 @@ export class ClaudeWorker {
       }
       case 'tool-result': {
         const pending = state.pendingTools.get(event.toolUseId);
-        const durationMs = pending ? this.nowFn() - pending.startedAt : 0;
+        const durationMs = pending ? Date.now() - pending.startedAt : 0;
         const toolName = pending?.name ?? 'unknown';
         const args = pending?.input ?? {};
         const errorMessage = event.isError
@@ -1169,13 +1185,25 @@ export class ClaudeWorker {
         return;
       }
       case 'result': {
+        if (
+          !event.success &&
+          !this.seenFirstResult &&
+          this.startupAttemptedResumeId &&
+          isResumeFailureSignal({ stderr: event.errorText ?? '', exitCode: null })
+        ) {
+          this.failPendingTurn(this.resumeFailure(this.startupAttemptedResumeId), {
+            kill: true,
+            reason: 'resume failed',
+          });
+          return;
+        }
         // Mark that we've seen at least one successful turn-completion.
         // From here on, an unexpected close is "mid-conversation crash"
         // rather than "bad startup args / dead resume id" — the
         // classifier in onChildClose branches on this flag.
         this.seenFirstResult = true;
         state.success = event.success;
-        state.finalText = event.finalText;
+        state.finalText = event.finalText ?? (event.success ? undefined : event.errorText);
         state.usage = {
           inputTokens: event.inputTokens + event.cacheReadTokens + event.cacheCreationTokens,
           outputTokens: event.outputTokens,
@@ -1211,13 +1239,13 @@ export class ClaudeWorker {
       // Every recorded window, not just the one this turn happened to
       // report: `TurnUsage.quotaBuckets` replaces the tracker's array
       // wholesale, so sending one window would blank out the other.
-      const quotaBuckets = claudeRateLimitBuckets(this.nowFn());
+      const quotaBuckets = claudeRateLimitBuckets(Date.now());
       turn.hooks.emitUsage(
         buildTurnUsage({
           model: this.opts.model,
           inputTokens: turn.state.usage.inputTokens,
           outputTokens: turn.state.usage.outputTokens,
-          durationMs: this.nowFn() - turn.startedAt,
+          durationMs: Date.now() - turn.startedAt,
           ...(turn.state.usage.cachedInputTokens !== undefined
             ? { cachedInputTokens: turn.state.usage.cachedInputTokens }
             : {}),

@@ -27,7 +27,6 @@ export interface ExternalLlamaServerOptions {
   numCtx?: number;
   includeUsageInStream?: boolean;
   replayReasoningContent?: boolean;
-  visionEnabled?: boolean;
   disableThinkingRequestShape?: DisableThinkingRequestShape;
   reasoningEffortRequestShape?: ReasoningEffortRequestShape;
   streamingIdleMs?: number;
@@ -45,7 +44,6 @@ export type ExternalLlamaSessionOptions = Partial<
     | 'reasoningEffort'
     | 'reasoningAllowanceTokens'
     | 'thinkingOutsideReplyCap'
-    | 'systemPromptLayers'
     | 'volatileContext'
     | 'priorMessages'
     | 'externalTools'
@@ -53,7 +51,6 @@ export type ExternalLlamaSessionOptions = Partial<
     | 'forceDirectFileWork'
     | 'directFileWorkTargetPath'
     | 'profile'
-    | 'activeCraftbookStep'
     | 'tuning'
     | 'terminalToolPolicy'
     | 'bridges'
@@ -103,7 +100,7 @@ export class ExternalLlamaServer {
       numCtx: this.numCtx,
       includeUsageInStream: opts.includeUsageInStream ?? false,
       replayReasoningContent: opts.replayReasoningContent ?? false,
-      visionEnabled: opts.visionEnabled ?? false,
+      visionEnabled: false,
       disableThinkingRequestShape: opts.disableThinkingRequestShape ?? 'chat-template',
       reasoningEffortRequestShape: opts.reasoningEffortRequestShape ?? 'none',
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
@@ -113,7 +110,6 @@ export class ExternalLlamaServer {
       ...(session.thinkingOutsideReplyCap ? { thinkingOutsideReplyCap: true } : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: session.systemMessage,
-      ...(session.systemPromptLayers ? { systemPromptLayers: session.systemPromptLayers } : {}),
       ...(session.volatileContext ? { volatileContext: session.volatileContext } : {}),
       priorMessages: session.priorMessages ?? [],
       bridges: session.bridges ?? NO_TOOLS,
@@ -133,7 +129,6 @@ export class ExternalLlamaServer {
         ? { directFileWorkTargetPath: session.directFileWorkTargetPath }
         : {}),
       ...(session.profile ? { profile: session.profile } : {}),
-      ...(session.activeCraftbookStep ? { activeCraftbookStep: session.activeCraftbookStep } : {}),
       ...(session.tuning ? { tuning: session.tuning } : {}),
       ...(session.terminalToolPolicy ? { terminalToolPolicy: session.terminalToolPolicy } : {}),
     });

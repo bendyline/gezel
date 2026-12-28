@@ -247,8 +247,6 @@ export interface ViewLocationOptions {
 }
 
 export interface ViewLocation {
-  /** This scope's part in the entry the view mounted on — its starting place after Back. */
-  restored: ViewPart | undefined;
   /** For views nested inside this one: pass to {@link ViewLocationScope}. */
   scope: LocationScope | null;
   /**
@@ -270,7 +268,6 @@ export function useViewLocation(name: string, options: ViewLocationOptions): Vie
   const parent = useContext(LocationScopeContext);
   const scope = scopeName(parent, name);
   const live = Boolean(api && parent && isLive(api.history, parent));
-  const restored = useRestoredViewPart(name);
 
   const partRef = useRef(options.part);
   partRef.current = options.part;
@@ -350,10 +347,7 @@ export function useViewLocation(name: string, options: ViewLocationOptions): Vie
     [parent, scope, partKey],
   );
 
-  return useMemo(
-    () => ({ restored, scope: childScope, replaceNext }),
-    [restored, childScope, replaceNext],
-  );
+  return useMemo(() => ({ scope: childScope, replaceNext }), [childScope, replaceNext]);
 }
 
 /** Nests the views rendered inside one that reported a location. */

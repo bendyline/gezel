@@ -1,4 +1,3 @@
-import { fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountStartup as mount } from './screen.js';
 import type { StartupHomeBridge } from './types.js';
@@ -95,80 +94,57 @@ it('keeps the reader and draft usable if saving to the live app fails', async ()
   expect(host.finish).not.toHaveBeenCalled();
 });
 
-describe('the sheet rail', () => {
-  const rail = () => document.querySelector<HTMLButtonElement>('.home-workshop-sheet-rail')!;
-  const band = () => document.querySelector<HTMLElement>('.home-workshop-greeting')!;
-  const sheet = () => document.querySelector<HTMLElement>('.home-workshop-intro-sheet')!;
-  const rolledUp = () => band().classList.contains('home-workshop-greeting-collapsed');
+it('opens on the greeting, which has something to read before Gezel is ready', () => {
+  const host = bridge();
+  mountStartup(host);
+  expect(document.getElementById('startup-tab-greeting')).toHaveAttribute('aria-selected', 'true');
+  const panel = document.querySelector<HTMLElement>('.home-workshop-panel')!;
+  expect(panel.hidden).toBe(false);
+  expect(panel).toHaveTextContent('Tip of the day');
+  expect(document.getElementById('startup-chat')!.inert).toBe(true);
+  expect(host.save).not.toHaveBeenCalled();
+});
 
-  it('rolls the sheet up, and a tab opens it again on that tab', () => {
-    const host = bridge();
-    mountStartup(host);
-    rail().click();
-    expect(rolledUp()).toBe(true);
-    expect(sheet().inert).toBe(true);
-    expect(window.__GEZEL_STARTUP__!.state().tab).toBe('chat');
-    expect(host.save).toHaveBeenLastCalledWith(expect.objectContaining({ tab: 'chat' }));
+describe('the Chat tab', () => {
+  const chat = () => document.getElementById('startup-chat')!;
+  const panel = () => document.querySelector<HTMLElement>('.home-workshop-panel')!;
 
-    document.getElementById('startup-tab-tour')!.click();
-    expect(rolledUp()).toBe(false);
-    expect(sheet().inert).toBe(false);
-    expect(window.__GEZEL_STARTUP__!.state().tab).toBe('tour');
-    expect(document.getElementById('startup-tab-tour')).toHaveAttribute('aria-expanded', 'true');
+  it('shows a placeholder conversation above the composer', () => {
+    mountStartup(bridge());
+    document.getElementById('startup-tab-chat')!.click();
+    expect(document.getElementById('startup-tab-chat')).toHaveAttribute('aria-selected', 'true');
+    expect(chat().inert).toBe(false);
+    expect(panel().hidden).toBe(true);
+    expect(chat().querySelectorAll('.startup-bubble .startup-placeholder-line').length).toBe(13);
+    expect(chat().querySelectorAll('.startup-bubble-user')).toHaveLength(3);
+    // The lines are decoration; "Opening Gezel" is what is said.
+    expect(chat().querySelector('.startup-messages')).toHaveAttribute('aria-hidden', 'true');
+    expect(chat().querySelector('.startup-composer output')).toHaveTextContent('Opening Gezel');
   });
 
-  it('rolls up when the open tab is chosen again', () => {
-    mountStartup(bridge());
-    const greeting = document.getElementById('startup-tab-greeting')!;
-    greeting.click();
-    expect(rolledUp()).toBe(true);
-    expect(greeting).toHaveAttribute('aria-expanded', 'false');
-    greeting.click();
-    expect(rolledUp()).toBe(false);
+  it('gives way to another tab, and comes back', () => {
+    const host = bridge();
+    mountStartup(host);
+    document.getElementById('startup-tab-chat')!.click();
+    expect(chat().inert).toBe(false);
+    expect(panel().hidden).toBe(true);
+    expect(host.save).toHaveBeenLastCalledWith(expect.objectContaining({ tab: 'chat' }));
+
+    document.getElementById('startup-tab-greeting')!.click();
+    expect(chat().inert).toBe(true);
+    expect(panel().hidden).toBe(false);
     expect(window.__GEZEL_STARTUP__!.state().tab).toBe('greeting');
   });
 
-  it('hands a rolled-up sheet to the live Home as the conversation', async () => {
+  it('hands over as the conversation, with no copy to hold in place', async () => {
     vi.useFakeTimers();
     mountStartup(bridge());
-    rail().click();
+    document.getElementById('startup-tab-chat')!.click();
+    expect(window.__GEZEL_STARTUP__!.reading()).toBeEmptyDOMElement();
     const accept = vi.fn(async () => {});
     window.__GEZEL_STARTUP__!.connect(accept);
     await vi.runAllTimersAsync();
     expect(accept).toHaveBeenCalledWith(expect.objectContaining({ tab: 'chat' }));
-  });
-
-  function pull(lift: number, end: 'pointerUp' | 'pointerCancel' = 'pointerUp') {
-    mountStartup(bridge());
-    sheet().getBoundingClientRect = () => ({ height: 400 }) as DOMRect;
-    fireEvent.pointerDown(rail(), { button: 0, pointerId: 1, clientY: 500 });
-    fireEvent.pointerMove(rail(), { pointerId: 1, clientY: 500 - lift / 2 });
-    const midway = sheet().style.height;
-    const dragging = sheet().hasAttribute('data-dragging');
-    fireEvent.pointerMove(rail(), { pointerId: 1, clientY: 500 - lift });
-    fireEvent[end](rail(), { pointerId: 1, clientY: 500 - lift });
-    fireEvent.click(rail());
-    return { midway, dragging };
-  }
-
-  it('follows the pointer, then rolls up when let go past a quarter of the sheet', () => {
-    const { midway, dragging } = pull(120);
-    expect(midway).toBe('340px');
-    expect(dragging).toBe(true);
-    expect(rolledUp()).toBe(true);
-    expect(sheet().style.height).toBe('');
-    expect(sheet().hasAttribute('data-dragging')).toBe(false);
-  });
-
-  it('drops back open when let go short of it, without the click rolling it up', () => {
-    pull(80);
-    expect(rolledUp()).toBe(false);
-    expect(sheet().style.height).toBe('');
-  });
-
-  it('drops back open when the pointer is taken away', () => {
-    pull(200, 'pointerCancel');
-    expect(rolledUp()).toBe(false);
   });
 });
 
@@ -187,7 +163,7 @@ describe('the frame it draws', () => {
     const rail = document.querySelector('.startup-sidebar')!;
     expect(
       [...rail.querySelectorAll('.app-sidebar-item-label')].map((label) => label.textContent),
-    ).toEqual(['Home ', 'Projects', 'Documents', 'Crew', 'More', 'Knowledge', 'Settings']);
+    ).toEqual(['Home', 'Projects', 'Documents', 'Crew', 'More', 'Knowledge', 'Settings']);
     expect(rail.querySelector('.startup-navigation-rest')?.hasAttribute('inert')).toBe(true);
     expect(document.querySelector('.startup-loading-line')).toHaveTextContent('Opening Gezel');
     expect(document.querySelector('.startup-composer')).not.toBeNull();
@@ -224,28 +200,54 @@ describe('the frame it draws', () => {
     expect(side()).toBe('right');
   });
 
-  it('shows the live tabs: Night shift only with a night to read about, and Create', () => {
+  it('shows the live tabs, with Night shift only when there is a night to read about', () => {
+    vi.useFakeTimers({ now: new Date('2026-11-10T08:00:00Z') });
     mountStartup(bridge());
     const tabs = () =>
       [...document.querySelectorAll('.home-workshop-tab')].map((tab) => tab.textContent);
-    expect(tabs().slice(1)).toEqual(['Create', 'Help']);
-    document.body.replaceChildren();
-    const host = bridge();
-    host.snapshot = {
-      version: 1,
-      savedAt: '2026-11-10T08:00:00Z',
-      meester: { id: 'vanya', name: 'Vanya' },
-      theme: 'system',
-      sidebar: 'right',
-      status: null,
-      lastMessage: null,
-      night: { windowEnd: '2026-11-10T06:00:00Z', completed: 2, reports: [] },
+    expect(tabs()).toEqual([
+      expect.stringMatching(/^Good /),
+      'Chat',
+      'Recent work',
+      'Create',
+      'Help',
+    ]);
+    const saved = (windowEnd: string, completed: number) => {
+      document.body.replaceChildren();
+      const host = bridge();
+      host.snapshot = {
+        version: 1,
+        savedAt: '2026-11-10T08:00:00Z',
+        meester: { id: 'vanya', name: 'Vanya' },
+        theme: 'system',
+        sidebar: 'right',
+        status: null,
+        lastMessage: null,
+        night: { windowEnd, completed, reports: [] },
+      };
+      mountStartup(host);
     };
-    mountStartup(host);
-    expect(tabs().slice(1)).toEqual(['Night shift', 'Create', 'Help']);
+    // Live Home offers neither, so a tab here would vanish at the handover and
+    // move every tab after it.
+    saved('2026-11-09T06:00:00Z', 2);
+    expect(tabs()).not.toContain('Night shift');
+    saved('2026-11-10T06:00:00Z', 0);
+    expect(tabs()).not.toContain('Night shift');
+
+    saved('2026-11-10T06:00:00Z', 2);
+    expect(tabs()).toEqual([
+      expect.stringMatching(/^Good /),
+      'Chat with Vanya',
+      'Night shift',
+      'Recent work',
+      'Create',
+      'Help',
+    ]);
+    // The Chat tab names the Meester, so the row beside it does not.
+    expect(document.querySelector('.app-sidebar-home')).toHaveTextContent(/^Home$/);
   });
 
-  it('draws the welcome for a home nobody has used yet, with no greeting sheet', () => {
+  it('draws the welcome for a home nobody has used yet, with no tabs', () => {
     const host = bridge();
     host.snapshot = {
       version: 1,
@@ -260,9 +262,52 @@ describe('the frame it draws', () => {
     };
     mountStartup(host);
     expect(document.getElementById('startup-home')?.dataset.shape).toBe('welcome');
-    expect(document.querySelector<HTMLElement>('.home-workshop-greeting')?.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.home-workshop-tabbar')?.hidden).toBe(true);
+    // The welcome is a conversation, whatever tab a launch starts on.
+    expect(document.getElementById('startup-chat')!.inert).toBe(false);
+    document.querySelector<HTMLElement>('.app-sidebar-home')!.click();
+    expect(window.__GEZEL_STARTUP__!.state().tab).toBe('chat');
     expect(document.querySelector('.startup-welcome .meester-welcome-title')).toHaveTextContent(
       "I'm Vanya — I run things here.",
     );
+    expect(document.querySelectorAll('.startup-placeholder-cards > span')).toHaveLength(4);
+  });
+
+  it('draws the first launch before there is a Meester: an empty plank and one key', () => {
+    const host = bridge();
+    host.snapshot = {
+      version: 1,
+      savedAt: '2026-11-10T08:00:00Z',
+      meester: null,
+      welcome: true,
+      theme: 'system',
+      sidebar: 'left',
+      status: null,
+      lastMessage: null,
+      night: null,
+    };
+    mountStartup(host);
+    expect(document.querySelector('.startup-messages')).toBeNull();
+    expect(document.querySelector('.app-sidebar-home')).toHaveTextContent('Get started');
+    expect(document.querySelector('.meester-welcome-title')).toHaveTextContent(/^Good \w+\.$/);
+    expect(document.querySelector('.meester-welcome-figure .home-workshop-shelf')).not.toBeNull();
+    expect(document.querySelector('.startup-placeholder-key')).not.toBeNull();
+    expect(document.querySelector('.startup-placeholder-cards')).toBeNull();
+  });
+
+  it('says plain Chat while the Meester has no name of their own', () => {
+    const host = bridge();
+    host.snapshot = {
+      version: 1,
+      savedAt: '2026-11-10T08:00:00Z',
+      meester: { id: 'vanya', name: 'meester' },
+      theme: 'system',
+      sidebar: 'left',
+      status: null,
+      lastMessage: null,
+      night: null,
+    };
+    mountStartup(host);
+    expect(document.getElementById('startup-tab-chat')).toHaveTextContent(/^Chat$/);
   });
 });

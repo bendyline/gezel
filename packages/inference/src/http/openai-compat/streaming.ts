@@ -64,7 +64,7 @@ export interface NonStreamingChatResult {
  * which clamps every reply to 1,024 tokens: measured against the caller's
  * larger cap, its cut-off replies read as `stop`.
  */
-function inferFinishReason(
+export function inferFinishReason(
   hasToolCalls: boolean,
   usage: TurnUsage | null,
   lengthCapTokens: number | undefined,

@@ -37,6 +37,9 @@
  *      global default becomes a decision someone wrote down, instead of
  *      what you get by not thinking about it. This is exactly the rule
  *      MLX violated: six sibling builders injected, its own never did.
+ *      A provider built outside a builder module is listed in
+ *      BUILT_ELSEWHERE, or this rule never sees it: Ollama was, and its
+ *      "wait 15 minutes for the first word" setting gave up after 5.
  */
 
 import { readFile, readdir } from 'node:fs/promises';
@@ -58,6 +61,11 @@ const AGENT_ALLOWLIST = new Map([
     'pins a self-signed LAN cert; needs its own Agent with a custom TLS verifier',
   ],
 ]);
+
+/** Engine providers constructed outside a `*factory.ts` / `build-provider.ts`. */
+const BUILT_ELSEWHERE = [
+  { path: 'packages/service/src/chat/manager.ts', construct: 'new OllamaProvider({' },
+];
 
 async function walk(directory) {
   const files = [];
@@ -111,6 +119,19 @@ for (const file of (
       '    If the 300s cap is correct (a remote API, a download), say so at the top',
       '    of the file: // patient-fetch-exempt: <reason>',
     ].join('\n'),
+  );
+}
+
+for (const { path, construct } of BUILT_ELSEWHERE) {
+  const source = await readFile(resolve(root, path), 'utf8');
+  const start = source.indexOf(construct);
+  if (start >= 0 && source.slice(start, source.indexOf('});', start)).includes('patientFetch(')) {
+    continue;
+  }
+  failures.push(
+    start < 0
+      ? `${path}: no longer contains '${construct}'. Update BUILT_ELSEWHERE in this script.`
+      : `${path}: '${construct}' must pass 'fetchImpl: patientFetch()'.`,
   );
 }
 

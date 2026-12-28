@@ -213,6 +213,46 @@ describe('ChatComposer keyboard hints', () => {
     await waitFor(() => expect(api.sendToChatSession).toHaveBeenCalledTimes(1));
   });
 
+  it('hands a fresh draft that starts with "> " to the terminal', () => {
+    const onTerminalEscape = vi.fn();
+    render(
+      <ChatComposer
+        gezelId="tomas"
+        gezelName="Tomas"
+        projectId="default"
+        sessionId="session-1"
+        onTerminalEscape={onTerminalEscape}
+      />,
+    );
+    const editor = screen.getByLabelText('Message');
+
+    // What Squisq reports for the two keys: an escaped `>`, then an empty quote.
+    fireEvent.change(editor, { target: { value: '\\>\n' } });
+    expect(onTerminalEscape).not.toHaveBeenCalled();
+    fireEvent.change(editor, { target: { value: '>\n' } });
+
+    expect(onTerminalEscape).toHaveBeenCalledExactlyOnceWith('');
+  });
+
+  it('keeps a quote added to a started draft in chat', () => {
+    const onTerminalEscape = vi.fn();
+    render(
+      <ChatComposer
+        gezelId="tomas"
+        gezelName="Tomas"
+        projectId="default"
+        sessionId="session-1"
+        onTerminalEscape={onTerminalEscape}
+      />,
+    );
+    const editor = screen.getByLabelText('Message');
+
+    fireEvent.change(editor, { target: { value: 'quote this' } });
+    fireEvent.change(editor, { target: { value: '> quote this\n' } });
+
+    expect(onTerminalEscape).not.toHaveBeenCalled();
+  });
+
   it('leaves Enter alone outside the typing surface', () => {
     render(
       <ChatComposer gezelId="tomas" gezelName="Tomas" projectId="default" sessionId="session-1" />,

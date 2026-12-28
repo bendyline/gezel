@@ -110,11 +110,6 @@ export class InputStagingManager {
     return join(this.stagingRoot(projectId), stagingId);
   }
 
-  /** Absolute folder the uploaded files land in. */
-  filesDir(projectId: string, stagingId: string): string {
-    return join(this.areaDir(projectId, stagingId), FILES_DIR);
-  }
-
   async create(
     projectId: string,
     args: { craftbookId: string; param: string; label?: string; spec: CraftbookParamInput },

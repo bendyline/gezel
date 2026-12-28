@@ -1,5 +1,3 @@
-import { readChatTemplate } from './reasoning-stream.js';
-
 /**
  * Inkling 2's output format, translated into shapes the MLX turn loop already
  * reads.
@@ -199,15 +197,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Exposed for tests: whether a chat template renders Inkling's message format. */
+/** Whether a chat template renders Inkling's message format. */
 export function templateTextUsesInklingMessages(template: string): boolean {
   return (
     template.includes('<|message_model|>') && template.includes('<|content_invoke_tool_json|>')
   );
-}
-
-/** Whether the model in `modelDir` speaks Inkling's message format. Read once per provider build. */
-export function modelUsesInklingMessages(modelDir: string): boolean {
-  const template = readChatTemplate(modelDir);
-  return template !== undefined && templateTextUsesInklingMessages(template);
 }

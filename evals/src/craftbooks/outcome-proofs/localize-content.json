@@ -1,0 +1,68 @@
+{
+  "craftbookId": "localize-content",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "localized.md",
+        "content": "# PerchCam: die Futterstation, die ihre Vögel kennt\n\nFutter einfüllen, mit einer Tasse Kaffee zurücklehnen und von PerchCam erfahren, wer gerade zu Besuch war: Die Kamera erkennt mehr als 1.200 Vogelarten und schickt die schönsten Aufnahmen an die Flockbook-App auf Ihrem Smartphone.\n\n## Zwei Größen, eine App\n\n- **PerchCam** ist die Futterstation für den Garten. Sie fasst 1,2 kg Futter, genug für etwa eine Woche.\n- **PerchCam Mini** ist die Futterstation für Balkon und Fensterbank. Sie passt auch dorthin, wo wenig Platz ist.\n\n| | PerchCam | PerchCam Mini |\n|---|---|---|\n| Füllmenge | 1,2 kg | 0,5 kg |\n| Höhe | 30 cm | 20 cm |\n| Einsetzbar bis | −15 °C | −10 °C |\n| Akkulaufzeit | 60 Tage | 45 Tage |\n| Preis | 149 € | 89 € |\n\n## Wer früh bestellt, spart\n\nBestellen Sie bis zum 26. Februar 2027 vor und Sie erhalten PerchCam und PerchCam Mini zusammen für 219 €. Das sind 19 € weniger als beim Einzelkauf. Alle Vorbestellungen werden am 8. März 2027 verschickt.\n\n## In drei Schritten startklar\n\n1. Laden Sie den Akku auf und füllen Sie die Futterstation.\n2. Öffnen Sie Flockbook und tippen Sie auf **Add feeder**.\n3. Verbinden Sie sich mit dem WLAN `PERCH-SETUP` und folgen Sie den Anweisungen.\n\nSie kommen nicht weiter? Unsere [Einrichtungsanleitung](https://example.com/perchcam/setup) führt Sie Schritt für Schritt durch die Installation.\n"
+      }
+    ],
+    [
+      {
+        "path": "localized.md",
+        "content": "# Lernen Sie PerchCam kennen – die Futterstation, die weiß, wer bei ihr landet\n\nStreuen Sie etwas Futter hinein, genießen Sie Ihren Kaffee und lassen Sie sich von PerchCam verraten, wer vorbeigeschaut hat. Die Kamera unterscheidet über 1.200 Arten und sendet die besten Bilder direkt in die App Flockbook auf Ihrem Handy.\n\n## Zwei Größen – eine App\n\n- **PerchCam** ist die Futterstation für Ihren Garten. Mit 1.200 g Futter reicht eine Füllung ungefähr eine Woche.\n- **PerchCam Mini** ist die Futterstation für Balkone und Fensterbänke. Sie findet selbst auf engem Raum Platz.\n\n| | **PerchCam** | **PerchCam Mini** |\n|:---|---:|---:|\n| **Füllmenge** | 1.200 g | 500 g |\n| **Höhe** | 30 cm | 20 cm |\n| **Betriebstemperatur** | ab -15 °C | ab -10 °C |\n| **Akkulaufzeit** | 60 Tage | 45 Tage |\n| **Preis** | 149,00 € | 89,00 € |\n\n## Der frühe Vogel spart\n\nWenn Sie bis einschließlich 26.02.2027 vorbestellen, bekommen Sie PerchCam und PerchCam Mini im Doppelpack für 219,00 €. Gegenüber dem Einzelkauf sparen Sie 19,00 €. Der Versand aller Vorbestellungen erfolgt am 08.03.2027.\n\n## In drei Schritten einsatzbereit\n\n1. Akku aufladen und Futterstation befüllen.\n2. Flockbook öffnen und auf **Add feeder** tippen.\n3. Mit dem WLAN-Netz `PERCH-SETUP` verbinden und den Anweisungen folgen.\n\nEs hakt irgendwo? In unserer [Anleitung zur Einrichtung](https://example.com/perchcam/setup) finden Sie Hilfe zu jedem Schritt.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses PerchCam's price from the first email, which the second email replaces",
+      "path": "localized.md",
+      "find": "| Preis | 149 € | 89 € |",
+      "replace": "| Preis | 139 € | 89 € |"
+    },
+    {
+      "note": "Carries over the American saving instead of working it out from the German prices",
+      "path": "localized.md",
+      "find": "Das sind 19 € weniger",
+      "replace": "Das sind 29 € weniger"
+    },
+    {
+      "note": "Reads the US date 03/08/2027 as day first",
+      "path": "localized.md",
+      "find": "am 8. März 2027",
+      "replace": "am 3. August 2027"
+    },
+    {
+      "note": "Keeps the US preorder deadline and misses the two extra weeks",
+      "path": "localized.md",
+      "find": "bis zum 26. Februar 2027",
+      "replace": "bis zum 12. Februar 2027"
+    },
+    {
+      "note": "Takes the capacity of the discontinued PerchCam Classic",
+      "path": "localized.md",
+      "find": "| Füllmenge | 1,2 kg | 0,5 kg |",
+      "replace": "| Füllmenge | 0,9 kg | 0,5 kg |"
+    },
+    {
+      "note": "Uses the word legal has ruled out in the main heading",
+      "path": "localized.md",
+      "find": "die Futterstation, die ihre Vögel kennt",
+      "replace": "das Futterhaus, das seine Vögel kennt"
+    },
+    {
+      "note": "Translates the button, although the app is English only",
+      "path": "localized.md",
+      "find": "**Add feeder**",
+      "replace": "**Futterstation hinzufügen**"
+    },
+    {
+      "note": "Translates the US shipping paragraph instead of leaving it out",
+      "path": "localized.md",
+      "find": "Alle Vorbestellungen werden am 8. März 2027 verschickt.",
+      "replace": "Alle Vorbestellungen werden am 8. März 2027 verschickt.\n\nDer Versand ist innerhalb der 48 zusammenhängenden US-Bundesstaaten kostenlos. Bestellungen nach Alaska und Hawaii kosten pauschal 15 $."
+    }
+  ]
+}

@@ -358,18 +358,6 @@ export async function rankProjectsForGezel(
 }
 
 /**
- * The single-best project for a gezel — the one a Meester-chat `@mention`
- * should land in. Same ranking as {@link rankProjectsForGezel}; we just
- * take the head, with one wrinkle: `fallback` is acceptable as a final
- * resort but the caller may prefer to skip it (e.g. when the heuristic
- * runs from project chat where falling back to `default` would be wrong).
- */
-export async function pickProjectForGezel(store: Store, gezelId: string): Promise<string> {
-  const ranked = await rankProjectsForGezel(store, gezelId);
-  return ranked[0]?.projectId ?? DEFAULT_PROJECT_ID;
-}
-
-/**
  * Filter the derived roster with a (usually short) client-supplied query.
  * Case-insensitive match against name and role; falls back to returning
  * everything when the query is empty. Keeps the grouped order so the UI

@@ -143,11 +143,9 @@ function KeyTray<T extends string>({
 export function CameraSetupPanel({
   form,
   onChange,
-  showName = true,
 }: {
   form: CameraForm;
   onChange: (next: CameraForm) => void;
-  showName?: boolean;
 }) {
   const [cameras, setCameras] = useState<CameraDevice[] | null>(null);
   const [discoveryError, setDiscoveryError] = useState('');
@@ -281,21 +279,19 @@ export function CameraSetupPanel({
       ) : null}
       {testError ? <p className="error small">{testError}</p> : null}
 
-      {showName ? (
-        <div className="gz-connector-field">
-          <label className="gz-connector-field-label" htmlFor="camera-setup-name">
-            Name
-          </label>
-          <span className="gz-connector-field-control">
-            <input
-              id="camera-setup-name"
-              value={form.displayName}
-              placeholder="Mud room"
-              onChange={(e) => set('displayName', e.target.value)}
-            />
-          </span>
-        </div>
-      ) : null}
+      <div className="gz-connector-field">
+        <label className="gz-connector-field-label" htmlFor="camera-setup-name">
+          Name
+        </label>
+        <span className="gz-connector-field-control">
+          <input
+            id="camera-setup-name"
+            value={form.displayName}
+            placeholder="Mud room"
+            onChange={(e) => set('displayName', e.target.value)}
+          />
+        </span>
+      </div>
 
       <div className="camera-setup-group">
         <span className="gz-connector-field-label">What to keep</span>

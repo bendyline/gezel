@@ -99,6 +99,17 @@ function decodeEntities(text: string): string {
   });
 }
 
+/**
+ * An HTML source with its character references read as the characters a person
+ * sees, except the two that would turn quoted markup into real tags. "Harbor
+ * &amp; Finch" is correct HTML for the name a check looks for.
+ */
+export function withReadableEntities(html: string): string {
+  return html.replace(/&(?!(?:lt|gt|#0*60|#0*62|#x0*3c|#x0*3e);)[#\w]+;/gi, (entity) =>
+    decodeEntities(entity),
+  );
+}
+
 function attribute(attrs: string, name: string): string | null {
   for (const match of attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
     if (match[1]!.toLowerCase() === name)

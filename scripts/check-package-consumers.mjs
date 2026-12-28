@@ -75,7 +75,10 @@ if (tarballDirFlag !== -1 && !process.argv[tarballDirFlag + 1]) {
 // speech runtime (78 MiB: both iOS slices and the Android AAR) took it to 1018.0 MiB.
 // The 1.3.8 set measured 1078.0 MiB; the CLI's pinned pnpm (21.4 MiB), which
 // gives npm installs the pnpm the desktop app bundles, brings it near 1100.
-const MAX_NODE_MODULES_BYTES = 1150 * 1024 * 1024;
+// Squisq 2.15's Mermaid 12 took the 1.3.13 rehearsal to 1297.1 MiB: Mermaid 12
+// is 125 MiB unpacked, and docblocks-cli 2.8.5 still installs Mermaid 11 (80 MiB)
+// beside it. Lower this again once docblocks-cli ships on Mermaid 12.
+const MAX_NODE_MODULES_BYTES = 1350 * 1024 * 1024;
 
 function validateArgs(args) {
   for (let index = 0; index < args.length; index += 1) {
@@ -1240,9 +1243,7 @@ console.log('\npacked-consumer checks passed');
  * result without node-pty. The explicit opt-in pass runs a real PTY command on
  * macOS. Uses the mock provider so no credentials and no network are involved.
  */
-async function daemonSmoke(consumerDir, opts = {}) {
-  const pty = opts.pty ?? 'available';
-  const expectedVersion = opts.expectedVersion;
+async function daemonSmoke(consumerDir, { pty, expectedVersion }) {
   const home = mkdtempSync(join(tmpdir(), 'gezel-consumer-home-'));
   const entry = join(
     consumerDir,

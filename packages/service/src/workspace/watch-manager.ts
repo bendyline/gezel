@@ -32,9 +32,7 @@ export interface WorkspaceWatchManagerOptions {
   indexManager: Pick<WorkspaceIndexManager, 'refresh'>;
   /** Rebuild project MCP bridges when an approved project config changes. */
   onProjectMcpConfigChanged?: (projectId: string) => void | Promise<void>;
-  maxWatched?: number;
   debounceMs?: number;
-  reconcileIntervalMs?: number;
   /** Wait after `start()` before the first reconcile attaches watchers. */
   startupDelayMs?: number;
   /** Told each project a watcher attaches to: from then on, outside changes land promptly. */
@@ -71,9 +69,7 @@ export class WorkspaceWatchManager {
   private readonly store: Store;
   private readonly indexManager: Pick<WorkspaceIndexManager, 'refresh'>;
   private readonly onProjectMcpConfigChanged?: (projectId: string) => void | Promise<void>;
-  private readonly maxWatched: number;
   private readonly debounceMs: number;
-  private readonly reconcileIntervalMs: number;
   private readonly startupDelayMs: number;
   private readonly onWatching?: (projectId: string) => void;
   private readonly pinnedProjects: () => string[];
@@ -94,9 +90,7 @@ export class WorkspaceWatchManager {
     this.store = opts.store;
     this.indexManager = opts.indexManager;
     this.onProjectMcpConfigChanged = opts.onProjectMcpConfigChanged;
-    this.maxWatched = opts.maxWatched ?? MAX_WATCHED;
     this.debounceMs = opts.debounceMs ?? DEBOUNCE_MS;
-    this.reconcileIntervalMs = opts.reconcileIntervalMs ?? RECONCILE_INTERVAL_MS;
     this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
     this.onWatching = opts.onWatching;
     this.pinnedProjects = opts.pinnedProjects ?? (() => []);
@@ -112,7 +106,7 @@ export class WorkspaceWatchManager {
     unref(this.startupTimer);
     this.reconcileTimer = setInterval(() => {
       void this.reconcile().catch((err) => log.warn(`reconcile failed: ${describe(err)}`));
-    }, this.reconcileIntervalMs);
+    }, RECONCILE_INTERVAL_MS);
     unref(this.reconcileTimer);
   }
 
@@ -142,7 +136,7 @@ export class WorkspaceWatchManager {
     // Pins take their slots first; the MRU fills what is left, so pinning
     // never silently costs the user a watcher on the project they are in.
     const pinned = this.pinnedProjects();
-    const wanted = [...new Set([...pinned, ...mru])].slice(0, this.maxWatched + pinned.length);
+    const wanted = [...new Set([...pinned, ...mru])].slice(0, MAX_WATCHED + pinned.length);
 
     for (const [projectId, entry] of [...this.watchers]) {
       const stillWanted = wanted.includes(projectId);

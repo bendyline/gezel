@@ -2,15 +2,8 @@ import type { StartupHomeView } from '@bendyline/gezel';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { type Root, createRoot } from 'react-dom/client';
-import { greetingForHour } from '../views/home/greeting.js';
-import { RAIL_DRAG_SLOP_PX, railDragHeight, railRollsUp } from '../views/home/sheet-rail.js';
-import {
-  StartupComposerFrame,
-  StartupNavigation,
-  StartupPlaceholder,
-  StartupTitlebar,
-  StartupWelcome,
-} from './Chrome.js';
+import { givenMeesterName, greetingForHour, isNightWorthReading } from '../views/home/greeting.js';
+import { StartupConversation, StartupNavigation, StartupTitlebar } from './Chrome.js';
 import { StartupReading } from './Reading.js';
 import type { StartupHomeBridge } from './types.js';
 import './startup.css';
@@ -48,11 +41,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
   // the theme from here too: at night the bar is a deeper sage, and the
   // window controls main paints beside it must match from the first frame.
   window.__GEZEL__?.setNativeTheme?.(snapshot?.theme ?? 'system');
-  const view: StartupHomeView = {
-    ...bridge.state,
-    tab: bridge.state.tab === 'chat' ? ('greeting' as const) : bridge.state.tab,
-    focused: false,
-  };
+  const view: StartupHomeView = { ...bridge.state, focused: false };
   let busy = false;
   let accept: ((state: StartupHomeView) => Promise<void>) | undefined;
   const hour = new Date().getHours();
@@ -73,39 +62,36 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
   header.append(right);
   root.append(header);
 
-  // A home nobody has used yet opens on the Meester's welcome, with no
-  // greeting tabs or sheet above it, so this screen draws that shape instead.
+  // A home nobody has used yet opens on the Meester's welcome, in the chat
+  // and with no tabs above it, so this screen draws that shape instead.
   const welcome = snapshot?.welcome === true;
   root.dataset.shape = welcome ? 'welcome' : 'workshop';
+  if (welcome) view.tab = 'chat';
   const layout = element('div', 'app-body');
   layout.dataset.view = 'home';
   const pane = element('main', 'app-main');
   const main = element('div', 'home-workshop');
   const stage = element('div', 'home-workshop-stage');
-  const band = element('div', 'home-workshop-greeting');
-  const top = element('div', 'home-workshop-greeting-top');
+  const tabbar = element('div', 'home-workshop-tabbar');
   const tabs = element('div', 'home-workshop-tabs');
   tabs.setAttribute('role', 'tablist');
-  tabs.setAttribute('aria-label', 'Meester intro');
-  top.append(tabs);
-  const sheet = element('div', 'home-workshop-intro-sheet');
+  tabs.setAttribute('aria-label', 'Home');
+  tabbar.append(tabs);
+  tabbar.hidden = welcome;
+  // Where the conversation and the composer will stand: what is coming, in
+  // motion, and the composer's frame.
+  const chat = element('section', 'startup-chat');
+  chat.id = 'startup-chat';
+  chat.setAttribute('role', welcome ? 'region' : 'tabpanel');
+  chat.setAttribute('aria-label', 'Chat');
+  const chatRoot = createRoot(chat);
+  const panel = element('div', 'home-workshop-panel');
   const content = element('section', 'home-workshop-greeting-cols startup-reading');
   content.id = 'startup-reading';
   content.setAttribute('role', 'tabpanel');
   content.tabIndex = 0;
-  const rail = element('button', 'home-workshop-sheet-rail');
-  rail.type = 'button';
-  rail.title = 'Roll up';
-  rail.setAttribute('aria-label', 'Roll up the greeting');
-  sheet.append(content, rail);
-  band.append(top, sheet);
-  // Where the conversation and the composer will stand: what is coming, in
-  // motion, and the composer's frame. A faint spinner and "Loading" at 40%
-  // ink sat here, easy to miss under a page that was about to change.
-  const loading = element('div', 'startup-loading');
-  const loadingRoot = createRoot(loading);
-  if (welcome) band.hidden = true;
-  stage.append(band, loading);
+  panel.append(content);
+  stage.append(tabbar, chat, panel);
   main.append(stage);
   pane.append(main);
   const sidebar = element('aside', 'app-sidebar startup-sidebar');
@@ -118,12 +104,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
   layout.append(sidebar, pane);
   root.append(layout);
 
-  // A rolled-up sheet is handed over as the conversation tab, which the live
-  // Home opens rolled up. Each launch still opens the sheet.
-  let collapsed = false;
-  function current(): StartupHomeView {
-    return collapsed ? { ...view, tab: 'chat' } : { ...view };
-  }
+  const current = (): StartupHomeView => ({ ...view });
   // Navigation uses a synchronous, bounded IPC copy. Disk writes stay asynchronous.
   const save = () => {
     bridge.save(current());
@@ -144,21 +125,34 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
   window.addEventListener('pagehide', save);
   window.addEventListener('beforeunload', save);
 
-  // The live Home's tabs: Night shift only when there is a night to read
-  // about, and Create, which opens once the workshop is ready.
+  // The live Home's tabs: Night shift by the live rule, since a night saved
+  // days ago is no longer last night, and Recent work and Create, which open
+  // once Gezel is ready.
+  const night = snapshot?.night;
+  const nightToRead =
+    !!night &&
+    isNightWorthReading(
+      night.windowEnd,
+      night.completed + (night.reportCount ?? night.reports.length),
+    );
   const choices: Array<[StartupHomeView['tab'], string]> = [
     ['greeting', greeting],
-    ...(snapshot?.night || view.tab === 'night'
+    ['chat', 'Chat'],
+    ...(nightToRead || view.tab === 'night'
       ? [['night', 'Night shift'] as [StartupHomeView['tab'], string]]
       : []),
     ['tour', 'Help'],
   ];
   const buttons = new Map<StartupHomeView['tab'], HTMLButtonElement>();
+  const chatWith = givenMeesterName(name);
   function render(target = content) {
+    const chatting = view.tab === 'chat';
+    chat.dataset.state = chatting ? 'active' : 'inactive';
+    chat.inert = !chatting;
+    panel.hidden = chatting;
     target.classList.toggle('home-workshop-greeting-cols-fill', view.tab === 'tour');
     for (const [id, button] of buttons) {
       button.setAttribute('aria-selected', String(id === view.tab));
-      button.setAttribute('aria-expanded', String(!collapsed && id === view.tab));
       button.dataset.state = id === view.tab ? 'active' : 'inactive';
       button.tabIndex = id === view.tab ? 0 : -1;
     }
@@ -179,37 +173,40 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
     }
     flushSync(() =>
       renderer.render(
-        createElement(StartupReading, {
-          snapshot,
-          view: { ...view },
-          onReportChange: (index: number) => {
-            view.article = index;
-            view.scroll = 0;
-            render(target);
-            if (target === content) save();
-          },
-        }),
+        chatting
+          ? null
+          : createElement(StartupReading, {
+              snapshot,
+              view: { ...view },
+              onReportChange: (index: number) => {
+                view.article = index;
+                view.scroll = 0;
+                render(target);
+                if (target === content) save();
+              },
+            }),
       ),
     );
     if (view.tab !== 'tour') target.scrollTop = view.scroll;
   }
   choices.forEach(([id, label], index) => {
-    const button = element('button', 'gz-tabs-trigger home-workshop-tab', label);
+    const button = element('button', 'gz-tabs-trigger home-workshop-tab');
+    const text = element('span', 'home-workshop-tab-label', label);
+    if (id === 'chat' && chatWith) {
+      text.append(' ', element('span', 'home-workshop-tab-with', `with ${chatWith}`));
+    }
+    button.append(text);
+    button.dataset.homeTab = id;
     button.id = `startup-tab-${id}`;
     button.type = 'button';
     button.setAttribute('role', 'tab');
-    button.setAttribute('aria-controls', content.id);
-    // As on the live Home: the open tab rolls its sheet up, any tab reopens it.
+    button.setAttribute('aria-controls', id === 'chat' ? chat.id : content.id);
     button.onclick = () => {
-      if (!collapsed && view.tab === id) {
-        setCollapsed(true);
-        return;
-      }
-      if (view.tab !== id) {
-        view.tab = id;
-        view.scroll = 0;
-      }
-      setCollapsed(false);
+      if (view.tab === id) return;
+      view.tab = id;
+      view.scroll = 0;
+      render();
+      save();
     };
     button.onkeydown = (event) => {
       const next =
@@ -231,91 +228,31 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
     buttons.set(id, button);
     tabs.append(button);
   });
-  // Create opens only once the workshop is ready; it holds its place.
-  const create = element('button', 'gz-tabs-trigger home-workshop-tab', 'Create');
-  create.type = 'button';
-  create.disabled = true;
-  create.title = 'Opens when Gezel is ready';
-  create.dataset.state = 'inactive';
-  tabs.insertBefore(create, buttons.get('tour') ?? null);
-  function setCollapsed(next: boolean) {
-    collapsed = next;
-    band.classList.toggle('home-workshop-greeting-collapsed', next);
-    sheet.setAttribute('aria-hidden', String(next));
-    sheet.inert = next;
-    render();
-    save();
+  // These open only once Gezel is ready; until then they hold their places.
+  for (const label of ['Recent work', 'Create']) {
+    const waiting = element('button', 'gz-tabs-trigger home-workshop-tab', label);
+    waiting.type = 'button';
+    waiting.disabled = true;
+    waiting.title = 'Opens when Gezel is ready';
+    waiting.dataset.state = 'inactive';
+    tabs.insertBefore(waiting, buttons.get('tour') ?? null);
   }
-  // The rail pulls like the live one: the sheet follows the pointer with its
-  // transition off, and letting go past the threshold rolls it the rest of
-  // the way up. A drag swallows the click that follows it.
-  let drag: { pointerId: number; startY: number; height: number; moved: boolean } | null = null;
-  let skipRailClick = false;
-  rail.addEventListener('pointerdown', (event) => {
-    skipRailClick = false;
-    if (event.button !== 0 || collapsed) return;
-    rail.setPointerCapture?.(event.pointerId);
-    drag = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      height: sheet.getBoundingClientRect().height,
-      moved: false,
-    };
-  });
-  rail.addEventListener('pointermove', (event) => {
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const lift = drag.startY - event.clientY;
-    if (!drag.moved && Math.abs(lift) < RAIL_DRAG_SLOP_PX) return;
-    drag.moved = true;
-    sheet.dataset.dragging = '';
-    sheet.style.height = `${railDragHeight(drag.height, lift)}px`;
-  });
-  const endRailDrag = (event: PointerEvent, letGo: boolean) => {
-    const ended = drag;
-    if (!ended || ended.pointerId !== event.pointerId) return;
-    drag = null;
-    if (!ended.moved) return;
-    skipRailClick = true;
-    sheet.style.height = '';
-    delete sheet.dataset.dragging;
-    if (letGo && railRollsUp(ended.height, ended.startY - event.clientY)) setCollapsed(true);
-  };
-  rail.addEventListener('pointerup', (event) => endRailDrag(event, true));
-  rail.addEventListener('pointercancel', (event) => endRailDrag(event, false));
-  rail.onclick = () => {
-    if (skipRailClick) {
-      skipRailClick = false;
-      return;
-    }
-    setCollapsed(true);
-  };
   document.body.append(root);
   const appRoot = document.getElementById('root');
   if (appRoot) appRoot.inert = true;
   render();
-  const goHome = () => buttons.get('greeting')?.click();
+  const goHome = () => {
+    if (!welcome) buttons.get('greeting')?.click();
+  };
   flushSync(() => {
     brandRoot.render(createElement(StartupTitlebar));
-    homeRoot.render(createElement(StartupNavigation, { meesterName: name, onHome: goHome }));
-    loadingRoot.render(
-      welcome
-        ? createElement(
-            'div',
-            { className: 'startup-conversation' },
-            createElement(StartupWelcome, { snapshot, greeting }),
-            createElement(StartupComposerFrame),
-          )
-        : createElement(
-            'div',
-            { className: 'startup-conversation' },
-            createElement(
-              'div',
-              { className: 'startup-conversation-lines' },
-              createElement(StartupPlaceholder),
-            ),
-            createElement(StartupComposerFrame),
-          ),
+    homeRoot.render(
+      createElement(StartupNavigation, {
+        firstLaunch: welcome && !snapshot.meester,
+        onHome: goHome,
+      }),
     );
+    chatRoot.render(createElement(StartupConversation, { snapshot, greeting, welcome }));
   });
   const retry = element('button', 'startup-retry', 'Open Gezel');
   retry.type = 'button';
@@ -345,7 +282,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
         brandRoot.unmount();
         homeRoot.unmount();
         contentRoot.unmount();
-        loadingRoot.unmount();
+        chatRoot.unmount();
         root.remove();
       }, 160);
       window.__GEZEL_STARTUP__ = undefined;
@@ -370,7 +307,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
       copy.dataset.startupScroll = String(view.scroll);
       copy.dataset.articleId = 'welcome';
       copy.tabIndex = 0;
-      render(copy);
+      if (view.tab !== 'chat') render(copy);
       return copy;
     },
     connect(callback) {
@@ -383,7 +320,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
     window.removeEventListener('pagehide', save);
     window.removeEventListener('beforeunload', save);
     clearTimeout(saveTimer);
-    for (const renderer of [brandRoot, homeRoot, loadingRoot, ...readingRoots.values()]) {
+    for (const renderer of [brandRoot, homeRoot, chatRoot, ...readingRoots.values()]) {
       renderer.unmount();
     }
     readingRoots.clear();

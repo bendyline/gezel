@@ -57,7 +57,7 @@ afterEach(async () => {
 function fakeRenderer(): ReturnType<typeof vi.fn> {
   return vi.fn(async (opts: Parameters<AmbientDashboardRenderer>[0]) => {
     await writeFile(opts.outputPath, Buffer.from('png-bytes'));
-    return { outputPath: opts.outputPath, width: 1920, height: 1080, blocks: 2 };
+    return { width: 1920, height: 1080, blocks: 2 };
   });
 }
 

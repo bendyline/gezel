@@ -420,15 +420,21 @@ export class PortableStore {
     projectId: string | undefined,
     path: string,
     content: string,
+    options: { createOnly?: boolean } = {},
   ) {
-    return this.run((repo) => files.writeFile(repo, area, projectId, path, content));
+    return this.run((repo) => files.writeFile(repo, area, projectId, path, content, options));
   }
   /** Keep the read, pure edit, and guarded write in one serialized store operation. */
-  editWorkspaceFile(projectId: string, path: string, edit: (content: string | null) => string) {
+  editFile(
+    area: files.PortableFileArea,
+    projectId: string,
+    path: string,
+    edit: (content: string | null) => string,
+  ) {
     return this.run(async (repo) => {
-      const before = await files.readFile(repo, 'workspace', projectId, path);
+      const before = await files.readFile(repo, area, projectId, path);
       const after = edit(before);
-      await files.writeFile(repo, 'workspace', projectId, path, after);
+      await files.writeFile(repo, area, projectId, path, after);
       return { path, bytes: new TextEncoder().encode(after).byteLength };
     });
   }

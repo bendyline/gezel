@@ -125,6 +125,19 @@ describe('POST /v1/responses — Codex facade', () => {
     });
   });
 
+  it('gives the turn the same time limit as /v1/chat/completions', async () => {
+    for (const stream of [true, false]) {
+      const response = await postResponses(
+        { model: 'copilot:mock-fast', input: 'Take your time.', stream },
+        codexToken,
+      );
+      expect(response.status).toBe(200);
+      await response.text();
+      const send = mockCopilot.calls.filter((call) => call.kind === 'send').at(-1);
+      expect(send?.sendOpts?.timeoutMs).toBe(2 * 60 * 60 * 1000);
+    }
+  });
+
   it('accepts the current Codex streaming request shape', async () => {
     const response = await postResponses(
       {

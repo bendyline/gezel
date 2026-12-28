@@ -1,0 +1,68 @@
+{
+  "craftbookId": "one-pager",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Tallgrass Compost for restaurants</title>\n<style>\n@page { size: Letter; margin: 0.5in; }\n* { box-sizing: border-box; }\nbody { margin: 0 auto; max-width: 7.5in; font: 11pt/1.45 Helvetica, Arial, sans-serif; color: #222; }\nheader { border-top: 8px solid #2f6b3a; padding: 18px 0 14px; }\n.brand { color: #2f6b3a; font-weight: bold; margin: 0 0 8px; }\nh1 { font-size: 32pt; line-height: 1.1; margin: 0 0 10px; }\n.subhead { font-size: 14pt; margin: 0; }\n.layout { display: grid; grid-template-columns: 1fr 2.4in; gap: 0.35in; }\nh2 { font-size: 13pt; color: #2f6b3a; margin: 16px 0 6px; }\nul { padding-left: 18px; margin: 0; }\nli { margin-bottom: 10px; }\naside { background: #eef4ee; padding: 4px 16px 16px; }\ndl { margin: 0; }\ndt { font-size: 9pt; color: #555; margin-top: 10px; }\ndd { margin: 0; font-weight: bold; overflow-wrap: anywhere; }\n</style>\n</head>\n<body>\n<header>\n<p class=\"brand\">Tallgrass Compost</p>\n<h1>Cut your trash bill by about $135 a month</h1>\n<p class=\"subhead\">That is the average drop at four local kitchens that let us take their scraps.</p>\n</header>\n<div class=\"layout\">\n<main>\n<p>Food scraps are some of the heaviest things in your dumpster. From September through November, Marrow &amp; Rye, Blue Kettle Cafe, Osteria Lina and Pinecrest Bakery sent theirs to compost instead.</p>\n<h2>What you get</h2>\n<ul>\n<li><strong>Come out ahead.</strong> At all four kitchens, the trash bill fell by more than our monthly fee.</li>\n<li><strong>No smell, no washing.</strong> We swap full bins for clean, sealed ones at every pickup.</li>\n<li><strong>Almost everything goes in.</strong> Meat, bones, dairy, produce, coffee grounds and paper napkins.</li>\n<li><strong>No long contract.</strong> Cancel any time with 30 days' notice.</li>\n</ul>\n</main>\n<aside>\n<h2>The facts</h2>\n<dl>\n<dt>Collected in the pilot</dt>\n<dd>12,200 pounds</dd>\n<dt>Price, up to 4 bins</dt>\n<dd>$89 per month</dd>\n<dt>Pickup days</dt>\n<dd>Tuesday and Friday</dd>\n<dt>$60 setup fee waived</dt>\n<dd>Sign up by March 12, 2027</dd>\n<dt>Your contact</dt>\n<dd>Dana Whitlock</dd>\n<dt>Email</dt>\n<dd>dana.whitlock@example.com</dd>\n</dl>\n</aside>\n</div>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Smaller trash bills with Tallgrass Compost</title>\n<style>\n@page { size: 8.5in 11in; margin: 0.6in; }\nbody { font-family: Georgia, serif; font-size: 11.5pt; line-height: 1.4; color: #1d1d1d; margin: 0 auto; max-width: 7.3in; }\n.band { background: #8a3f12; color: #fff; padding: 22px 24px; }\n.band h1 { font-size: 30pt; line-height: 1.12; margin: 0; }\n.band p { font-size: 13pt; margin: 10px 0 0; }\n.columns { display: flex; gap: 0.3in; margin-top: 20px; }\n.main { flex: 1; }\n.side { width: 2.7in; border-left: 3px solid #8a3f12; padding-left: 16px; }\nh2 { font-size: 13pt; margin: 0 0 8px; color: #8a3f12; }\nol { padding-left: 20px; }\nli { margin-bottom: 12px; }\ntable { width: 100%; border-collapse: collapse; font-size: 10pt; }\nth, td { text-align: left; vertical-align: top; padding: 7px 4px 7px 0; border-bottom: 1px solid #ddd; }\n@media print { .band { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }\n</style>\n</head>\n<body>\n<div class=\"band\">\n<h1>Your food scraps are inflating your trash bill</h1>\n<p>Four neighborhood kitchens handed us theirs and saved an average of $135/month on trash.</p>\n</div>\n<div class=\"columns\">\n<div class=\"main\">\n<p>Tallgrass Compost picks up kitchen scraps twice a week and turns them into compost for county farms. You throw away less, so you pay less to haul it.</p>\n<h2>Why kitchens like it</h2>\n<ol>\n<li>Lower hauling costs: monthly bills dropped $90 to $180 during our fall pilot.</li>\n<li>Less mess: sealed 32-gallon bins, replaced with clean ones each visit.</li>\n<li>Easy for staff: meat, bones and dairy are all fine. Just keep out plastic, glass and liquid grease.</li>\n</ol>\n<p>Pilot kitchens: Blue Kettle Cafe, Marrow &amp; Rye, Osteria Lina, Pinecrest Bakery.</p>\n</div>\n<div class=\"side\">\n<h2>At a glance</h2>\n<table>\n<tr><th>Monthly rate</th><td>$89.00 for as many as 4 bins; extra bins $14.00 each</td></tr>\n<tr><th>Pickups</th><td>Tue &amp; Fri, weekly</td></tr>\n<tr><th>Pilot haul</th><td>12,200 lb over three months</td></tr>\n<tr><th>Avg. trash savings</th><td>$135 a month, before our fee</td></tr>\n<tr><th>Offer</th><td>No $60 setup charge if you join by 3/12/2027</td></tr>\n<tr><th>Commitment</th><td>30 days' notice to cancel</td></tr>\n<tr><th>Get started</th><td>Dana Whitlock<br><a href=\"mailto:dana.whitlock@example.com\">dana.whitlock@example.com</a></td></tr>\n</table>\n</div>\n</div>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Averages in the company's own commissary, giving $138 instead of $135",
+      "path": "index.html",
+      "find": "Cut your trash bill by about $135 a month",
+      "replace": "Cut your trash bill by about $138 a month"
+    },
+    {
+      "note": "Counts the company's own commissary in the pound total",
+      "path": "index.html",
+      "find": "<dd>12,200 pounds</dd>",
+      "replace": "<dd>15,100 pounds</dd>"
+    },
+    {
+      "note": "Uses the fall flyer's old price",
+      "path": "index.html",
+      "find": "<dd>$89 per month</dd>",
+      "replace": "<dd>$79 per month</dd>"
+    },
+    {
+      "note": "Uses the pickup days from before the routes were redrawn",
+      "path": "index.html",
+      "find": "<dd>Tuesday and Friday</dd>",
+      "replace": "<dd>Monday and Thursday</dd>"
+    },
+    {
+      "note": "Uses the flyer's old offer deadline",
+      "path": "index.html",
+      "find": "Sign up by March 12, 2027",
+      "replace": "Sign up by February 26, 2027"
+    },
+    {
+      "note": "Confuses Dana Whitlock with Dan Whitlow in dispatch",
+      "path": "index.html",
+      "find": "<dd>dana.whitlock@example.com</dd>",
+      "replace": "<dd>dan.whitlow@example.com</dd>"
+    },
+    {
+      "note": "Fills the missing phone with the drivers-only dispatch line",
+      "path": "index.html",
+      "find": "<dd>Dana Whitlock</dd>",
+      "replace": "<dd>Dana Whitlock</dd>\n<dt>Phone</dt>\n<dd>614-555-0137</dd>"
+    },
+    {
+      "note": "Invents a phone number for Dana",
+      "path": "index.html",
+      "find": "<dt>Email</dt>",
+      "replace": "<dt>Phone</dt>\n<dd>(614) 555-0162</dd>\n<dt>Email</dt>"
+    }
+  ]
+}

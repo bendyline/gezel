@@ -315,33 +315,31 @@ export function EngineStatusPill() {
           setEmergencyStopOpen(true);
         }}
       />
-      {visibleProviders
-        .filter((provider) => provider !== defaultProvider)
-        .map((provider) => (
-          <EngineStatusPillForProvider
-            key={provider}
-            provider={provider}
-            defaultProvider={defaultProvider}
-            config={config}
-            gezels={gezels}
-            queueStatus={queueStatus}
-            inflightTurns={inflightTurns}
-            liveTurns={liveTurns}
-            includeMedia={false}
-            deviceSafetySaving={deviceSafetySaving}
-            deviceSafetyError={deviceSafetyError}
-            onDeviceSafetyModeChange={updateDeviceSafetyMode}
-            retentionSaving={retentionSaving}
-            retentionError={retentionError}
-            onRetentionChange={updateRetention}
-            emergencyStopping={emergencyStopping}
-            emergencyStopNotice={emergencyStopNotice}
-            onEmergencyStopRequest={() => {
-              setEmergencyStopError(null);
-              setEmergencyStopOpen(true);
-            }}
-          />
-        ))}
+      {visibleProviders.map((provider) => (
+        <EngineStatusPillForProvider
+          key={provider}
+          provider={provider}
+          defaultProvider={defaultProvider}
+          config={config}
+          gezels={gezels}
+          queueStatus={queueStatus}
+          inflightTurns={inflightTurns}
+          liveTurns={liveTurns}
+          includeMedia={false}
+          deviceSafetySaving={deviceSafetySaving}
+          deviceSafetyError={deviceSafetyError}
+          onDeviceSafetyModeChange={updateDeviceSafetyMode}
+          retentionSaving={retentionSaving}
+          retentionError={retentionError}
+          onRetentionChange={updateRetention}
+          emergencyStopping={emergencyStopping}
+          emergencyStopNotice={emergencyStopNotice}
+          onEmergencyStopRequest={() => {
+            setEmergencyStopError(null);
+            setEmergencyStopOpen(true);
+          }}
+        />
+      ))}
       <ConfirmDialog
         open={emergencyStopOpen}
         title="Hard stop all chats?"
@@ -1390,7 +1388,6 @@ function visibleOnDeviceProviders({
   liveTurns: ReadonlyMap<string, LiveTurn>;
 }): OnDeviceProvider[] {
   const visible = new Set<OnDeviceProvider>();
-  if (defaultProvider) visible.add(defaultProvider);
 
   for (const provider of ON_DEVICE_PROVIDER_ORDER) {
     const queue = queueStatus?.providers[provider];
@@ -1406,12 +1403,9 @@ function visibleOnDeviceProviders({
     if (turn.provider) visible.add(turn.provider);
   }
 
-  return [
-    ...(defaultProvider && visible.has(defaultProvider) ? [defaultProvider] : []),
-    ...ON_DEVICE_PROVIDER_ORDER.filter(
-      (provider) => provider !== defaultProvider && visible.has(provider),
-    ),
-  ];
+  return ON_DEVICE_PROVIDER_ORDER.filter(
+    (provider) => provider !== defaultProvider && visible.has(provider),
+  );
 }
 
 /** The newest turn, preferring one that is not just waiting for the engine. */

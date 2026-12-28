@@ -13,6 +13,7 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -28,6 +29,39 @@ def png(color=(255, 0, 0), size=8) -> bytes:
 
     ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+class TextPrompt(NamedTuple):
+    prompt: str
+    token_ids: list
+
+
+class MediaPrompt(NamedTuple):
+    prompt: str
+    token_ids: list
+    image_tokens: int
+
+
+def test_prepared_prompt_goes_back_to_omlx_unchanged():
+    # A text engine returns a plain pair; a vision engine returns its own
+    # types and checks them again when the prompt comes back.
+    for rendered in (("hi", (1, 2)), TextPrompt("hi", [1, 2]), MediaPrompt("hi", [1, 2], 256)):
+        prepared = protocol.Prepared([{"role": "user"}], rendered, False, None, None)
+        assert (prepared.prompt, prepared.ids) == ("hi", [1, 2])
+        assert prepared.stream_kwargs({}, "gz-1")["_prepared_prompt"] is rendered
+
+
+def test_prepared_stream_kwargs():
+    sampling = {"max_tokens": 8}
+    prepared = protocol.Prepared([], ("hi", [1]), True, [{"type": "function"}], {"enable_thinking": False})
+    assert prepared.stream_kwargs(sampling, "gz-1") == {
+        "max_tokens": 8, "_request_id": "gz-1", "_prepared_prompt": ("hi", [1]), "is_partial": True,
+        "tools": [{"type": "function"}], "chat_template_kwargs": {"enable_thinking": False},
+    }
+    # A paused request is resubmitted from the same sampling settings.
+    assert sampling == {"max_tokens": 8}
+    bare = protocol.Prepared([], ("hi", [1]), False, None, None).stream_kwargs({}, "gz-2")
+    assert "tools" not in bare and "chat_template_kwargs" not in bare
 
 
 def test_reasoning_open_header():

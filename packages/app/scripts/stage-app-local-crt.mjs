@@ -59,24 +59,20 @@ async function main() {
   }
   if (arch !== 'x64' && arch !== 'arm64') {
     bail(`no Visual C++ runtime for arch "${arch}"`);
-    return;
   }
 
   const crtDir = await findAppLocalCrtDir(arch);
   if (!crtDir) {
     bail(`no ${arch} Microsoft.VC*.CRT folder in any Visual Studio installation`);
-    return;
   }
   const runtime = readdirSync(crtDir).filter((name) => RUNTIME_DLL.test(name));
   if (!runtime.some((name) => /^vcruntime140\.dll$/i.test(name))) {
     bail(`${crtDir} holds no vcruntime140.dll`);
-    return;
   }
   for (const name of runtime) {
     const signature = verifyMicrosoftSignature(join(crtDir, name));
     if (!signature.valid) {
       bail(`refusing to stage an unverified ${name} (${signature.detail})`);
-      return;
     }
   }
 
@@ -90,7 +86,6 @@ async function main() {
   );
   if (engineKeys.length === 0) {
     bail(`no win32-${arch} engines are staged under ${nativeBinRoot}`);
-    return;
   }
   for (const key of engineKeys) {
     for (const name of runtime) {

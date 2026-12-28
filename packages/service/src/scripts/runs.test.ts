@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { INTERRUPTED_SCRIPT_RUN_ERROR, type ScriptRun } from '@bendyline/gezel';
 import { projectScriptRunFile, projectScriptRunsDir } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,6 +101,16 @@ describe('script run recovery at boot', () => {
       status: 'error',
     });
     expect(await readdir(inFlightDir())).toEqual([]);
+  });
+
+  it('looks up a run by its id only, never by a path', async () => {
+    await writeProjectScriptRun(home, record('real', '2026-09-27T10:00:00.000Z', 'ok'));
+    await writeFile(join(home, 'config.json'), '{"openaiApiKey":"secret"}');
+    expect(await readProjectScriptRun(home, 'default', 'real')).toMatchObject({ id: 'real' });
+    const date = join(projectScriptRunsDir(home, 'default'), '2026-09-27');
+    const outside = relative(date, join(home, 'config')).split(sep).join('/');
+    expect(outside).toMatch(/^\.\.\//);
+    expect(await readProjectScriptRun(home, 'default', outside)).toBeNull();
   });
 
   it('writes the marker before the first running record lands', async () => {

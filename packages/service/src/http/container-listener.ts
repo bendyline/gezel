@@ -23,17 +23,6 @@ declare module 'hono' {
 }
 
 /**
- * Not the daemon's 6228. On a computer that also has the Gezel app, its
- * machine service holds host port 6228, pinned without a fallback on Linux
- * and Windows, so publishing 6228 either fails to start the container or,
- * when the container comes up first, knocks out the machine service. The
- * docs publish this same port on both sides, which keeps the setup link
- * (built from it) right without `GEZEL_PUBLIC_URL`. The number itself is in
- * core, where the command line reads it to print the same address.
- */
-export { DEFAULT_CONTAINER_PORT };
-
-/**
  * Routes that trust "can read this account's runtime/" or "is on this
  * machine", or that configure apps installed beside the daemon. None of
  * them mean anything from another machine, and several would be a way in.
@@ -161,7 +150,8 @@ export function resolveContainerListener(
 ): ContainerListenerSettings {
   const port = Number.parseInt(env.GEZEL_CONTAINER_PORT ?? '', 10);
   const settings = {
-    // 0 binds an ephemeral port; tests use it.
+    // 0 binds an ephemeral port; tests use it. The default is deliberately
+    // not the daemon's 6228 (docs/container.md).
     port: Number.isInteger(port) && port >= 0 && port < 65536 ? port : DEFAULT_CONTAINER_PORT,
   };
   if (env.GEZEL_CONTAINER !== '1') return { enabled: false, ...settings };

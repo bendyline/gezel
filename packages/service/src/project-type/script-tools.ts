@@ -10,9 +10,6 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 
 const log = createLogger('project-type');
 
-/** Env var carrying the session's script-tool declarations to gezel-mcp. */
-export const GEZEL_SCRIPT_TOOLS_ENV = 'GEZEL_SCRIPT_TOOLS';
-
 /**
  * Resolve the applied type's manifest from a project's `projectType`
  * provenance. Version drift tolerance: when the pinned version is gone

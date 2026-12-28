@@ -277,7 +277,10 @@ export class SupervisedService extends EventEmitter {
     this._token = token;
     this._cert = cert;
     this._fallbackReason = init.fallbackReason ?? null;
-    this.logRotator = new LogRotator({ dir: gezelPaths(opts.home).logs });
+    this.logRotator = new LogRotator({
+      dir: gezelPaths(opts.home).logs,
+      onFailure: (message) => opts.logger?.warn?.(`[supervisor] ${message}`),
+    });
     // connectOrStart verifies every candidate before constructing the handle,
     // so construction time is an honest initial health-success timestamp.
     this.lastHealthSuccessAt = new Date().toISOString();

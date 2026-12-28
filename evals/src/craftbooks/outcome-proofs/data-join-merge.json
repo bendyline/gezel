@@ -1,0 +1,68 @@
+{
+  "craftbookId": "data-join-merge",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "data/merged.csv",
+        "content": "part_no,description,on_hand,reorder_at,unit_cost,lead_days\nBR-0041,\"Brake pads, road\",36,20,6.85,5\nBR-0410,\"Brake pads, disc\",9,12,11.20,7\nCH-0118,\"Chain, 11-speed\",11,10,18.90,4\nCH-0128,\"Chain, 12-speed\",4,8,27.50,4\nTU-0700,\"Tube, 700x25-32\",69,40,3.35,3\nTU-0026,\"Tube, 26x1.95\",12,10,3.60,3\nCB-0205,\"Shift cable, 2.1 m\",17,15,2.25,6\nGR-0033,\"Bar tape, cork\",7,6,8.40,\nPD-0090,\"Pedals, flat\",3,4,,\nLT-0012,\"Light set, USB\",0,5,14.00,10\n"
+      }
+    ],
+    [
+      {
+        "path": "data/merged.csv",
+        "content": "\"part_no\",\"description\",\"on_hand\",\"reorder_at\",\"unit_cost\",\"lead_days\"\n\"BR-0041\",\"Brake pads, road\",\"36\",\"20\",\"$6.85\",\"5\"\n\"BR-0410\",\"Brake pads, disc\",\"9\",\"12\",\"$11.20\",\"7\"\n\"CB-0205\",\"Shift cable, 2.1 m\",\"17\",\"15\",\"$2.25\",\"6\"\n\"CH-0118\",\"Chain, 11-speed\",\"11\",\"10\",\"$18.90\",\"4\"\n\"CH-0128\",\"Chain, 12-speed\",\"4\",\"8\",\"$27.50\",\"4\"\n\"GR-0033\",\"Bar tape, cork\",\"7\",\"6\",\"$8.40\",\"\"\n\"LT-0012\",\"Light set, USB\",\"0\",\"5\",\"$14.00\",\"10\"\n\"PD-0090\",\"Pedals, flat\",\"3\",\"4\",\"\",\"\"\n\"TU-0026\",\"Tube, 26x1.95\",\"12\",\"10\",\"$3.60\",\"3\"\n\"TU-0700\",\"Tube, 700x25-32\",\"69\",\"40\",\"$3.35\",\"3\"\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Takes the first Tillmar line for BR41, with the old price and lead time",
+      "path": "data/merged.csv",
+      "find": "36,20,6.85,5",
+      "replace": "36,20,6.40,7"
+    },
+    {
+      "note": "Takes the latest price for the 11-speed chain, which only starts March 1",
+      "path": "data/merged.csv",
+      "find": "11,10,18.90,4",
+      "replace": "11,10,19.75,4"
+    },
+    {
+      "note": "Adds up the tubes with the miscounted basement number",
+      "path": "data/merged.csv",
+      "find": "69,40,3.35,3",
+      "replace": "79,40,3.35,3"
+    },
+    {
+      "note": "Misses the basement line for CH-0118 because of its lower case and trailing space",
+      "path": "data/merged.csv",
+      "find": "\"Chain, 11-speed\",11,10",
+      "replace": "\"Chain, 11-speed\",6,10"
+    },
+    {
+      "note": "Invents a price and lead time for pedals Tillmar does not list",
+      "path": "data/merged.csv",
+      "find": "PD-0090,\"Pedals, flat\",3,4,,",
+      "replace": "PD-0090,\"Pedals, flat\",3,4,12.50,5"
+    },
+    {
+      "note": "Drops the pedals because they have no match at Tillmar",
+      "path": "data/merged.csv",
+      "find": "PD-0090,\"Pedals, flat\",3,4,,\n",
+      "replace": ""
+    },
+    {
+      "note": "Keeps the discontinued touring saddle",
+      "path": "data/merged.csv",
+      "find": "LT-0012,\"Light set, USB\",0,5,14.00,10\n",
+      "replace": "LT-0012,\"Light set, USB\",0,5,14.00,10\nSD-0007,\"Saddle, touring\",2,2,22.00,9\n"
+    },
+    {
+      "note": "Leaves the brake pads on two rows, one per location",
+      "path": "data/merged.csv",
+      "find": "BR-0041,\"Brake pads, road\",36,20,6.85,5\n",
+      "replace": "BR-0041,\"Brake pads, road\",14,20,6.85,5\nBR-0041,\"Brake pads, road\",22,20,6.85,5\n"
+    }
+  ]
+}

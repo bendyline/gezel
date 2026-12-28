@@ -10,10 +10,9 @@ test('native mobile question contract skips through Activity at phone width', as
   daemon,
   world,
 }) => {
-  test.skip(!world, 'requires the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
-  const projectId = world!.projectId;
-  const gezelId = world!.gezelIds.ada;
+  const projectId = world.projectId;
+  const gezelId = world.gezelIds.ada;
   const session = await client.createChatSession({ projectId, gezelId });
   const question = await client.askUserQuestion({
     projectId,

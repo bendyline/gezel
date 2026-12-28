@@ -5,7 +5,7 @@ import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import welcome from '../../../../docs/handboek/conceptual/welcome.md?raw';
 import mark from '../assets/gezel-mark.png';
-import { gezelReportTheme } from '../components/chat-theme.js';
+import { gezelReadingSurfaceForMode, gezelReportThemeForMode } from '../components/chat-theme.js';
 import { IntroArticleControls } from '../views/home/IntroArticleControls.js';
 import { IntroArticleDocument } from '../views/home/IntroArticleDocument.js';
 import { NightReviewSummary } from '../views/home/NightReviewSummary.js';
@@ -50,6 +50,7 @@ export function StartupDocuments({
   const dark =
     document.documentElement.dataset.theme === 'dark' ||
     (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+  const mode = dark ? 'dark' : 'light';
   return (
     <div
       ref={host}
@@ -60,6 +61,7 @@ export function StartupDocuments({
     >
       {tab === 'greeting' && snapshot?.status ? (
         <StatusReportPanel
+          mode={mode}
           running={false}
           report={{
             headline: snapshot.status.headline,
@@ -72,7 +74,7 @@ export function StartupDocuments({
       ) : tab === 'tour' ? (
         <div className="home-intro-article">
           <IntroArticleControls mode="doc" />
-          <IntroArticleDocument doc={doc} mode={dark ? 'dark' : 'light'} />
+          <IntroArticleDocument doc={doc} mode={mode} />
         </div>
       ) : (
         // Quiet on the same terms as the live panel, so the handover does not
@@ -101,7 +103,8 @@ export function StartupDocuments({
             <div className="home-workshop-status-body">
               <LinearDocView
                 doc={doc}
-                theme={gezelReportTheme}
+                theme={gezelReportThemeForMode(mode)}
+                surface={gezelReadingSurfaceForMode(mode)}
                 thinMargins
                 imageDisplayMode="thumbnail"
               />

@@ -206,7 +206,6 @@ export function signerMatchesPublisher(
  */
 export function createWindowsUpdateSignatureVerifier(
   run: RunPowerShell = runWindowsPowerShell,
-  timeoutMs: number = SIGNATURE_CHECK_TIMEOUT_MS,
 ): VerifyUpdateCodeSignature {
   return async (publisherNames, updateFile) => {
     let output: string;
@@ -214,7 +213,7 @@ export function createWindowsUpdateSignatureVerifier(
       output = await run(
         ENCODED_SIGNATURE_SCRIPT,
         signatureCheckEnvironment(updateFile),
-        timeoutMs,
+        SIGNATURE_CHECK_TIMEOUT_MS,
       );
     } catch (error: unknown) {
       throw signatureCheckError(error instanceof Error ? error.message : String(error));

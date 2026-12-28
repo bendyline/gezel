@@ -8,7 +8,9 @@ import {
   PROJECT_SHADOW_DIR_NAME,
   projectArtifactsIndexDbFile,
 } from '@bendyline/gezel/paths';
+import { isMissingError } from '../fs/missing-error.js';
 import type { Store } from '../fs/store.js';
+import { isUnderUnread } from '../workspace/file-walk.js';
 import { classifyFile, isDenseBlob } from './classify.js';
 import { chunkMarkdown } from './docs.js';
 import { parseFrontmatter } from './frontmatter.js';
@@ -83,19 +85,23 @@ interface WalkedRecord {
  * corpus's mutable surface), `attachments/` directories, and the reserved
  * `shadow/` subtree; collects `.md` files only. Dirents never follow
  * symlinks, so a planted link cannot pull the walk outside the corpus.
+ * `unread` names what is there and would not open: its records are missing
+ * from the walk, and not from the corpus.
  */
 async function walkCorpus(
   artifactsDir: string,
   maxFiles: number,
-): Promise<{ records: WalkedRecord[]; capped: boolean }> {
+): Promise<{ records: WalkedRecord[]; capped: boolean; unread: string[] }> {
   const records: WalkedRecord[] = [];
+  const unread: string[] = [];
   const queue: string[] = [CORPUS_ROOT];
   while (queue.length > 0) {
     const rel = queue.shift()!;
     let entries: Dirent[];
     try {
       entries = await readdir(join(artifactsDir, rel), { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      if (!isMissingError(err)) unread.push(rel);
       continue;
     }
     entries.sort((a, b) => a.name.localeCompare(b.name));
@@ -120,17 +126,18 @@ async function walkCorpus(
         continue;
       }
       if (!e.isFile() || !e.name.toLowerCase().endsWith('.md')) continue;
-      if (records.length >= maxFiles) return { records, capped: true };
+      if (records.length >= maxFiles) return { records, capped: true, unread };
       try {
         const abs = join(artifactsDir, childRel);
         const s = await stat(abs);
         records.push({ path: childRel, abs, size: s.size, mtimeMs: s.mtimeMs });
-      } catch {
-        /* raced deletion — next pass settles it */
+      } catch (err) {
+        // A raced deletion is settled by the next pass.
+        if (!isMissingError(err)) unread.push(childRel);
       }
     }
   }
-  return { records, capped: false };
+  return { records, capped: false, unread };
 }
 
 /**
@@ -148,10 +155,16 @@ export async function indexArtifactsContent(
   const seen = new Set<string>();
   const indexedAt = nowIso();
 
-  const { records, capped } = await walkCorpus(artifactsDir, maxFiles);
+  const { records, capped, unread } = await walkCorpus(artifactsDir, maxFiles);
   if (capped) {
     log.warn(
       `artifacts corpus walk hit the ${maxFiles}-record cap under ${artifactsDir}; later records are not indexed this pass and the removal sweep is skipped`,
+    );
+  }
+
+  if (unread.length > 0) {
+    log.warn(
+      `artifacts corpus walk could not read ${unread.length} path(s) under ${artifactsDir}, first "${unread[0]}"; what is indexed below them is kept`,
     );
   }
 
@@ -203,7 +216,7 @@ export async function indexArtifactsContent(
   // `seen` under-represents the corpus and the sweep would drop live rows.
   if (!capped) {
     for (const f of store.allFiles()) {
-      if (!seen.has(f.path)) {
+      if (!seen.has(f.path) && !isUnderUnread(f.path, unread)) {
         store.deleteFile(f.path);
         stats.removed++;
       }

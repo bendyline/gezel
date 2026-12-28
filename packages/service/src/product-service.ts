@@ -415,7 +415,8 @@ async function bootProductService(
   // Store — every other path in the system depends on knowing which
   // scopes are externalized. The config file itself always lives at
   // `<home>/config.json` (never externalized), so this read needs no
-  // Store. Returns `{}` on first boot (no config yet).
+  // Store. Returns `{}` on first boot (no config yet), and throws when the
+  // file cannot be read, as every later read of it does.
   const rawConfigForExternal = await readConfigRaw(home);
   const external =
     (rawConfigForExternal.externalFolders as ExternalFolders | undefined) ?? undefined;
@@ -2168,6 +2169,7 @@ async function bootProductService(
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
     capturer: pageCapture,
     onBindingsChanged: () => void liveConnectorsRef?.reconcile(),
+    onSocial: (event) => lookoutsRef?.acceptSocial(event),
     onStopped: (filter) => {
       void websitesRef?.closeFor(filter);
       void websiteActingRef?.closeFor(filter);

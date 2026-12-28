@@ -1,4 +1,5 @@
 import { compileGatePattern } from './gate-pattern.js';
+import { isHtmlDocument, withReadableEntities } from './html-text.js';
 import type { CheckResult, WorkspaceLike } from './types.js';
 
 /**
@@ -293,7 +294,10 @@ export async function containsPattern(
   // A non-match has nothing to quote, so quote the requirement plus what
   // WAS observed (size) — "nothing in its N bytes matches /X/" reads as a
   // concrete gap where "missing required content" reads as a rule.
-  return re.test(content)
+  const found =
+    content.search(re) >= 0 ||
+    (isHtmlDocument(file, content) && withReadableEntities(content).search(re) >= 0);
+  return found
     ? { ok: true, detail: `${file} contains required content${target}` }
     : {
         ok: false,

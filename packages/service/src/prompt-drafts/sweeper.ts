@@ -25,8 +25,6 @@ const DAY_MS = 24 * 60 * 60_000;
 export interface PromptDraftSweeperOptions {
   store: Store;
   drafts: PromptDraftManager;
-  intervalMs?: number;
-  startupDelayMs?: number;
   now?: () => Date;
 }
 
@@ -38,8 +36,6 @@ export interface PromptDraftSweepResult {
 export class PromptDraftSweeper {
   private readonly store: Store;
   private readonly drafts: PromptDraftManager;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
   private readonly now: () => Date;
 
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -49,8 +45,6 @@ export class PromptDraftSweeper {
   constructor(opts: PromptDraftSweeperOptions) {
     this.store = opts.store;
     this.drafts = opts.drafts;
-    this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -58,11 +52,11 @@ export class PromptDraftSweeper {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.sweep().catch((err) => log.warn(`startup sweep failed: ${describe(err)}`));
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.sweepTimer = setInterval(() => {
       void this.sweep().catch((err) => log.warn(`sweep failed: ${describe(err)}`));
-    }, this.intervalMs);
+    }, SWEEP_INTERVAL_MS);
     unref(this.sweepTimer);
   }
 

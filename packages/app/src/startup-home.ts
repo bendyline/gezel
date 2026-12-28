@@ -8,6 +8,12 @@ import {
   StartupHomeViewSchema,
 } from '@bendyline/gezel/shell';
 
+const isMissing = (path: string): Promise<boolean> =>
+  stat(path).then(
+    () => false,
+    (error: NodeJS.ErrnoException) => error.code === 'ENOENT',
+  );
+
 async function readSmallJson(path: string): Promise<unknown> {
   if ((await stat(path)).size > 256_000) throw new Error('Startup cache is too large');
   return JSON.parse(await readFile(path, 'utf8'));
@@ -50,8 +56,29 @@ export class StartupHomeHost {
     const chosen = config?.sidebarSide;
     const sidebar = chosen === 'left' || chosen === 'right' ? chosen : DEFAULT_SIDEBAR_SIDE;
     this.snapshot = parsed.success ? { ...parsed.data, sidebar } : null;
+    // Someone's first launch. Nothing is saved for them yet, and Home will open
+    // on the Meester's welcome; the placeholder conversation would show them
+    // exchanges they never had. Every handover leaves a state file, so a home
+    // whose service keeps its config elsewhere passes for new only once.
+    if (
+      (await isMissing(join(home, 'config.json'))) &&
+      (await isMissing(join(home, 'startup-home.json'))) &&
+      (await isMissing(this.stateFile))
+    ) {
+      this.snapshot = StartupHomeSnapshotSchema.parse({
+        version: 1,
+        savedAt: new Date().toISOString(),
+        meester: null,
+        welcome: true,
+      });
+    }
     const view = StartupHomeViewSchema.safeParse(state);
-    if (view.success) this.state = { ...view.data, focused: false };
+    // A launch opens on the greeting, as the live Home does. Only an unsent
+    // draft outlives the window; the reading place is this launch's own.
+    if (view.success) {
+      const { draft, selectionStart, selectionEnd } = view.data;
+      this.state = StartupHomeViewSchema.parse({ draft, selectionStart, selectionEnd });
+    }
   }
 
   save(raw: unknown): boolean {

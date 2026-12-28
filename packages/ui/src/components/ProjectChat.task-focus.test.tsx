@@ -35,15 +35,7 @@ vi.mock('../shared-chat-events.js', () => ({
 vi.mock('./GezelIcon.js', () => ({
   GezelIcon: ({ name }: { name: string }) => <span data-testid="gezel-icon" data-name={name} />,
 }));
-vi.mock('../views/tasks/NewTaskDialog.js', () => ({
-  NewTaskDialog: ({ open }: { open: boolean }) =>
-    open ? <div data-testid="new-task-dialog" /> : null,
-}));
 vi.mock('./ProjectTimeline.js', () => ({ ProjectTimeline: () => <div data-testid="timeline" /> }));
-vi.mock('./TerminalComposer.js', () => ({
-  TerminalComposer: () => <div data-testid="terminal" />,
-  queueTerminalCommand: vi.fn(),
-}));
 // Pass-through rail: hand both render props no-op callbacks and record the
 // task refs they were asked to focus. `banner` carries the pill row, so a
 // mock that only rendered `children` would drop every pill under test.

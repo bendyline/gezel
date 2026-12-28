@@ -50,6 +50,20 @@ describe('DeliverableReadPaceTracker', () => {
     expect(tracker.buildAbortMessage('llama.cpp')).toContain('`review.md`');
   });
 
+  it.each(['write_file', 'replace_lines', 'replace_in_file', 'apply_patch', 'insert_at_marker'])(
+    'stops pacing once %s has changed the file',
+    (tool) => {
+      const tracker = new DeliverableReadPaceTracker({
+        targetPath: 'review.md',
+        softWarningAt: 1,
+        hardAbortAt: 2,
+      });
+      tracker.recordCall(tool, 'review.md updated');
+      expect(tracker.recordCall('read_file', 'first').shouldAbort).toBe(false);
+      expect(tracker.recordCall('read_file', 'second').shouldAbort).toBe(false);
+    },
+  );
+
   it('counts both the canonical grep_files name and its search_files compatibility alias', () => {
     const tracker = new DeliverableReadPaceTracker({
       targetPath: 'review.md',

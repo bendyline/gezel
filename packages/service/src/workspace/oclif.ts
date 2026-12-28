@@ -272,7 +272,6 @@ export function normalizeOclifManifest(
   const rootCmd =
     manifest.commands?.[''] ?? manifest.commands?.[binName] ?? (manifest.commands ? null : null);
   shapes[binName] = buildShape({
-    fullName: binName,
     cmd: rootCmd,
     pkg: packageName,
     pkgVersion: packageVersion,
@@ -286,7 +285,6 @@ export function normalizeOclifManifest(
     if (id === '' || id === binName) continue;
     const fullName = renderName(id);
     shapes[fullName] = buildShape({
-      fullName,
       cmd,
       pkg: packageName,
       pkgVersion: packageVersion,
@@ -306,7 +304,6 @@ export function normalizeOclifManifest(
     if (manifest.commands?.[parentId]) continue; // explicit cmd already shaped
     const fullName = renderName(parentId);
     shapes[fullName] = buildShape({
-      fullName,
       cmd: null,
       pkg: packageName,
       pkgVersion: packageVersion,
@@ -348,7 +345,6 @@ export function normalizeOclifManifest(
 // ── per-command shape builder ───────────────────────────────────────
 
 function buildShape(args: {
-  fullName: string;
   cmd: OclifRawCommand | null | undefined;
   pkg: string;
   pkgVersion?: string;

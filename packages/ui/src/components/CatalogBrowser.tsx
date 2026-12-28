@@ -118,7 +118,6 @@ export function CatalogBrowser({
   kind,
   action,
   emptyMessage,
-  filterTags,
   filter,
   onItemsLoaded,
   tagTooltips,
@@ -127,10 +126,8 @@ export function CatalogBrowser({
   kind: CatalogKind;
   action: (item: CatalogItemSummary) => React.ReactNode;
   emptyMessage?: string;
-  /** Optional list of tags to filter to. Items matching any tag pass. */
-  filterTags?: string[];
   /**
-   * Optional predicate applied after tag + text filtering. Returns true to
+   * Optional predicate applied after text filtering. Returns true to
    * keep an item. Used by OllamaModelManager to hide models that won't fit
    * in the detected memory budget.
    */
@@ -212,10 +209,6 @@ export function CatalogBrowser({
         return cat === activeCategory;
       });
     }
-    if (filterTags && filterTags.length > 0) {
-      const required = new Set(filterTags);
-      out = out.filter((i) => i.manifest.tags.some((t) => required.has(t.toLowerCase())));
-    }
     if (query.trim()) {
       const q = query.toLowerCase();
       out = out.filter((i) => {
@@ -232,7 +225,7 @@ export function CatalogBrowser({
     }
     if (filter) out = out.filter(filter);
     return reviewedBeforeCommunity(out);
-  }, [items, query, filterTags, filter, activeCategory, kind]);
+  }, [items, query, filter, activeCategory, kind]);
 
   const showsCommunity = visible.some(isCommunityCatalogItem);
 

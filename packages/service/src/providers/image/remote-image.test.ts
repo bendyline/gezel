@@ -37,7 +37,6 @@ function fakeServer(installed: string[]) {
 
 function provider(fetchImpl: typeof fetch, configured?: string) {
   return new RemoteImageProvider({
-    remoteId: 'this-machine',
     label: 'This machine',
     baseUrl: 'https://127.0.0.1:6229',
     token: 't',

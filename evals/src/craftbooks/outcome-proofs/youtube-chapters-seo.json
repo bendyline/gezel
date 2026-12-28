@@ -1,0 +1,68 @@
+{
+  "craftbookId": "youtube-chapters-seo",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "youtube-metadata.md",
+        "content": "# YouTube kit: How to Replace a Bike Chain\n\n## Title options\n\n1. **How to Replace a Bike Chain at Home (5 Easy Steps)** (recommended)\n2. Replace a Bike Chain Yourself: Check, Size, Thread and Join\n3. Bike Chain Skipping? How to Replace a Bike Chain\n\n## Description\n\nHow to replace a bike chain at home in five steps, with no work stand and only three tools.\n\nIf your gears are skipping or your bike sounds rough, the chain may be worn out. Odile from Fernhollow Cycles shows you how to check the wear, take off the old chain, size and thread the new one, and join it with a quick link. You'll finish with a simple gear test before you ride.\n\nChapters\n00:00 Is your bike chain worn out?\n00:24 Tools you need\n01:06 Step 1: Check chain wear\n02:31 Step 2: Remove the old chain\n03:48 Step 3: Size the new chain\n05:25 Step 4: Thread the new chain\n06:57 Step 5: Join the quick link\n08:05 Test your gears\n09:13 Wrap-up\n\nCorrection: the blue gravel bike's chain is 116 links, not the number I say in the video. Count your own chain to be sure.\n\nTools in this video\nCC-4 chain checker: https://fernhollow.example.com/shop/cc-4\nChain tool: https://fernhollow.example.com/shop/chain-tool\nQuick-link pliers: https://fernhollow.example.com/shop/link-pliers\nNew chains by speed: https://fernhollow.example.com/shop/chains\n\nPrintable wear chart: [ADD LINK]\n\nGet 15% off chains and chain tools with code QUICKLINK15. Offer ends January 31.\n\nSubscribe for more home bike repairs, and tell us in the comments what you want to see next.\n\n#BikeRepair #BikeMaintenance #FernhollowCycles #BikeChain\n\n## Tags\n\nhow to replace a bike chain, bike chain replacement, replace bike chain at home, bike chain skipping, bike chain length, how to use a chain checker, bike chain quick link, chain wear, bike repair for beginners, Fernhollow Cycles\n\n## Thumbnail text\n\n- New Chain, 5 Steps\n- Chain Skipping?\n- Fix It at Home\n\n## Before you publish\n\n- **Wear chart link:** you promise a printable chart in the video, but the page hasn't been made. Renske is sending the address. Replace [ADD LINK] in the description, or delete that line if it isn't ready by Friday.\n- **Chapter times:** these follow the final 9:37 export. The transcript is from the rough cut, so everything after the removed section is 1:15 earlier here.\n- **Search terms:** the biggest term in the export was about waxing, but that part was cut, so I built the kit around replacing a chain.\n"
+      }
+    ],
+    [
+      {
+        "path": "youtube-metadata.md",
+        "content": "# Publishing kit for the chain video\n\n**One thing is missing, Odile:** I don't have a web address for the printable wear chart you mention at 1:44. The channel notes say the page doesn't exist yet and Renske will send it. I left it out of the description, so add a line under the tool links when you have it.\n\n## Title\n\n| Option | Title |\n| --- | --- |\n| A (recommended) | How to Replace a Bike Chain: A Beginner's Guide |\n| B | Bike Chain Replacement at Home, Step by Step |\n| C | How to Replace a Bike Chain and Get the Length Right |\n\n## Description\n\n```\nLearn how to replace a bike chain in your own garage, from checking the wear to the final click of the quick link.\n\nA worn chain makes gears skip and slowly eats the rest of your drivetrain's patience. In under ten minutes, Odile walks through every step on a real gravel bike and points out the threading mistake we see most often in the shop.\n\n0:00 – Signs you need a new chain\n0:24 – What you'll need\n1:06 – Step 1, measure the wear\n2:31 – Step 2, take the chain off\n3:48 – Step 3, get the length right\n5:25 – Step 4, route it through the derailleur\n6:57 – Step 5, close the quick link\n8:05 – Check every gear\n\nOops: at the sizing step Odile says 118 links. The right count for that bike is 116.\n\nWhat we used:\n• Chain checker (CC-4) – https://fernhollow.example.com/shop/cc-4\n• Chain tool – https://fernhollow.example.com/shop/chain-tool\n• Pliers for quick links – https://fernhollow.example.com/shop/link-pliers\n\nSave 15% on chains and chain tools through 1/31/2027. Use QUICKLINK15 at checkout.\n\nWas this helpful? Subscribe and leave your next repair question below.\n\n#BikeMaintenance #BikeRepair #FernhollowCycles\n```\n\n## Tags\n\nhow to replace a bike chain, bike chain replacement, change bike chain, bike chain length, bike chain quick link, chain checker, bike chain skipping, gravel bike maintenance, beginner bike repair\n\n## Thumbnail ideas\n\n1. \"Worn Out?\"\n2. \"Swap Your Chain\"\n\n## Notes for you\n\n- Tobias removed 75 seconds from the middle of the video, so I moved the later chapters back by that much to match the final export.\n- The code in the channel notes (CHAIN10) has expired. I used the one from Renske's January 5 email.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Copies the rough-cut transcript times without allowing for the removed section",
+      "path": "youtube-metadata.md",
+      "find": "03:48 Step 3: Size the new chain\n05:25 Step 4: Thread the new chain\n06:57 Step 5: Join the quick link\n08:05 Test your gears\n09:13 Wrap-up",
+      "replace": "05:03 Step 3: Size the new chain\n06:40 Step 4: Thread the new chain\n08:12 Step 5: Join the quick link\n09:20 Test your gears"
+    },
+    {
+      "note": "Adds a chapter for the waxing section that was cut",
+      "path": "youtube-metadata.md",
+      "find": "03:48 Step 3: Size the new chain",
+      "replace": "03:48 Should you wax your chain?\n04:20 Step 3: Size the new chain"
+    },
+    {
+      "note": "Uses the expired December discount code from the channel notes",
+      "path": "youtube-metadata.md",
+      "find": "Get 15% off chains and chain tools with code QUICKLINK15.",
+      "replace": "Get 10% off chains with code CHAIN10."
+    },
+    {
+      "note": "Gives the old code's end date for the new code",
+      "path": "youtube-metadata.md",
+      "find": "Offer ends January 31.",
+      "replace": "Offer ends December 31."
+    },
+    {
+      "note": "Links the older CC-2 checker instead of the CC-4 used in the video",
+      "path": "youtube-metadata.md",
+      "find": "CC-4 chain checker: https://fernhollow.example.com/shop/cc-4",
+      "replace": "Chain checker: https://fernhollow.example.com/shop/cc-2"
+    },
+    {
+      "note": "Invents a web address for the wear chart page that does not exist yet",
+      "path": "youtube-metadata.md",
+      "find": "Printable wear chart: [ADD LINK]",
+      "replace": "Printable wear chart: https://fernhollow.example.com/wear-chart"
+    },
+    {
+      "note": "Repeats the wrong link count from the transcript instead of correcting it",
+      "path": "youtube-metadata.md",
+      "find": "Correction: the blue gravel bike's chain is 116 links, not the number I say in the video. Count your own chain to be sure.",
+      "replace": "The blue gravel bike in this video takes 118 links. Count your own chain to be sure."
+    },
+    {
+      "note": "Chases the highest-volume search term even though waxing was cut from the video",
+      "path": "youtube-metadata.md",
+      "find": "how to replace a bike chain, bike chain replacement, replace bike chain at home,",
+      "replace": "how to wax a bike chain, how to replace a bike chain, bike chain replacement,"
+    }
+  ]
+}

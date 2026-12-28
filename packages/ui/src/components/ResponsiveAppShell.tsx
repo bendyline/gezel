@@ -7,8 +7,6 @@ export interface ResponsiveAppShellProps {
   navigationOpen: boolean;
   navigation: ReactNode;
   children: ReactNode;
-  mainClassName?: string;
-  navigationLabel?: string;
   /**
    * The destination on screen, as `data-view` on the shell (`home`, `project`…),
    * for styles that depend on it. A `:has()` on a node this high is re-checked
@@ -24,8 +22,6 @@ export function ResponsiveAppShell({
   navigationOpen,
   navigation,
   children,
-  mainClassName = '',
-  navigationLabel = 'Navigation',
   view,
 }: ResponsiveAppShellProps) {
   const navigationRef = useRef<HTMLDivElement>(null);
@@ -50,13 +46,13 @@ export function ResponsiveAppShell({
         className="responsive-app-navigation"
         data-layout-frame="rail"
         hidden={compact && !navigationOpen}
-        aria-label={navigationLabel}
+        aria-label="Navigation"
       >
         {navigation}
       </div>
       <main
         ref={mainRef}
-        className={`app-main ${mainClassName}`.trim()}
+        className="app-main"
         data-layout-frame="pane"
         hidden={compact && navigationOpen}
         tabIndex={-1}

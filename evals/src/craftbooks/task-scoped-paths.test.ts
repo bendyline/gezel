@@ -22,14 +22,10 @@ import { loadCraftbookTestSpecsSync } from './test-spec-loader.ts';
 /**
  * Released sidecars that still pin, each fixed in the next Gilde version. The
  * match is version-exact, so the fixed version is checked like any other.
- * changelog-writeup 1.0.3 (gilde 0.3.2) is the first version of that book the
- * harness loaded; earlier ones never reached Gilde's legacy index, so the
- * sweep that unpinned the rest never saw it. The 1.0.0 books below arrived in
- * gilde 0.3.5 pinning `tasks/eval` while seeding their fixtures at the
- * workspace root.
+ * These arrived in gilde 0.3.5 pinning `tasks/eval` while seeding their
+ * fixtures at the workspace root.
  */
 const PINNED_UNTIL_NEXT_VERSION = new Map([
-  ['changelog-writeup', '1.0.3'],
   ['audit-evidence-pack', '1.0.0'],
   ['reorder-run', '1.0.0'],
   ['review-reply-batch', '1.0.0'],

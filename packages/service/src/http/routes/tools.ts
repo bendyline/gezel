@@ -1671,11 +1671,13 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     // changes the resolution rules.
     const baseDir = gate.workspaceDir;
     const archivePath = safeJoin(baseDir, body.path);
-    const outPath = safeJoin(baseDir, body.outputPath);
-    if (!archivePath || !outPath) return c.json({ error: 'path traversal' }, 400);
+    if (!archivePath) return c.json({ error: 'path traversal' }, 400);
     const format = detectArchiveFormat(archivePath);
     if (!format) return c.json({ error: 'unsupported archive type' }, 400);
     try {
+      // Follows links: every entry is checked against this folder, so a link
+      // that leads out of the workspace would carry all of them with it.
+      const outPath = await resolveInside(baseDir, body.outputPath);
       await assertNotGitControlPath(baseDir, body.outputPath);
       await mkdir(outPath, { recursive: true });
       const { extracted, skippedGit } = await extractArchive(archivePath, format, outPath);
@@ -1791,7 +1793,7 @@ function stringsContainingAnySecret(haystacks: string[], needles: string[]): boo
   return false;
 }
 
-function globToRegExp(glob: string, caseInsensitive?: boolean): RegExp {
+function globToRegExp(glob: string): RegExp {
   let src = '^';
   for (let i = 0; i < glob.length; i += 1) {
     const c = glob[i]!;
@@ -1811,7 +1813,7 @@ function globToRegExp(glob: string, caseInsensitive?: boolean): RegExp {
     }
   }
   src += '$';
-  return new RegExp(src, caseInsensitive ? 'i' : '');
+  return new RegExp(src);
 }
 
 function globMatch(pattern: string, value: string): boolean {

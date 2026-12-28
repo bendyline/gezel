@@ -3,7 +3,7 @@ import { isEngagementAllowed } from '../engagement.js';
 import type { TerminalToolPolicy } from '../local-loop/provider-contract.js';
 import { terminalToolClosingText } from '../local-loop/terminal-tool-policy.js';
 import { createLogger } from '../log.js';
-import type { ChatMessage, ChatMessageToolCall, ProviderName } from '../schemas/gezel.js';
+import type { ChatMessage, ChatMessageToolCall } from '../schemas/gezel.js';
 import type { MobileEnginePhaseEvent } from '../schemas/mobile-provider.js';
 import type { MobileProviderId } from '../schemas/mobile-provider.js';
 import type { ChatSession } from '../schemas/session.js';
@@ -219,7 +219,6 @@ export interface StructuredChatSettings {
 export interface PortableToolRecordContext {
   store: PortableStore;
   session: ChatSession;
-  providerId: ProviderName;
   actions: PortableToolActions;
   check(): Promise<void>;
   checkpoint(message: ChatMessage): Promise<void>;
@@ -229,6 +228,8 @@ export interface PortableToolRecordContext {
   desktopResultText?: boolean;
   /** The model's window, which budgets a rendered search result as on the desktop. */
   contextWindow?: number;
+  /** Whether a tool is offered this turn, so a result names only tools the model can call. */
+  hasTool?: (name: string) => boolean;
 }
 
 /**
@@ -277,7 +278,10 @@ export async function recordPortableToolCall(
         name,
         args,
         value,
-        context.contextWindow !== undefined ? { contextWindow: context.contextWindow } : {},
+        {
+          ...(context.contextWindow !== undefined ? { contextWindow: context.contextWindow } : {}),
+          ...(context.hasTool ? { hasTool: context.hasTool } : {}),
+        },
       );
       if (rendered) serialized = rendered.text;
       // A result the desktop reports as an error (a gate rejection) is one here too.
@@ -466,7 +470,6 @@ export async function runPortableToolLoop(options: {
       {
         store: options.store,
         session,
-        providerId: options.providerId,
         actions: options.actions,
         check,
         checkpoint: options.checkpoint,

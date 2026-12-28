@@ -117,12 +117,12 @@ function isLocalEngineProvider(name: QueueProviderName): boolean {
  * engine pill's subject. This panel answers who is working on what, so
  * it stays qualitative and leaves the width for the job phrase.
  *
- * `generating` and `ready` produce nothing — a row that is listed as
- * running already says the engine is working.
+ * `generating` produces nothing — a row that is listed as running
+ * already says the engine is working.
  */
 function queuePhaseLabel(turn: LiveTurnState | undefined): string | undefined {
   if (!turn) return undefined;
-  if (turn.phase === 'generating' || turn.phase === 'ready') return undefined;
+  if (turn.phase === 'generating') return undefined;
   return phaseBaseLabel(turn.phase);
 }
 

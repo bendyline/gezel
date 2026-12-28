@@ -114,7 +114,6 @@ export function lz4DecompressFrame(src: Buffer, destSize: number): Buffer {
   const contentSizePresent = (flg >> 3) & 1;
   const dictIdPresent = flg & 1;
   const blockChecksum = (flg >> 4) & 1;
-  const contentChecksum = (flg >> 2) & 1;
   if (contentSizePresent) s += 8;
   if (dictIdPresent) s += 4;
   s += 1; // HC header checksum
@@ -137,7 +136,6 @@ export function lz4DecompressFrame(src: Buffer, destSize: number): Buffer {
     }
     if (blockChecksum) s += 4;
   }
-  if (contentChecksum) s += 4;
   if (d !== destSize) {
     throw new Error(`xet: LZ4 frame produced ${d} bytes, expected ${destSize}`);
   }

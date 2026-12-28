@@ -57,8 +57,6 @@ export interface KeurmeesterDigestGeneratorOptions {
   history: HistoryManager;
   oneShot: KeurmeesterDigestOneShot;
   home: string;
-  intervalMs?: number;
-  startupDelayMs?: number;
   now?: () => Date;
 }
 
@@ -68,8 +66,6 @@ export class KeurmeesterDigestGenerator {
   private readonly oneShot: KeurmeesterDigestOneShot;
   private readonly home: string;
   private readonly cases: KeurmeesterCaseStore;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
   private readonly now: () => Date;
 
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -82,8 +78,6 @@ export class KeurmeesterDigestGenerator {
     this.oneShot = opts.oneShot;
     this.home = opts.home;
     this.cases = new KeurmeesterCaseStore(opts.home);
-    this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -91,11 +85,11 @@ export class KeurmeesterDigestGenerator {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.sweep().catch((err) => log.warn(`digest startup sweep failed: ${describe(err)}`));
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     this.startupTimer.unref?.();
     this.sweepTimer = setInterval(() => {
       void this.sweep().catch((err) => log.warn(`digest sweep failed: ${describe(err)}`));
-    }, this.intervalMs);
+    }, SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
   }
 

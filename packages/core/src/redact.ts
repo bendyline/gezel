@@ -51,10 +51,9 @@ type Pattern = { label: string; regex: RegExp };
  */
 const CREDENTIAL_PATTERNS: Pattern[] = [
   // OpenAI secret keys + project-scoped variants. 24+ alnum tail
-  // catches both classic `sk-…` and the longer project keys.
+  // catches both classic `sk-…` and the longer project keys, and Anthropic's
+  // `sk-ant-…` keys.
   { label: 'openai-key', regex: /\bsk-(?:proj-|live-|admin-)?[A-Za-z0-9_-]{24,}/g },
-  // Anthropic keys: `sk-ant-api03-…` and variants. Mixed case + dashes.
-  { label: 'anthropic-key', regex: /\bsk-ant-[A-Za-z0-9_-]{24,}/g },
   // GitHub PATs — classic 40-char `ghp_` + the newer 82+-char
   // `github_pat_…` format.
   { label: 'github-classic-pat', regex: /\bghp_[A-Za-z0-9]{36}\b/g },

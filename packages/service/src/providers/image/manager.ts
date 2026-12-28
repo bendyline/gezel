@@ -121,7 +121,6 @@ export class ImageProviderManager {
       cached = {
         connectionKey,
         provider: new RemoteImageProvider({
-          remoteId: remote.remoteId,
           label: remote.displayName,
           baseUrl: remote.baseUrl,
           token: remote.token,

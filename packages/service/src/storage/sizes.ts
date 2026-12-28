@@ -1,6 +1,7 @@
 import type { Dirent, Stats } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { isMissingError } from '../fs/missing-error.js';
 
 /**
  * Disk accounting for the storage summary. A heavy install is tens of
@@ -44,12 +45,20 @@ const EMPTY: TreeSize = { bytes: 0, fileCount: 0 };
  * project's generated search index physically lives inside the project
  * directory, and counting it in both places would tell someone their work
  * takes more room than it does.
+ *
+ * `onUnread` hears of each folder that is there and would not open. The sum
+ * leaves those out, so a caller that acts on "empty" needs to know.
  */
-export async function measureTree(path: string, exclude?: Iterable<string>): Promise<TreeSize> {
+export async function measureTree(
+  path: string,
+  exclude?: Iterable<string>,
+  onUnread?: (dir: string) => void,
+): Promise<TreeSize> {
   let root: Stats;
   try {
     root = await lstat(path);
-  } catch {
+  } catch (err) {
+    if (!isMissingError(err)) onUnread?.(path);
     return EMPTY;
   }
   if (root.isSymbolicLink()) return EMPTY;
@@ -65,7 +74,7 @@ export async function measureTree(path: string, exclude?: Iterable<string>): Pro
 
   while (pending.length > 0) {
     const batch = pending.splice(0, WALK_CONCURRENCY);
-    const results = await Promise.all(batch.map((dir) => readLevel(dir)));
+    const results = await Promise.all(batch.map((dir) => readLevel(dir, onUnread)));
     for (const level of results) {
       bytes += level.bytes;
       fileCount += level.fileCount;
@@ -77,11 +86,15 @@ export async function measureTree(path: string, exclude?: Iterable<string>): Pro
   return { bytes, fileCount };
 }
 
-async function readLevel(dir: string): Promise<TreeSize & { dirs: string[] }> {
+async function readLevel(
+  dir: string,
+  onUnread?: (dir: string) => void,
+): Promise<TreeSize & { dirs: string[] }> {
   let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    if (!isMissingError(err)) onUnread?.(dir);
     return { bytes: 0, fileCount: 0, dirs: [] };
   }
   let bytes = 0;

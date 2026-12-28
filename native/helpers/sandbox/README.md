@@ -31,7 +31,8 @@ every other rule (ADR 0048).
 - A path must be absolute, and each path rule takes up to 256.
 - Exit codes: 64 usage, 126 a rule could not be applied, 127 the command
   could not be started. With `--reap`, otherwise the command's exit code, or
-  128 plus the signal that ended it: 152 for `SIGXCPU`, 153 for `SIGXFSZ`.
+  128 plus the signal that ended it: 152 for `SIGXCPU` (`--cpu-seconds`), 153
+  for `SIGXFSZ` (`--file-bytes`).
 
 A new rule must be one an unprivileged process can apply to itself before
 it execs (seccomp, Landlock, resource limits). That is what works under
@@ -48,7 +49,7 @@ Docker's default seccomp profile; creating namespaces does not.
 | `--read PATH` | Landlock: read files and list folders below `PATH`. |
 | `--exec PATH` | Landlock: read and execute `PATH`, or what is below it. |
 | `--write PATH` | Landlock: read, write, create and remove below `PATH`. |
-| `--cpu-seconds N` | `RLIMIT_CPU`, per process. |
+| `--cpu-seconds N` | `RLIMIT_CPU`, per process: `SIGXCPU` at `N` seconds, and `SIGKILL` a second later for a command that ignores it. Up to native-v0.1.69 the limit sent `SIGKILL` at once, so the exit code was 137. |
 | `--file-bytes N` | `RLIMIT_FSIZE`: the size any one file may reach. |
 | `--reap` | The helper starts the command as its child, is the subreaper of its tree, and when the command ends kills every process left behind. The command dies with the helper (`PR_SET_PDEATHSIG`). |
 
@@ -92,6 +93,7 @@ uses needs more than the release's glibc 2.38 floor. See ADR 0029.
 
 ## Build
 
-`native/helpers/sandbox/build.sh` (CMake + Ninja) runs the self-test and
-the flag-contract tests, then writes `native/build/<platform>/gezel-sandbox`.
+`native/helpers/sandbox/build.sh` (CMake + Ninja) runs the self-test, the
+flag-contract tests and the tests of the limits' exit codes, then writes
+`native/build/<platform>/gezel-sandbox`.
 CI builds it in `build-native.yml` for `linux-x64` and `linux-arm64`.

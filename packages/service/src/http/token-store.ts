@@ -54,7 +54,6 @@ export const KNOWN_SCOPES = [
   'machine-models',
   'machine-knowledge-assets',
 ] as const;
-export type GezelScope = (typeof KNOWN_SCOPES)[number];
 
 /**
  * Scopes an app may REQUEST via `/v1/apps/register`. `openai` and
@@ -262,8 +261,6 @@ export interface IssueHarnessTokenInput {
   projectId: string | null;
   appName: string;
   folder?: string;
-  /** Override the generated token. Tests only. */
-  token?: string;
 }
 
 export interface TokenStore {
@@ -286,6 +283,11 @@ export interface TokenStore {
    * Persists to disk. Cannot revoke the root token (no-op + returns false).
    */
   revoke(appId: string): Promise<boolean>;
+  /**
+   * Drop every saved app and paired-device token in one write. The tokens
+   * that live only as long as this process (root, web UI, sessions) stay.
+   */
+  revokeSaved(): Promise<void>;
   /**
    * Mint an EPHEMERAL, project-scoped token for a gezel session's MCP
    * subprocess. Never persisted (dies with the daemon); re-issuing the
@@ -559,6 +561,25 @@ export async function createTokenStore(opts: CreateTokenStoreOptions): Promise<T
       });
     },
 
+    async revokeSaved(): Promise<void> {
+      await mutate(async () => {
+        const saved = Array.from(byAppId.values()).filter((r) => !ephemeralAppIds.has(r.appId));
+        for (const record of saved) {
+          byAppId.delete(record.appId);
+          byToken.delete(record.token);
+        }
+        try {
+          await persist();
+        } catch (err) {
+          for (const record of saved) {
+            byAppId.set(record.appId, record);
+            byToken.set(record.token, record);
+          }
+          throw err;
+        }
+      });
+    },
+
     issueSession(input: IssueSessionTokenInput): TokenRecord {
       if (!input.appId.startsWith('session:') || input.appId.length === 'session:'.length) {
         throw new Error("token-store: session appId must start with 'session:'");
@@ -665,19 +686,12 @@ export async function createTokenStore(opts: CreateTokenStoreOptions): Promise<T
       if (prior && !prior.scopes.includes('harness')) {
         throw new Error(`token-store: harness appId collides with another token: ${appId}`);
       }
-      if (prior && (!input.token || input.token === prior.token)) {
+      if (prior) {
         prior.appName = input.appName;
         if (input.folder) prior.folder = input.folder;
         return prior;
       }
-      if (prior) {
-        byToken.delete(prior.token);
-        byAppId.delete(appId);
-      }
-      const token = input.token ?? randomBytes(32).toString('base64url');
-      if (byToken.has(token)) {
-        throw new Error('token-store: token collision (caller-supplied token already in use)');
-      }
+      const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       const record: TokenRecord = {
         appId,

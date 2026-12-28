@@ -23,7 +23,6 @@ export interface RenditionKnobs {
   maxSceneSeconds: number;
   /** Idle gaps longer than this become an explicit "time passes" beat. */
   gapBeatThresholdSeconds: number;
-  gapBeatSeconds: number;
   /** Ceiling on blocks in the final doc (over → lowest-salience dropped). */
   maxBlocks: number;
   /** Show wall-clock stamps on scenes. */
@@ -36,7 +35,6 @@ export const RENDITION_KNOBS: Record<RenditionProfile, RenditionKnobs> = {
     minSceneSeconds: 3.5,
     maxSceneSeconds: 14,
     gapBeatThresholdSeconds: 60,
-    gapBeatSeconds: 2,
     maxBlocks: 120,
     showTimestamps: true,
   },
@@ -49,7 +47,6 @@ export const RENDITION_KNOBS: Record<RenditionProfile, RenditionKnobs> = {
     minSceneSeconds: 4.5,
     maxSceneSeconds: 11,
     gapBeatThresholdSeconds: Number.POSITIVE_INFINITY,
-    gapBeatSeconds: 0,
     maxBlocks: 18,
     showTimestamps: false,
   },

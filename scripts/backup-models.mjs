@@ -55,7 +55,7 @@ import {
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { Transform } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -188,7 +188,7 @@ async function readGildeVersion(id, version) {
 
 async function catalogIds() {
   const index = JSON.parse(await readFile(join(GILDE_MODELS, 'raw-index.json'), 'utf8'));
-  return index.items.map((item) => ({ id: item.id, name: item.identity?.name ?? item.id }));
+  return index.items.map((item) => ({ id: item.id }));
 }
 
 /**
@@ -327,8 +327,21 @@ async function hashEntry(zip, entry) {
  * the bundle's own manifest alone: right engine, id and version; every
  * pinned file present once with its pinned size and SHA-256; nothing else
  * under `model/`; every metadata entry matching the hash the bundle declares.
+ * A bundle too damaged to open is a failed one, so the caller rebuilds it.
  */
 async function verifyBundle(path, entry) {
+  try {
+    return await readBundleAgainstCatalog(path, entry);
+  } catch (error) {
+    return {
+      ok: false,
+      problems: [`cannot be read: ${error instanceof Error ? error.message : String(error)}`],
+      at: new Date().toISOString(),
+    };
+  }
+}
+
+async function readBundleAgainstCatalog(path, entry) {
   const started = Date.now();
   const problems = [];
   const zip = await openZip(path);
@@ -764,7 +777,6 @@ async function restoreTest(ids) {
       const size = await sizeOf(path);
       log(`restore ${sidecar.signature}: importing ${gb(size)} into a scratch home`);
       const started = Date.now();
-      const { Readable } = await import('node:stream');
       const review = await client.scanModelBundle(Readable.toWeb(createReadStream(path)), {
         totalBytes: size,
       });

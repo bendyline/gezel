@@ -6,7 +6,6 @@
  */
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 const LINE_COMMENT = /^[\t ]*\/\/[#@]\s*sourceMappingURL=[^\r\n]*(?:\r?\n|$)/gm;
 const BLOCK_COMMENT = /\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g;
@@ -57,19 +56,4 @@ export async function stripSourcemapCommentsFromBuild(root = 'dist') {
     `[strip-sourcemaps] removed ${result.commentsRemoved} comment(s) from ${result.filesChanged} JavaScript file(s)`,
   );
   return result;
-}
-
-const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
-if (invokedPath === fileURLToPath(import.meta.url)) {
-  const roots = process.argv.slice(2);
-  if (roots.length === 0) {
-    throw new Error('usage: strip-sourcemap-comments.mjs <build-dir> [...]');
-  }
-  if (roots.length === 1) await stripSourcemapCommentsFromBuild(roots[0]);
-  else {
-    const result = await stripSourcemapComments(roots);
-    console.log(
-      `[strip-sourcemaps] removed ${result.commentsRemoved} comment(s) from ${result.filesChanged} JavaScript file(s)`,
-    );
-  }
 }

@@ -5,6 +5,7 @@ import { classifyModelTier } from '../model-profile/local-model-tier.js';
 import { resolveProfile } from '../model-profile/registry.js';
 import type { ResolvedModelProfile } from '../model-profile/types.js';
 import { LEAN_PROFILE_REPLY_MAX_TOKENS, leanSession } from '../project-types/composition.js';
+import { MINIMAL_FOOTPRINT_MAX_WINDOW } from '../prompt-footprint.js';
 import type { BuiltInstructions } from '../prompt/instructions.js';
 import type { GezelConfig } from '../schemas/api.js';
 import type { ChatMessage, GezelDetail, ProviderName } from '../schemas/gezel.js';
@@ -107,13 +108,17 @@ export function resolvePortableTurnModel(input: {
   const sampling = providerId === 'llama-cpp' ? portableSampling(tuningInput) : undefined;
   // llama.cpp's own chat layer takes the request fields and launch
   // settings the desktop's llama-server does, from the same resolvers.
+  // The desktop's prompt and tool definitions alone pass 4K, so a model held
+  // to that window takes the short prompt the system models use, whose tool
+  // listing narrows until it fits.
   const tuning = portableTuning(tuningInput);
   const serverModel = route.kind === 'remote' ? serverModelParts(route.serverModel) : undefined;
   const structuredChat: PortableTurnModel['structuredChat'] =
     route.kind === 'remote' ||
     (providerId === 'llama-cpp' &&
       route.provider.capabilities.structuredChat &&
-      input.hasNativeChat)
+      input.hasNativeChat &&
+      limits.contextSize > MINIMAL_FOOTPRINT_MAX_WINDOW)
       ? {
           // A server renders the request with its own engine's settings.
           ...(route.kind === 'local'

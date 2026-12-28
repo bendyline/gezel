@@ -14,7 +14,7 @@ vi.mock('../../../api.js', () => ({ api: { getFileGraph: vi.fn() } }));
 vi.mock('./layout-engine.js', async () => {
   const { createInlineLayoutEngine } = await import('@bendyline/squisq-graph');
   const engine = createInlineLayoutEngine();
-  return { diagramLayoutEngine: () => engine, useDiagramLayoutEngine: () => engine };
+  return { useDiagramLayoutEngine: () => engine };
 });
 
 const { api } = await import('../../../api.js');

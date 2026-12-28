@@ -13,17 +13,11 @@ export function huggingFaceRepoUrl(repo: string, repoType: HuggingFaceRepoType =
  * uploader published under — so the id doubles as the "where does this come
  * from?" answer rather than being an opaque string.
  */
-export function HuggingFaceRepoLink({
-  repo,
-  repoType = 'model',
-}: {
-  repo: string;
-  repoType?: HuggingFaceRepoType;
-}) {
+export function HuggingFaceRepoLink({ repo }: { repo: string }) {
   return (
     <a
       className="hf-repo-link"
-      href={huggingFaceRepoUrl(repo, repoType)}
+      href={huggingFaceRepoUrl(repo)}
       target="_blank"
       rel="noreferrer"
       title={`View ${repo} on Hugging Face`}

@@ -15,11 +15,8 @@ export interface MovieMediaRef {
 }
 
 /** Where the capture/pipeline pre-renders an actor's figure, when it does. */
-export function poppetjeMediaPath(
-  actorId: string,
-  variant: 'headshot' | 'full' = 'headshot',
-): string {
-  return `media/poppetje/${actorId}.${variant}.svg`;
+export function poppetjeMediaPath(actorId: string): string {
+  return `media/poppetje/${actorId}.headshot.svg`;
 }
 
 /**

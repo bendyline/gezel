@@ -2,13 +2,9 @@ import type { ReactNode } from 'react';
 import { PersonLabel } from '../../components/PersonLabel.js';
 
 /** The same shelf and label in the live Home and its saved startup view. */
-export function MeesterFigureFrame({
-  name,
-  className,
-  children,
-}: { name: string; className?: string; children: ReactNode }) {
+export function MeesterFigureFrame({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className={className ? `home-workshop-figure ${className}` : 'home-workshop-figure'}>
+    <div className="home-workshop-figure">
       {children}
       <div className="home-workshop-shelf" />
       {/* With names hidden the meester is already called "Meester". */}

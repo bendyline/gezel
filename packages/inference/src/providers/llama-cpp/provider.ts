@@ -216,7 +216,6 @@ export class LlamaCppProvider implements LLMProvider {
   private engineRequestsActive = 0;
   private readonly engineRequestWaiters: Array<{
     resolve: () => void;
-    reject: (err: Error) => void;
     signal?: AbortSignal;
     onAbort?: () => void;
   }> = [];
@@ -776,7 +775,6 @@ export class LlamaCppProvider implements LLMProvider {
         await new Promise<void>((resolve, reject) => {
           const waiter: (typeof this.engineRequestWaiters)[number] = {
             resolve,
-            reject,
             ...(signal ? { signal } : {}),
           };
           if (signal) {

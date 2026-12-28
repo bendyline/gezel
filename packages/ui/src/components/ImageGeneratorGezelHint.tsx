@@ -125,7 +125,6 @@ function ImageGeneratorInstallDialog({
   const [description, setDescription] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loadingTemplate, setLoadingTemplate] = useState(false);
   // Only load template details once. Closing + reopening reuses the
   // cached description; re-fetching adds latency for no benefit.
   const loadedRef = useRef(false);
@@ -133,7 +132,6 @@ function ImageGeneratorInstallDialog({
   useEffect(() => {
     if (!open || loadedRef.current) return;
     loadedRef.current = true;
-    setLoadingTemplate(true);
     api
       .getCatalogItem('gezel-template', IMAGE_GENERATOR_TEMPLATE_ID)
       .then((detail) => {
@@ -142,8 +140,7 @@ function ImageGeneratorInstallDialog({
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => setLoadingTemplate(false));
+      });
   }, [open]);
 
   // Re-roll a fresh name each time the dialog opens so two installs

@@ -1,5 +1,3 @@
-import { systemMemoryRoutes, systemMemoryUsageProxy } from './system-memory.js';
-export { systemMemoryRoutes } from './system-memory.js';
 import { delimiter, dirname } from 'node:path';
 import {
   ClientPerfReportSchema,
@@ -60,6 +58,7 @@ import { resolvePnpmCommand, spawnPnpm } from '../../packages/pnpm.js';
 import { resolveCopilotAvailability } from '../../providers/copilot-availability.js';
 import { resolveDefaultProviderName } from '../../providers/default-provider.js';
 import { resolveInstalledSystemLibrary } from '../../system-toolsets/resolve.js';
+import { systemMemoryRoutes, systemMemoryUsageProxy } from './system-memory.js';
 
 import { collectSystemDiagnosticsCached } from '../../system/diagnostics.js';
 

@@ -51,7 +51,6 @@ export class HttpCaptureSession implements CaptureSession {
 
   constructor(
     private readonly opts: CaptureSessionOptions,
-    private readonly fetchImpl: typeof fetch = fetch,
     readonly browserUnavailableReason?: string,
   ) {}
 
@@ -60,7 +59,6 @@ export class HttpCaptureSession implements CaptureSession {
     try {
       res = await safeFetchPage(req.url, {
         privateHosts: this.opts.privateHosts,
-        fetchImpl: this.fetchImpl,
         ...(this.opts.signal ? { signal: this.opts.signal } : {}),
         ...(req.etag ? { etag: req.etag } : {}),
         ...(req.lastModified ? { lastModified: req.lastModified } : {}),
@@ -136,12 +134,10 @@ export async function pageFromHtml(
   const metadata = {
     title: meta('og:title') ?? title,
     ...optional('description', meta('description') ?? meta('og:description')),
-    ...optional('siteName', meta('og:site_name')),
     ...optional('lang', firstMatch(html, /<html[^>]*\blang=["']([^"']+)["']/i)),
     ...optional('published', meta('article:published_time')),
     ...optional('modified', meta('article:modified_time')),
     ...optional('author', meta('author')),
-    ...optional('type', meta('og:type')),
   };
   if (
     /just a moment|attention required|checking your browser|captcha/i.test(title) &&
@@ -179,7 +175,6 @@ export async function pageFromHtml(
     links: linksOf(html, finalUrl),
     screenshots: [],
     images: [],
-    hiddenElements: 0,
     ...(passwordField ? { passwordField: true } : {}),
     ...(etag ? { etag } : {}),
     ...(lastModified ? { lastModified } : {}),

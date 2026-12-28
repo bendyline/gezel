@@ -22,7 +22,7 @@ type Provider = ProviderName;
 
 type ProbeState =
   | { kind: 'idle' }
-  | { kind: 'probing'; retryAttempt?: number; retryMax?: number }
+  | { kind: 'probing' }
   | { kind: 'ok'; modelCount: number }
   | { kind: 'fail'; error: string };
 
@@ -90,9 +90,11 @@ export function HomeView({
   // churned on boot.
   const [configured, setConfigured] = useState<boolean | null>(null);
   const needsFirstSetup = useFirstRun();
-  const [established, setEstablished] = useState(
-    () => peekRead('getSystemHomeInfo')?.usage.everUsed ?? false,
+  // Null until the daemon says, and for good on a host that cannot.
+  const [everUsed, setEverUsed] = useState<boolean | null>(
+    () => peekRead('getSystemHomeInfo')?.usage.everUsed ?? null,
   );
+  const established = everUsed === true;
   useEffect(() => {
     // A portable host has no daemon home to report on and answers 501.
     if (!runtimeCapabilities().daemonSettings) return;
@@ -100,7 +102,7 @@ export function HomeView({
     void api
       .getSystemHomeInfo()
       .then((home) => {
-        if (!cancelled) setEstablished(home.usage.everUsed);
+        if (!cancelled) setEverUsed(home.usage.everUsed);
       })
       .catch(() => {});
     return () => {
@@ -207,11 +209,7 @@ export function HomeView({
   const runProbe = useCallback(
     async (p: Provider, retryAttempt = 0) => {
       cancelOllamaRetries();
-      setProbe(
-        retryAttempt > 0
-          ? { kind: 'probing', retryAttempt, retryMax: OLLAMA_MAX_RETRIES }
-          : { kind: 'probing' },
-      );
+      setProbe({ kind: 'probing' });
       try {
         const res = await api.testProvider(p);
         if (res.ok) {
@@ -227,11 +225,6 @@ export function HomeView({
           ollamaRetryTimer.current = setTimeout(() => {
             void runProbe(p, retryAttempt + 1);
           }, OLLAMA_RETRY_INTERVAL_MS);
-          setProbe({
-            kind: 'probing',
-            retryAttempt: retryAttempt + 1,
-            retryMax: OLLAMA_MAX_RETRIES,
-          });
           return;
         }
         setProbe({ kind: 'fail', error: res.error });
@@ -395,6 +388,7 @@ export function HomeView({
       banner={banner}
       setup={setup}
       justReady={justReady}
+      neverUsed={everUsed === false}
       onNavigate={onNavigate}
     />
   );

@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { flushSerializedAutosave } from '../hooks/useSerializedAutosave.js';
 import type { FileEntry } from './FileTree.js';
@@ -37,14 +38,14 @@ export function writeStoredSetting(key: string, value: string): void {
   }
 }
 
-/** Create an empty document. Answers whether it was created. */
-export async function createDocument(path: string): Promise<boolean> {
+/** Create an empty document. Answers an error to show, or null when it is done. */
+export async function createDocument(path: string): Promise<string | null> {
   try {
-    await api.writeDocument(path, '');
+    await api.writeDocument(path, '', { createOnly: true });
     window.dispatchEvent(new CustomEvent('gezel:document-created', { detail: { path } }));
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (err) {
+    return apiErrorMessage(err);
   }
 }
 

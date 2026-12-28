@@ -4,7 +4,7 @@ import {
   WORKSPACE_READ_MAX_RESULT_BYTES,
   type WorkspaceReadFileSuccess,
 } from '../schemas/api.js';
-import type { Task } from '../schemas/task.js';
+import type { Task, TaskNote } from '../schemas/task.js';
 import { MessageGezelInputSchema } from './inputs/team.js';
 import {
   REANCHOR_MAX_CHARS,
@@ -14,6 +14,10 @@ import {
   askUserQuestionText,
   cappedWorkspaceReadEnd,
   cappedWorkspaceReadRange,
+  clipAtWord,
+  closingTaskNote,
+  computedFrom,
+  computedText,
   countLineChanges,
   createTaskText,
   crewMemberNamedIn,
@@ -25,6 +29,7 @@ import {
   nearbyPathMatches,
   readArtifactText,
   reanchorText,
+  reroutedTool,
   scriptRunText,
   sliceWorkspaceText,
   stepCheckedArtifactPaths,
@@ -406,6 +411,17 @@ describe('artifact completion hints', () => {
       'Follow the active craftbook completion rule',
     );
   });
+
+  it('points at the artifact editor only where it is offered', () => {
+    for (const mode of ['automatic', 'manual', 'unknown'] as const) {
+      const plain = artifactCompletionHint(mode, { checkedByStep: true });
+      expect(plain).not.toContain('replace_in_artifact');
+      expect(artifactCompletionHint(mode, { checkedByStep: true, editable: true })).toBe(
+        `${plain} To correct part of this file, call \`replace_in_artifact\` with only the text that changes; do not save the whole file again.`,
+      );
+    }
+    expect(artifactCompletionHint(undefined, { editable: true })).toBe('');
+  });
 });
 
 describe('list_dir on a path that is not a folder', () => {
@@ -650,9 +666,92 @@ describe('advanceTaskStepText first paragraph', () => {
       '';
 
     expect(line).toBe(
-      'Finished "Deliver the verdict". It is complete. PR #145 — Verdict: approve — 0 findings (0 critical, 0 major, 0 minor, 0 nit) — coverage 5/5. The result is in `tasks/44/pr-review.md` in the artifacts drawer.',
+      'Finished "Deliver the verdict". It is complete. The result is in `tasks/44/pr-review.md` in the artifacts drawer. PR #145 — Verdict: approve — 0 findings (0 critical, 0 major, 0 minor, 0 nit) — coverage 5/5.',
     );
     expect(line.length).toBeLessThanOrEqual(280);
+  });
+
+  describe('a finished task with a long note', () => {
+    const finished = (title: string) =>
+      ({
+        projectId: 'home',
+        num: 1,
+        ref: 'home/1',
+        title,
+        status: 'complete',
+        craftbook: {
+          id: 'month-close',
+          name: 'Close the Month',
+          steps: [
+            {
+              id: 'outcome',
+              name: 'Deliver the outcome',
+              completedAt: '2026-12-22T23:50:53.845Z',
+              advanceWhen: { file: 'tasks/1/report.md', artifact: true },
+            },
+          ],
+        },
+      }) as unknown as Task;
+    const where = 'The result is in `tasks/1/report.md` in the artifacts drawer.';
+    const closingNote =
+      'Final verification pass (both months re-summed from ledger.json, checked two ways: line-by-line and by category): OCT: in 1640+650+1640 = $3,930.00. Out = $2,356.99.';
+    const line = (title: string) =>
+      advanceTaskStepText('home/1', 'outcome', finished(title), { closingNote }).split('\n\n')[0] ??
+      '';
+
+    it('says where the result is, in full, before the note', () => {
+      const said = line("Close out November's household spending");
+      expect(said).toContain(`"Close out November's household spending" is complete. ${where}`);
+      expect(said.length).toBeLessThanOrEqual(280);
+      expect(said).toMatch(/ by category\): OCT: in…$/);
+    });
+
+    it('keeps the location when the title is a whole request', () => {
+      const said = line(
+        `Close out November ${'and compare it with every earlier month '.repeat(8)}`,
+      );
+      expect(said).toContain(where);
+      expect(said.length).toBeLessThanOrEqual(280);
+    });
+  });
+
+  it('clips between words, never inside a figure', () => {
+    const text = 'OCT: in 1640+650+1640 = $3,930.00. Out = $2,356.99';
+    expect(clipAtWord(text, 28)).toBe('OCT: in 1640+650+1640…');
+    expect(clipAtWord(text, 200)).toBe(text);
+    expect(clipAtWord('a'.repeat(50), 20)).toBe(`${'a'.repeat(19)}…`);
+  });
+
+  describe('the note a finished task closes on', () => {
+    const note = (at: string, text: string, gezelId = 'robin'): TaskNote => ({
+      id: at,
+      at,
+      author: { kind: 'gezel', gezelId, name: gezelId },
+      text,
+    });
+    const first = note('2026-12-22T21:15:25.265Z', 'Out $2,996.39.');
+    const corrected = note('2026-12-22T21:18:30.958Z', 'Out $3,000.08.');
+
+    it('is the newest one, in whichever order the notes arrive', () => {
+      expect(closingTaskNote([corrected, first])).toBe('Out $3,000.08.');
+      expect(closingTaskNote([first, corrected])).toBe('Out $3,000.08.');
+    });
+
+    it("is the finishing gezel's own", () => {
+      const other = note('2026-12-22T21:20:00.000Z', 'Looks good.', 'mira');
+      expect(closingTaskNote([other, corrected], { gezelId: 'robin' })).toBe('Out $3,000.08.');
+    });
+
+    it('is left out when the deliverable changed after it was written', () => {
+      const changed = Date.parse('2026-12-22T21:22:06.000Z');
+      expect(closingTaskNote([corrected, first], { deliverableChangedAt: changed })).toBe(
+        undefined,
+      );
+      const after = note('2026-12-22T21:25:00.000Z', 'Out $3,000.08, net $279.92.');
+      expect(closingTaskNote([after, corrected], { deliverableChangedAt: changed })).toBe(
+        'Out $3,000.08, net $279.92.',
+      );
+    });
   });
 
   it('adds nothing to a step that does not finish the task', () => {
@@ -677,5 +776,42 @@ describe('list_gezels', () => {
   it('marks no one when the caller is not known', () => {
     expect(listGezelsText(crew)).not.toContain('this is you');
     expect(listGezelsText(crew, { selfId: '' })).not.toContain('this is you');
+  });
+});
+
+describe('a computed answer', () => {
+  const result = { ok: true, output: '48200', filesRead: ['a.csv', 'b.csv'], notes: [] };
+
+  it('leads with the value and names the files it came from', () => {
+    const text = computedText('calculate', result);
+    expect(text.split('\n')[0]).toBe('48200');
+    expect(computedFrom(text)).toEqual(['a.csv', 'b.csv']);
+    expect(computedFrom(computedText('calculate', { ...result, filesRead: [] }))).toEqual([]);
+  });
+
+  it('says what to change when nothing came back, and keeps what printed before a stop', () => {
+    const empty = { ...result, output: '', filesRead: [] };
+    expect(computedText('calculate', empty)).toContain('End it with the value you need');
+    expect(computedText('run_sql', empty)).toBe('The statements ran and returned no rows.');
+    const stopped = computedText('calculate', {
+      ok: false,
+      output: 'first',
+      error: 'missing is not defined',
+      filesRead: [],
+      notes: ['Printing stopped at 20,000 characters.'],
+    });
+    expect(stopped.split('\n')[0]).toBe('missing is not defined');
+    expect(stopped).toContain('Before it stopped:\nfirst');
+    expect(stopped).toContain('Note: Printing stopped');
+  });
+});
+
+describe('reroutedTool', () => {
+  it('names the tool that ran in the other drawer, and nothing for a call that ran as asked', () => {
+    expect(
+      reroutedTool('[Rerouted replace_in_file → replace_in_artifact]\nThat file is an artifact.'),
+    ).toBe('replace_in_artifact');
+    expect(reroutedTool('Edited src/a.ts (+1 −1).')).toBeNull();
+    expect(reroutedTool(undefined)).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import {
   localDateKey,
   projectAllowsUnattendedWork,
   projectManagedWorkspaceWritable,
+  stepEditsArtifacts,
   stepOwnerGezelId,
   workshopTempoDefaults,
 } from '@bendyline/gezel';
@@ -90,22 +91,6 @@ export interface CronTickResult {
   /** Why no due schedules may run under the current engagement mode. */
   holdReason?: 'engagement-off' | 'engagement-paused';
 }
-
-/** Hard-coded global defaults applied when nothing's set in config. */
-const NUDGE_DEFAULTS = {
-  enabled: true,
-  rapidIntervalMs: 20 * 60_000,
-  slowIntervalMs: 6 * 60 * 60_000,
-  recentActivityWindowMs: 60 * 60_000,
-  rapidAttemptsBeforeBackoff: 3,
-  // Lowered from 30 min — evals capped at 20 min were timing out
-  // before the scheduler ever got a chance to nudge a stalled
-  // Voorman that wrote a plan-only artifact and then sat. 10 min is
-  // still a polite grace for fresh projects (the user is likely
-  // still setting things up) while giving the scheduler at least one
-  // nudge cycle within a typical eval / short-lived chat session.
-  firstNudgeGraceMs: 10 * 60_000,
-} as const;
 
 /**
  * How long a poisoned voorman session (lastTurnError set) must sit idle
@@ -1294,6 +1279,7 @@ function stuckStepGateNudgeText(task: Task, step: TaskCraftbookStep): string {
             failingBullets: verdict,
             frozen: true,
             surface,
+            artifactEdit: stepEditsArtifacts(step),
           })
         : 'Fix the failing checks the gate named in the task notes, then call `advance_task_step` again.';
   return `You're still assigned step \`${step.id}\` ("${step.name}") of task ${task.ref}. The completion gate keeps rejecting the current deliverable — it has not changed since the last rejection.\n\n${directive}`;
@@ -1336,7 +1322,7 @@ function mergeNudgeConfig(
 ): ResolvedNudgeConfig {
   const tempoBaseline = workshopTempoDefaults(tempo);
   return {
-    enabled: projectOverrides?.enabled ?? globalDefaults.enabled ?? NUDGE_DEFAULTS.enabled,
+    enabled: projectOverrides?.enabled ?? globalDefaults.enabled ?? true,
     rapidIntervalMs:
       projectOverrides?.rapidIntervalMs ??
       globalDefaults.rapidIntervalMs ??

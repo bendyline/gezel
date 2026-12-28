@@ -62,7 +62,6 @@ interface GitHubReleaseCursor {
 /** The cursor shape before per-release fingerprints (one hash of the whole list). */
 interface LegacyReleaseCursor {
   fingerprint: string;
-  offset: number;
   complete: boolean;
 }
 
@@ -514,17 +513,11 @@ function parseCursor(raw: unknown): GitHubReleaseCursor | LegacyReleaseCursor | 
     }
     return { v: 2, seen };
   }
-  if (
-    typeof value.fingerprint !== 'string' ||
-    !Number.isSafeInteger(value.offset) ||
-    (value.offset as number) < 0 ||
-    typeof value.complete !== 'boolean'
-  ) {
+  if (typeof value.fingerprint !== 'string' || typeof value.complete !== 'boolean') {
     return undefined;
   }
   return {
     fingerprint: value.fingerprint,
-    offset: value.offset as number,
     complete: value.complete,
   };
 }

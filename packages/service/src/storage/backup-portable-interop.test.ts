@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -50,6 +50,30 @@ describe('backup archives cross hosts', () => {
     ).scanRestore(new Uint8Array(await readFile(file)));
     expect(identities(review.items)).toEqual(identities(result.manifest.items));
     expect(identities(review.items)).toContain('settings-file/history.jsonl');
+  });
+
+  it('a desktop backup with added content is reviewable, minus what a phone cannot hold', async () => {
+    await mkdir(join(home, 'scripts'), { recursive: true });
+    await writeFile(join(home, 'scripts', 'tally.ts'), 'export const meta = {};\n');
+    const file = join(out, 'desktop.zip');
+    const result = await runBackup(
+      { home, store, jobs, version: '1.2.3' },
+      { outPath: file },
+      jobs.create('backup'),
+    );
+    expect(identities(result.manifest.items)).toContain('content-folder/scripts');
+
+    const phone = portableStoreOverHome(await mkdtemp(join(tmpdir(), 'gezel-interop-target-')));
+    const review = await phone.scanRestore(new Uint8Array(await readFile(file)));
+    expect(identities(review.items)).toEqual(
+      identities(result.manifest.items.filter((item) => item.kind !== 'content-folder')),
+    );
+    expect(review.warnings.join(' ')).toContain('Your scripts: these can only be restored');
+    await expect(
+      phone.confirmRestore(review.restoreId, {
+        items: [{ kind: 'content-folder', id: 'scripts', action: 'add' }],
+      }),
+    ).rejects.toThrow(/not present in the reviewed backup/);
   });
 
   it('a portable backup is reviewable by the desktop restore', async () => {

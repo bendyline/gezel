@@ -62,7 +62,6 @@ export function mapEntry(input: MapperInput): MapperOutput {
 
   const npmPkg = pickNpmStdioPackage(server);
   let runtime: ToolsetVersionManifest['runtime'];
-  let envHints: string[];
 
   if (npmPkg) {
     if (!input.npmFacts) {
@@ -72,7 +71,7 @@ export function mapEntry(input: MapperInput): MapperOutput {
     // publisher wrote as `LicenceKey` or a pattern like
     // `GB_HTTP_HEADER_*` would otherwise refuse the whole entry, and a
     // hint is only a hint: the config field still sets the variable.
-    envHints = [];
+    const envHints: string[] = [];
     for (const env of npmPkg.environmentVariables ?? []) {
       if (!env.name) continue;
       if (NPM_ENV_HINT_NAME.test(env.name)) envHints.push(env.name);
@@ -92,9 +91,7 @@ export function mapEntry(input: MapperInput): MapperOutput {
     if (!remote || !remote.url) {
       throw new Error(`mapEntry(${server.name}): no npm package and no remotes[] url`);
     }
-    const httpRuntime = httpRuntimeFromRemote(remote);
-    runtime = httpRuntime;
-    envHints = httpRuntime.envHints;
+    runtime = httpRuntimeFromRemote(remote);
   }
 
   const config = configFieldsFrom(npmPkg?.environmentVariables, server.remotes?.[0]);
@@ -265,7 +262,5 @@ export function normalizeSemver(raw: string): string {
   if (/^\d+\.\d+\.\d+(?:[-+].*)?$/.test(v)) return v;
   if (/^\d+\.\d+$/.test(v)) return `${v}.0`;
   if (/^\d+$/.test(v)) return `${v}.0.0`;
-  const dateMatch = /^(\d{4})\.(\d{1,2})$/.exec(v);
-  if (dateMatch) return `${dateMatch[1]}.${dateMatch[2]}.0`;
   return v;
 }

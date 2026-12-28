@@ -83,20 +83,13 @@ export class CameraPipeline {
   private chain: Promise<unknown> = Promise.resolve();
   private eventsThisHour = { hour: -1, count: 0 };
   private lastStatusAt = 0;
-  private config: CameraBindingConfig;
 
   constructor(private readonly deps: CameraPipelineDeps) {
-    this.config = deps.config;
     this.detector = new MotionDetector({ sensitivity: deps.config.sensitivity });
   }
 
   private now(): number {
     return this.deps.now?.() ?? Date.now();
-  }
-
-  reconfigure(config: CameraBindingConfig): void {
-    this.config = config;
-    this.detector.setSensitivity(config.sensitivity);
   }
 
   feed(frame: CameraFrame): void {
@@ -121,8 +114,8 @@ export class CameraPipeline {
 
     if (
       shouldSaveFrame({
-        policy: this.config.storage,
-        intervalSeconds: this.config.intervalSeconds,
+        policy: this.deps.config.storage,
+        intervalSeconds: this.deps.config.intervalSeconds,
         now: at,
         lastSavedAt: this.lastSavedAt,
         inEpisode: ep !== null,
@@ -205,7 +198,7 @@ export class CameraPipeline {
   }
 
   private reviewEnabled(): boolean {
-    return this.config.review && this.deps.reviewAllowed();
+    return this.deps.config.review && this.deps.reviewAllowed();
   }
 
   private maybeReview(ep: ActiveEpisode, at: number): void {

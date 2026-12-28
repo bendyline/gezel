@@ -26,8 +26,8 @@ interface SearchPaletteProps {
   sourcesIncomplete?: boolean;
   onPick: (result: UnifiedSearchResult) => void;
   onHover: (index: number) => void;
-  /** Renders a "See all results" footer action when provided. */
-  onSeeAll?: () => void;
+  /** Runs the full search, from the footer key and each group's "+N more". */
+  onSeeAll: () => void;
 }
 
 /**
@@ -147,24 +147,18 @@ export function SearchPalette({
       </div>
       {groups
         .filter((group) => group.moreCount)
-        .map((group) =>
-          onSeeAll ? (
-            <button
-              key={group.label}
-              type="button"
-              className="search-palette-group-more"
-              aria-label={`Show ${group.moreCount} more ${group.label.toLowerCase()}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onSeeAll}
-            >
-              +{group.moreCount} more {group.label.toLowerCase()}
-            </button>
-          ) : (
-            <div key={group.label} className="search-palette-group-more">
-              +{group.moreCount} more {group.label.toLowerCase()}
-            </div>
-          ),
-        )}
+        .map((group) => (
+          <button
+            key={group.label}
+            type="button"
+            className="search-palette-group-more"
+            aria-label={`Show ${group.moreCount} more ${group.label.toLowerCase()}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onSeeAll}
+          >
+            +{group.moreCount} more {group.label.toLowerCase()}
+          </button>
+        ))}
       {/* Names land first and content follows, so say the list is still
           filling rather than letting it look finished and then jump. */}
       {loading ? (
@@ -176,7 +170,7 @@ export function SearchPalette({
           Some sources didn't answer in time — results may be partial.
         </div>
       ) : null}
-      {!loading && onSeeAll && (
+      {!loading && (
         <div className="search-palette-more">
           <button
             type="button"

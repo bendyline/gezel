@@ -70,20 +70,6 @@ import type { QuotaReserveHold } from './night-quota-gate.js';
 
 const log = createLogger('tasks');
 
-/**
- * Why a queued handoff didn't move on the last pass.
- *
- * `'night-shift'` is the one that is NOT a backlog: the work is parked
- * until tonight's window by design, so the UI files it under scheduled
- * work rather than counting it as something the user is waiting on.
- *
- * `'engagement-paused'` is the milder sibling of `'engagement-off'`:
- * the AI is still answering the user, it just isn't allowed to start
- * turns on its own. Split from `'engagement-off'` so the UI can name
- * the setting the user actually chose.
- */
-export type { TaskHandoffHoldReason };
-
 export interface PendingHandoff {
   /** `{projectId}/{num}` ref of the task. */
   taskRef: string;
@@ -195,9 +181,10 @@ export interface TaskRunnerDispatcher {
      * marks its turns ambient so they wait for the configured quiet window.
      */
     lane?: 'interactive' | 'background';
-    /** Ambient handoff (night shift) — see `EnqueueRequest.ambient`. */
-    ambient?: boolean;
-    /** Apply the install's Night Shift provider/model defaults. */
+    /**
+     * Apply the install's Night Shift provider/model defaults, and hold the
+     * turn for the quiet window (see `EnqueueRequest.ambient`).
+     */
     nightShift?: boolean;
     /**
      * Effective capability floor of a light step (see
@@ -950,8 +937,6 @@ export class TaskRunner {
     const normalItems: PendingHandoff[] = [];
     const nightItems: PendingHandoff[] = [];
     const taskByHandoffId = new Map<number, Task>();
-    const effectiveTask = (projectId: string, num: number): Promise<Task | null> =>
-      readTaskWithEffectiveStatus(this.store, projectId, num).catch(() => null);
     const seenSnapshotKeys = new Set<string>();
     // One quota verdict per provider per tick: several night handoffs on
     // the same provider shouldn't each re-read config / re-probe a CLI.
@@ -964,7 +949,17 @@ export class TaskRunner {
       if (!projectId || !Number.isFinite(num)) {
         continue; // malformed — drop.
       }
-      let task = await effectiveTask(projectId, num);
+      let task: Task | null;
+      try {
+        task = await readTaskWithEffectiveStatus(this.store, projectId, num, {
+          throwIfUnreadable: true,
+        });
+      } catch {
+        // Its file would not open just now, which does not make it deleted.
+        // Dropped here, the step would never start.
+        keep.push(handoff);
+        continue;
+      }
       if (!task || taskEffectiveStatus(task) !== 'active' || task.activeStepId !== handoff.stepId) {
         continue;
       }
@@ -1122,10 +1117,21 @@ export class TaskRunner {
         for (const admittedRef of [...fanoutAdmission]) {
           const [admittedProjectId, admittedNumText] = admittedRef.split('/');
           const admittedNum = Number(admittedNumText);
-          const admittedTask =
-            admittedProjectId && Number.isFinite(admittedNum)
-              ? await effectiveTask(admittedProjectId, admittedNum)
-              : null;
+          let admittedTask: Task | null = null;
+          if (admittedProjectId && Number.isFinite(admittedNum)) {
+            try {
+              admittedTask = await readTaskWithEffectiveStatus(
+                this.store,
+                admittedProjectId,
+                admittedNum,
+                { throwIfUnreadable: true },
+              );
+            } catch {
+              // Still counted: a sibling whose file would not open just now
+              // is most likely still at work.
+              continue;
+            }
+          }
           if (
             !admittedTask ||
             admittedTask.parentTaskRef !== parentRef ||
@@ -1278,7 +1284,6 @@ export class TaskRunner {
             ? { roleBasedNameOnlyMode: task.roleBasedNameOnlyMode }
             : {}),
           lane,
-          ...(isNight ? { ambient: true } : {}),
           ...(isNight ? { nightShift: true } : {}),
           ...(lightWork ? { lightWork: true, bookCatalogId: mainBookSource(task).catalogId } : {}),
           ...(floor ? { capabilityFloor: floor } : {}),
@@ -1348,12 +1353,21 @@ export class TaskRunner {
   }
 
   private async pruneActiveDispatches(): Promise<void> {
-    const effectiveTask = (projectId: string, num: number): Promise<Task | null> =>
-      readTaskWithEffectiveStatus(this.store, projectId, num).catch(() => null);
     for (const [key, dispatch] of this.activeDispatches) {
       const [projectId, numText] = dispatch.taskRef.split('/');
       const num = Number(numText);
-      const task = projectId && Number.isFinite(num) ? await effectiveTask(projectId, num) : null;
+      let task: Task | null = null;
+      if (projectId && Number.isFinite(num)) {
+        try {
+          task = await readTaskWithEffectiveStatus(this.store, projectId, num, {
+            throwIfUnreadable: true,
+          });
+        } catch {
+          // A task file that would not open says nothing about the work under
+          // way. Only a task that is gone or has moved on stops its turn.
+          continue;
+        }
+      }
       const step = task?.craftbook.steps.find((candidate) => candidate.id === dispatch.stepId);
       const stale =
         !task ||

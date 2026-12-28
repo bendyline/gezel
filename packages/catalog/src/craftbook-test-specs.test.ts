@@ -18,7 +18,6 @@ import { gildeDataDir } from './gilde-data.js';
  * book (evals/scripts/generate-test-specs.ts), a missing test.json is a
  * hard failure too: every craftbook ships its eval descriptor.
  */
-const REQUIRE_TEST_SPEC = true;
 
 /** Per-file size budget: warn > 64 KB, fail > 128 KB (keeps the data package lean). */
 const SIZE_WARN_BYTES = 64 * 1024;
@@ -126,12 +125,9 @@ describe('craftbook test.json sidecars', () => {
 
     if (missing.length > 0) {
       const preview = missing.slice(0, 10).join(', ');
-      const line = `[craftbook-test-specs] ${missing.length}/${books.length} books have no ${CRAFTBOOK_TEST_FILENAME} yet (e.g. ${preview})`;
-      if (REQUIRE_TEST_SPEC) {
-        failures.push(line);
-      } else {
-        console.warn(line);
-      }
+      failures.push(
+        `[craftbook-test-specs] ${missing.length}/${books.length} books have no ${CRAFTBOOK_TEST_FILENAME} yet (e.g. ${preview})`,
+      );
     }
     if (warned > 0) {
       console.warn(

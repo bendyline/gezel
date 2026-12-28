@@ -50,7 +50,7 @@ test.beforeAll(async () => {
   await mkdir(shotDir, { recursive: true });
 
   gezelHome = await mkdtemp(join(tmpdir(), 'gezel-ux-tour-e2e-'));
-  // A pending morning review replaces the greeting and reopens the band.
+  // A pending morning review would open its own tab over the conversation.
   // This tour needs the ordinary Home state regardless of when it runs.
   await writeFile(
     join(gezelHome, 'config.json'),
@@ -85,10 +85,10 @@ test.afterAll(async () => {
 test('01 - home workshop renders and a chat turn round-trips', async () => {
   test.setTimeout(120_000);
   await expect(page.getByTestId('home-workshop')).toBeVisible({ timeout: 30_000 });
-  // The Meester's welcome title greets too, so read the workshop's own headline.
-  await expect(
-    page.getByTestId('greeting-band').getByText(/Good (morning|afternoon|evening)\./),
-  ).toBeVisible();
+  await expect(page.getByTestId('home-tabs').getByRole('tab', { name: /^Chat\b/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await shot('01-home-workshop.png');
 
   const editor = page.locator('.squisq-wysiwyg-editor').first();

@@ -28,6 +28,7 @@ import {
   createLogger,
   expandStepDeliverables,
   formatCraftbookDocErrors,
+  isSafeEntityId,
   isSemver,
   maxMinGezelVersion,
   parseCraftbookDoc,
@@ -643,8 +644,9 @@ export class BundledSource implements CatalogSource {
     version?: string,
   ): Promise<Buffer | null> {
     // Path traversal guard — reject anything that normalizes outside the
-    // item's own folder.
-    if (relPath.includes('..') || relPath.startsWith('/')) return null;
+    // item's own folder. The id is part of that path too, and a route decodes
+    // it from the URL, so `..%2F..` arrives here as a real traversal.
+    if (!isSafeEntityId(id) || relPath.includes('..') || relPath.startsWith('/')) return null;
     const itemDir = this.itemDir(kind, id);
     if (version) {
       if (!isSemver(version)) return null;
@@ -683,6 +685,7 @@ export class BundledSource implements CatalogSource {
    * the item folder is missing.
    */
   async listItemFiles(kind: CatalogKind, id: string): Promise<string[]> {
+    if (!isSafeEntityId(id)) return [];
     const dir = this.itemDir(kind, id);
     let out: string[];
     try {

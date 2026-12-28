@@ -149,8 +149,6 @@ function parseAnthropicInvokePending(text: string): PendingToolCall[] {
 // acceptable; they show up after salvage fires.
 const XML_SELF_CLOSING_RE =
   /<([a-z][a-z0-9_]*_[a-z0-9_]+)((?:\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*"[^"]*")*)\s*\/>/g;
-const XML_OPEN_NO_CLOSE_RE =
-  /<([a-z][a-z0-9_]*_[a-z0-9_]+)((?:\s+[a-zA-Z_][a-zA-Z0-9_]*\s*=\s*"[^"]*")*)\s*>(?!.*<\/\1)/g;
 const XML_ATTR_RE = /([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*"([^"]*)"/g;
 
 function parseXmlSelfClosingPending(text: string): PendingToolCall[] {

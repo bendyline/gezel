@@ -7,8 +7,6 @@ import type {
   ImageQuality,
 } from '@bendyline/gezel';
 
-export type { ImageModelAuxiliaryRole } from '@bendyline/gezel';
-
 /**
  * ImageProvider — the service-side abstraction for local image generation.
  *

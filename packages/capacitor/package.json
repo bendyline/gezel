@@ -75,7 +75,6 @@
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsup && node scripts/build-knowledge-worker.mjs && node scripts/copy-web-assets.mjs && node scripts/stage-bundled-licenses.mjs",
     "typecheck": "tsc --noEmit && tsc -p worker",
     "test": "vitest run && node --test scripts/*.test.mjs",
-    "stage:native": "node scripts/stage-native.mjs",
     "prepack": "node ../../scripts/stage-capacitor-native.mjs && node scripts/verify-package.mjs"
   },
   "dependencies": {

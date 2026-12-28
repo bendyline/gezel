@@ -17,7 +17,6 @@ export const PROJECT_MCP_CONFIG_PATHS = [
   '.mcp.json',
 ] as const;
 
-type ProjectMcpConfigPath = (typeof PROJECT_MCP_CONFIG_PATHS)[number];
 export type CustomMcpRuntime = Extract<ToolsetRuntime, { kind: 'custom-mcp' }>;
 
 export interface NormalizedMcpServer {

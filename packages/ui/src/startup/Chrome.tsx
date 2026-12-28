@@ -8,6 +8,7 @@ import {
 } from '../components/PrimaryNavigation.js';
 import { Poppetje } from '../poppetje/Poppetje.js';
 import { MeesterFigureFrame } from '../views/home/MeesterFigureFrame.js';
+import { givenMeesterName } from '../views/home/greeting.js';
 
 /**
  * The window's frame while the workshop starts, drawn with the live app's
@@ -115,24 +116,15 @@ const noop = () => {};
 
 /** The navigation rail's rows, in the live rail's order. */
 export function StartupNavigation({
-  meesterName,
+  firstLaunch,
   onHome,
 }: {
-  meesterName: string;
+  firstLaunch: boolean;
   onHome: () => void;
 }) {
   return (
     <>
-      <NavigationHome
-        active
-        onOpen={onHome}
-        label={
-          <span>
-            Home{' '}
-            {meesterName ? <span className="app-sidebar-home-meester">· {meesterName}</span> : null}
-          </span>
-        }
-      />
+      <NavigationHome active onOpen={onHome} label={firstLaunch ? 'Get started' : 'Home'} />
       <div className="startup-navigation-rest" inert>
         <NavigationGroup id="projects" area="projects" expanded={false} onToggle={noop} />
         <NavigationGroup id="documents" area="documents" expanded={false} onToggle={noop} />
@@ -154,7 +146,7 @@ export function StartupNavigation({
 }
 
 /** Placeholder lines that say, in motion, that text is on its way. */
-export function StartupPlaceholder({ lines = [92, 78, 85, 40] }: { lines?: number[] }) {
+function StartupPlaceholder({ lines = [92, 78, 85, 40] }: { lines?: number[] }) {
   return (
     <div className="startup-placeholder" aria-hidden="true">
       {lines.map((width, index) => (
@@ -170,7 +162,7 @@ export function StartupPlaceholder({ lines = [92, 78, 85, 40] }: { lines?: numbe
 }
 
 /** "Opening Gezel…", with its dots in motion. */
-export function StartupLoadingLine() {
+function StartupLoadingLine() {
   return (
     <output className="startup-loading-line">
       Opening Gezel
@@ -185,10 +177,11 @@ export function StartupLoadingLine() {
 
 /**
  * What a home nobody has used yet opens on: the Meester's welcome. Drawn in
- * its shape (the figure, the greeting, the cards to come) so the welcome
- * fills it in rather than replacing a different page.
+ * its shape so the welcome fills it in rather than replacing a different page.
+ * On the very first launch nobody has made the Meester yet: their plank stands
+ * empty, and what is coming is the one key the welcome first asks for.
  */
-export function StartupWelcome({
+function StartupWelcome({
   snapshot,
   greeting,
 }: {
@@ -196,8 +189,17 @@ export function StartupWelcome({
   greeting: string;
 }) {
   const meester = snapshot?.meester;
+  const given = meester && givenMeesterName(meester.name);
   return (
     <div className="meester-welcome startup-welcome">
+      {!meester && (
+        <div className="meester-welcome-figure">
+          <div className="home-workshop-figure">
+            <span className="startup-figure-space" />
+            <div className="home-workshop-shelf" />
+          </div>
+        </div>
+      )}
       {meester?.poppetje && snapshot?.showPoppetjes !== false && (
         <div className="meester-welcome-figure">
           <MeesterFigureFrame name={meester.name}>
@@ -212,32 +214,88 @@ export function StartupWelcome({
       )}
       <div className="meester-welcome-body">
         <h2 className="meester-welcome-title">
-          {greeting}.{meester?.name ? ` I'm ${meester.name} — I run things here.` : ''}
+          {greeting}.{meester && ` I'm ${given ?? 'your meester'} — I run things here.`}
         </h2>
         <StartupPlaceholder lines={[96, 88, 60]} />
-        <div className="startup-placeholder-cards" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
+        {meester ? (
+          <div className="startup-placeholder-cards" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+        ) : (
+          <span className="startup-placeholder-key" aria-hidden="true" />
+        )}
       </div>
     </div>
   );
 }
 
+/** The exchanges a placeholder chat holds: the person's line, then a reply. */
+const EXCHANGES = [
+  { ask: [58], reply: [88, 94, 71] },
+  { ask: [82, 34], reply: [92, 46] },
+  { ask: [44], reply: [90, 96, 84, 52] },
+];
+
+/**
+ * A conversation on its way, in the live one's shapes: the person's bubbles
+ * on the right, the meester's under a face and a name on the left. It stands
+ * on the composer, where a chat opens, and runs out of the top as one does.
+ */
+function StartupChat() {
+  return (
+    <div className="startup-messages" aria-hidden="true">
+      {EXCHANGES.map(({ ask, reply }, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed set of decorative bubbles
+        <div key={index} className="startup-exchange">
+          <div className="startup-bubble startup-bubble-user">
+            <StartupPlaceholder lines={ask} />
+          </div>
+          <div className="startup-byline">
+            <span className="startup-byline-face" />
+            <span className="startup-placeholder-line startup-byline-name" />
+          </div>
+          <div className="startup-bubble">
+            <StartupPlaceholder lines={reply} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Home's Chat tab while Gezel starts: the welcome's shape, or a chat's. */
+export function StartupConversation({
+  snapshot,
+  greeting,
+  welcome,
+}: {
+  snapshot: StartupHomeSnapshot | null;
+  greeting: string;
+  welcome: boolean;
+}) {
+  return (
+    <>
+      {welcome ? <StartupWelcome snapshot={snapshot} greeting={greeting} /> : <StartupChat />}
+      <StartupComposerFrame />
+    </>
+  );
+}
+
 /**
  * The composer's frame, where the composer will stand. Its draft area says
- * the workshop is opening, where the live composer's hint will appear: the
- * one part of the page an open greeting sheet never covers.
+ * Gezel is opening, where the live composer's hint will appear.
  */
-export function StartupComposerFrame() {
+function StartupComposerFrame() {
   return (
     <div className="startup-composer">
       <div className="startup-composer-band" aria-hidden="true" />
       <div className="startup-composer-draft">
         <StartupLoadingLine />
       </div>
+      <div className="startup-composer-toolbar" aria-hidden="true" />
     </div>
   );
 }

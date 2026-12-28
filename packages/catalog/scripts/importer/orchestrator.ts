@@ -16,12 +16,8 @@ import { type WriteOutcome, writeToolset } from './writer.js';
 export interface OrchestratorOptions {
   /** Catalog package root (`packages/catalog`). Used to derive default state/cache paths. */
   catalogRoot: string;
-  /** Override the community data root. */
-  communityRoot?: string;
-  /** Override state dir (watermark, slug map, run logs). */
-  stateDir?: string;
-  /** Override cache dir (npm packuments, license lookups). */
-  cacheDir?: string;
+  /** The community data root. */
+  communityRoot: string;
   /** GitHub PAT for license lookups. */
   githubToken?: string;
   /** Process at most N entries (after filtering). */
@@ -116,10 +112,9 @@ export class Orchestrator {
     const startedAt = new Date().toISOString();
     const startMs = Date.now();
 
-    const stateDir = this.opts.stateDir ?? resolve(this.opts.catalogRoot, 'scripts/.import-state');
-    const cacheDir = this.opts.cacheDir ?? resolve(this.opts.catalogRoot, 'scripts/.import-cache');
-    const communityRoot =
-      this.opts.communityRoot ?? resolve(this.opts.catalogRoot, 'data/community');
+    const stateDir = resolve(this.opts.catalogRoot, 'scripts/.import-state');
+    const cacheDir = resolve(this.opts.catalogRoot, 'scripts/.import-cache');
+    const { communityRoot } = this.opts;
 
     const watermarkPath = resolve(stateDir, 'import-watermark.json');
     const slugMapPath = resolve(stateDir, 'import-slug-map.json');

@@ -93,8 +93,6 @@ export function backfillDaysFrom(config: Record<string, unknown> | undefined): n
 export interface MailAdapterOverrides {
   /** IMAP client / SMTP transport seams (tests). */
   imap?: Pick<ImapProviderOptions, 'createClient' | 'createTransport'>;
-  /** Clock seam (tests). */
-  now?: () => number;
 }
 
 async function buildProvider(
@@ -105,7 +103,6 @@ async function buildProvider(
   backfillDays: number,
   overrides: MailAdapterOverrides,
 ): Promise<MailProvider> {
-  const sync = { backfillDays, ...(overrides.now ? { now: overrides.now } : {}) };
   if (kind === 'imap') {
     const blob = await deps.secrets.get(connectorSecretKey(binding.type, binding.id));
     if (!blob) throw new MailCredentialMissingError(binding.id);
@@ -122,18 +119,18 @@ async function buildProvider(
         `The stored IMAP settings for mail account ${binding.id} name no server or user. Re-enter them in the project's Connections.`,
       );
     }
-    return new ImapMailProvider(address, cred, { ...sync, ...(overrides.imap ?? {}) });
+    return new ImapMailProvider(address, cred, { backfillDays, ...(overrides.imap ?? {}) });
   }
   const session = createMailOAuthSession(binding, deps, kind);
   const fetchImpl = deps.fetch ?? fetch;
-  if (kind === 'gmail') return new GmailMailProvider({ session, fetchImpl, ...sync });
-  return new GraphMailProvider(kind, { session, fetchImpl, ...sync });
+  if (kind === 'gmail') return new GmailMailProvider({ session, fetchImpl, backfillDays });
+  return new GraphMailProvider(kind, { session, fetchImpl, backfillDays });
 }
 
 /**
  * Build the connector adapter for a mail binding. `adapterKind` pins the
  * provider for adapters registered per provider; tests use `overrides` to
- * reach the IMAP and clock seams.
+ * reach the IMAP seams.
  */
 export async function createMailAdapter(
   binding: ConnectorBindingRef,

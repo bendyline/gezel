@@ -40,6 +40,9 @@ export const BUILTIN_TOOLSET_ICONS: Record<string, string> = {
   // Person node linked to mentions — cross-file entities.
   'entity-intel': `<svg ${SVG_ATTRS}><circle cx="7" cy="8" r="2.5"/><path d="M3 19a4 4 0 0 1 8 0"/><circle cx="18" cy="6" r="1.5"/><circle cx="18" cy="12" r="1.5"/><circle cx="18" cy="18" r="1.5"/><path d="M9.5 8H16M11 17h5.5M12 12h4.5"/></svg>`,
 
+  // Calculator: a display above a keypad.
+  calculation: `<svg ${SVG_ATTRS}><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 7h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01"/></svg>`,
+
   // Stacked rectangles + a zip-pull notch.
   archives: `<svg ${SVG_ATTRS}><rect x="3" y="6" width="18" height="5" rx="1"/><rect x="3" y="13" width="18" height="6" rx="1"/><path d="M10 16h4"/></svg>`,
 

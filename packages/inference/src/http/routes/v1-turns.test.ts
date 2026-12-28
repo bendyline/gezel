@@ -275,6 +275,29 @@ describe('POST /v1/turns', () => {
     expect(events.at(-1)).toMatchObject({ type: 'done', text: 'That note is too big.' });
   });
 
+  it('tells the model when a result could not be read, instead of leaving the turn waiting', async () => {
+    await start([calls('call_a', 'read_note', { path: 'Todo.md' }), says('I could not read it.')]);
+    let turnId = '';
+    const events = await readEvents(await call('/v1/turns', { body: turn() }), async (event) => {
+      if (event.type === 'turn.started') turnId = event.turnId;
+      if (event.type !== 'tool.started') return;
+      const answered = await call(`/v1/turns/${turnId}/tool-results`, {
+        body: {
+          callId: event.callId,
+          ok: true,
+          content: 'Staged.',
+          endTurn: { text: 'x'.repeat(2_001) },
+        },
+      });
+      expect(answered.status).toBe(400);
+      expect(await answered.json()).toMatchObject({
+        error: { code: 'invalid_request', message: expect.stringContaining('endTurn') },
+      });
+    });
+    expect(events.find((event) => event.type === 'tool.finished')).toMatchObject({ isError: true });
+    expect(events.at(-1)).toMatchObject({ type: 'done', text: 'I could not read it.' });
+  });
+
   it('answers 404 for a result nobody is waiting for', async () => {
     await start([says('Hello.')]);
     const stray = await call('/v1/turns/00000000-0000-4000-8000-000000000000/tool-results', {

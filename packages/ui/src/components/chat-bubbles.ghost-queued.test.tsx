@@ -7,8 +7,6 @@ vi.mock('../theme.js', () => ({ useEffectiveTheme: () => 'light' }));
 
 function ghostProps(overrides: Partial<Parameters<typeof GhostQueuedBubble>[0]> = {}) {
   return {
-    sessionId: 'session-1',
-    queueId: 'q-1',
     preview: 'also add tests',
     enqueuedAt: new Date().toISOString(),
     onDiscard: vi.fn(),

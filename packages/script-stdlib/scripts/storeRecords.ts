@@ -180,14 +180,16 @@ function parseVersioned(path: string, raw: string): Fields {
   return parsed as Fields;
 }
 
-// The structural fs interface throws on both missing and unreadable, so a
-// failed read means "no record/store yet" (same rule as the sdk stores).
+// Only "not found" means no record or store yet (same rule as the sdk
+// stores). After any other failed read the file is still there, and the write
+// that follows would replace it.
 async function readJsonIfPresent(path: string): Promise<Fields | null> {
   let raw: string;
   try {
     raw = await gezel.fs.read(path);
-  } catch {
-    return null;
+  } catch (err) {
+    if (/\bnot found\b/i.test(err instanceof Error ? err.message : String(err))) return null;
+    throw err;
   }
   return parseVersioned(path, raw);
 }

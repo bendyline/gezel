@@ -79,13 +79,11 @@ async function main() {
   }
   if (arch !== 'x64' && arch !== 'arm64') {
     bail(`no Visual C++ redistributable for arch "${arch}"`);
-    return;
   }
 
   let source = process.env.GEZEL_VCREDIST_PATH ?? null;
   if (source && !existsSync(source)) {
     bail(`GEZEL_VCREDIST_PATH=${source} does not exist`);
-    return;
   }
   if (!source) {
     // VS lays it down at <VS>/VC/Redist/MSVC/<version>/vc_redist.<arch>.exe.
@@ -93,13 +91,11 @@ async function main() {
   }
   if (!source) {
     bail(`${redistName} not found in any Visual Studio installation`);
-    return;
   }
 
   const signature = verifyMicrosoftSignature(source);
   if (!signature.valid) {
     bail(`refusing to stage an unverified ${redistName} (${signature.detail})`);
-    return;
   }
 
   await mkdir(outDir, { recursive: true });

@@ -407,7 +407,6 @@ export async function runBench(
 
   const startedAt = (io.now?.() ?? new Date()).toISOString();
   const device = evalDeviceFromHost(host, cpuModel);
-  const scenariosBySuite: Record<string, readonly string[]> = {};
   const jobs: EvalJob[] = [];
   const results: ScorecardModelResult[] = [];
   const runId = evalRunId(startedAt, device, plan.target.modelId);
@@ -438,7 +437,6 @@ export async function runBench(
     const created = await client.createEvalJob(spec);
     const job = await followJob(client, created, suite, plan.count, io, opts.verbose);
     jobs.push(job);
-    scenariosBySuite[suite.id] = suite.scenarioIds;
     const outcome = describeJobOutcome(job);
     if (outcome) io.note(outcome);
     const { trials } = await client.listEvalTrials({ jobId: job.id, limit: 2000 });

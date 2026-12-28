@@ -3,24 +3,30 @@ import { LinearDocView } from '@bendyline/squisq-react';
 import { markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { useMemo } from 'react';
-import { gezelReportTheme } from '../../components/chat-theme.js';
+import {
+  gezelReadingSurfaceForMode,
+  gezelReportThemeForMode,
+} from '../../components/chat-theme.js';
 import { formatAbsoluteTime } from '../../relative-time.js';
 import { timeAgo } from './utils.js';
 
 /**
  * The meester's dashboard report — the markdown body of the current
  * status report, rendered with squisq in the report theme. Shown as a tab
- * panel inside the greeting band, with a refresh affordance that kicks
+ * panel in the greeting tab, with a refresh affordance that kicks
  * a manual run (completion arrives over SSE; the parent flips
  * `running` while the meester writes).
  */
 export function StatusReportPanel({
   report,
+  mode,
   outOfDate = false,
   running,
   onRefresh,
 }: {
   report: MeesterStatusReport;
+  /** The app's theme. Without it Squisq follows the computer's instead. */
+  mode: 'light' | 'dark';
   /** Something it describes as waiting on the person has been settled since. */
   outOfDate?: boolean;
   running: boolean;
@@ -43,7 +49,8 @@ export function StatusReportPanel({
           // above everything around the report.
           <LinearDocView
             doc={doc}
-            theme={gezelReportTheme}
+            theme={gezelReportThemeForMode(mode)}
+            surface={gezelReadingSurfaceForMode(mode)}
             thinMargins
             imageDisplayMode="thumbnail"
             variant="document"

@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { openChatTab } from '../e2e/helpers/greeting.js';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 import { setTheme, settle } from './helpers/determinism.js';
@@ -28,7 +29,6 @@ for (const profile of [
   test.describe(profile.name, () => {
     test('portrait tour', async ({ page, world }, testInfo) => {
       test.setTimeout(180_000);
-      test.skip(!world, 'requires the seeded world');
       page.setDefaultTimeout(10_000);
       await page.setViewportSize({ width: profile.width, height: profile.height });
       await page.goto('/');
@@ -99,13 +99,13 @@ for (const profile of [
         );
       };
       await capture('navigation');
-      await page.getByRole('button', { name: /^Home ·/ }).click();
+      await page.getByTestId('sidebar-meester').click();
       await expect(page.getByTestId('home-workshop')).toBeVisible();
       await capture('home');
       await page.getByRole('tab', { name: 'Create', exact: true }).click();
       await capture('home-starters');
-      await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
-      await openProject(page, world!.projectId);
+      await openChatTab(page);
+      await openProject(page, world.projectId);
       await expect(page.getByTestId('project-tab-chat')).toBeVisible();
       await expect(page.getByTestId('chat-timeline')).toContainText(
         'Mock reply: Hello from the web e2e seed',
@@ -141,7 +141,7 @@ for (const profile of [
         await openAreaView(page, area);
         await capture(area);
       }
-      await openGezel(page, world!.gezelIds.ada);
+      await openGezel(page, world.gezelIds.ada);
       await expect(page.getByTestId('gezel-detail')).toBeVisible();
       await capture('gezel-detail');
       for (const label of ['About', 'Memories', 'Growth']) {
@@ -151,7 +151,7 @@ for (const profile of [
           await capture(`gezel-${label.toLowerCase()}`);
         }
       }
-      await openTask(page, world!.taskRefs[0]!);
+      await openTask(page, world.taskRefs[0]!);
       await expect(page.getByTestId('task-detail')).toBeVisible();
       await capture('task-detail');
       // The step tracker waits under Details.
@@ -163,8 +163,8 @@ for (const profile of [
       await page.locator('.step-tracker .bench-step-marker').first().click();
       await expect(page.getByTestId('task-step-panel')).toBeVisible();
       await capture('task-step');
-      if (world!.craftbookId) {
-        await openTab(page, { kind: 'craftbook', id: world!.craftbookId, source: 'local' });
+      if (world.craftbookId) {
+        await openTab(page, { kind: 'craftbook', id: world.craftbookId, source: 'local' });
         await expect(page.getByTestId('craftbook-editor')).toBeVisible();
         await capture('craftbook-editor');
       }
@@ -227,7 +227,7 @@ for (const profile of [
       }
       await setTheme(page, 'dark');
       await capture('settings-dark');
-      await openProject(page, world!.projectId);
+      await openProject(page, world.projectId);
       await page.getByTestId('project-tab-chat').click();
       await capture('chat-dark');
       await page.getByRole('button', { name: 'Navigation', exact: true }).click();
@@ -239,7 +239,6 @@ for (const profile of [
 test('small portrait create and edit workflows', async ({ page, daemon, world }) => {
   test.setTimeout(90_000);
   page.setDefaultTimeout(15_000);
-  test.skip(!world, 'requires the seeded world');
   const { GezelClient } = await import('@bendyline/gezel-client');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   // The echo provider cannot draw an SVG. Keep the optional background icon

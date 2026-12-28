@@ -150,7 +150,6 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
   knowledgeCatalogAssets: { assets: [] },
   fetchKnowledgeAsset: new Blob([], { type: 'image/png' }),
   searchKnowledge: { results: [] },
-  listFolders: { folders: [] },
   listDocuments: { documents: [] },
   searchDocuments: { results: [], engine: 'unavailable' },
   search: { results: [], truncated: false },
@@ -212,7 +211,6 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
   listProjectCodeReviews: { reviews: [] },
   listQuestions: { questions: [] },
   listReminders: { reminders: [] },
-  listScripts: { scripts: [] },
   listProjectScripts: { scripts: [] },
   listStandardScripts: { scripts: [] },
   listUserScripts: { scripts: [] },
@@ -234,7 +232,6 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
   writeMemoryLessons: { ok: true },
   updateMemoryDay: { ok: true, indexed: true },
   getSdkTypes: { version: 'v0', files: [] },
-  listMemories: { memories: [] },
   getHandboekArticle: {
     id: 'welcome',
     title: 'What is gezel?',
@@ -243,8 +240,6 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
     figures: [],
     generated: false,
   },
-  listGilde: { gilde: [] },
-  listToolsets: { toolsets: [] },
   health: { ok: true, version: 'test' },
   // Settings → About measures the home directory on mount. An empty install
   // is the right default: tests that care about the numbers set their own.

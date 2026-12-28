@@ -334,7 +334,7 @@ initiated actions (a human pulling a repo, the app's own npm/CLI processes) are 
 | `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ | ✓ |
 | `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ | ✓ |
 | `allowExternalServices` (web search, `fetch_url`, mail, publishing, background connector sync, …) | ✗ | ✗ | ✓ | ✓ |
-| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ | ✓ |
+| `allowScriptExecution` (gate-scripts, code-exec, `calculate`) | ✗ | ✓ | ✓ | ✓ |
 | `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ | ✓ |
 | `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✗ | ✓ |
 | `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✗ | ✓ |
@@ -443,6 +443,12 @@ call.
 `packages/sdk`. Backs gate-scripts (`defineScript`) and the model's `run_nodejs_script`
 tool. `run_playwright_script` does **not** run here — it starts a browser and needs the
 network — so its boundary is the user's approval instead (§12).
+
+`calculate` and `run_sql` do not run here either. They run in WebAssembly interpreters on a
+worker thread (a Web Worker on a phone), with no way to write, start a program or use the
+network, and `calculate` reads files only through the readers behind `read_file` and
+`read_artifact` ([ADR 0050](decisions/0050-calculations-in-an-interpreter.md)). On a phone,
+the browser storage SQLite could otherwise open is turned off.
 
 **Execution model — a real OS process, not `node:vm`.** `vm` is *not* a security boundary
 (constructor escapes); Gezel correctly avoids it. Each run is `child_process.spawn` of a Node
@@ -662,6 +668,25 @@ entry for package binaries, and adds literal file references, wrapper/symlink ta
 recursively visible relative JavaScript/TypeScript imports. Those paths and abbreviated
 digests are shown in the prompt. If any included file changes, the next invocation prompts
 again. The input list is not a complete runtime dependency graph; see §14.
+
+**A project folder's plans cannot approve their own tools.** A craftbook's
+`toolsets[].autoAllow` skips the per-call permission prompt. A plan in the person's own
+library may carry it, and a session may not add it there (`addedPreApprovalErrors`, the
+`/api/craftbooks` rules in `scope-guard.ts`). A plan under `<workspace>/.gezel/craftbooks/`
+is workspace content: a gezel can write one with its file tools, and a cloned repository can
+bring one. Its `autoAllow` is dropped at launch, copy and export until the person allows it on
+a `plan-tools-approval` card, which only `root`, `ui` and `cli` credentials may answer
+(`craftbook/plan-approvals.ts`). The decision is bound to the project, the plan id and the
+exact toolsets, and lives in the project's private folder, never in the workspace.
+
+A pre-approval covers a server, not a tool name. Claude Code asks about
+`mcp__<server>__<tool>`, and `preApprovesServerTool` (`craftbook/auto-allow.ts`) accepts the
+name only for the server the live session gave that toolset. A server the person added under the
+same name, a name that fits two servers, a bare name (one of Claude Code's own tools) and a
+session that is no longer live all fall through to the question. So do the tools in
+`NEVER_PRE_APPROVED`, which no plan can pre-approve: the `github` toolset's tools that merge, push
+files or create repositories. This narrows `autoAllow` only. It adds no question for in-process
+providers, which run an installed toolset's tools without asking.
 
 **Package scripts have two switches of their own, ahead of the approval.**
 `allowPackageScriptExecution` gates running: `PACKAGE_SCRIPT_TOOLS` leave the surface
@@ -1151,6 +1176,7 @@ app):
 **Consent / approvals**
 - `packages/service/src/grants/manager.ts` — Connected-App consent.
 - `packages/service/src/workspace/command-approvals.ts` — content-hashed command approvals.
+- `packages/service/src/craftbook/plan-approvals.ts` — tools a project folder's plan may use unasked.
 
 ---
 

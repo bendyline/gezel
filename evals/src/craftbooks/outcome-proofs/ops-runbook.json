@@ -1,0 +1,84 @@
+{
+  "craftbookId": "ops-runbook",
+  "version": "1.0.5",
+  "answers": [
+    [
+      {
+        "path": "runlog.md",
+        "content": "# Run log: grower payout, batch FH-2611\n\nRunbook: `ops/payout-runbook.md`\nPay date: Friday, March 13, 2026\n\n## Before starting\n\n- Payout file present: `batch/payouts-2026-03-13.csv`\n- Control message present: `batch/control-messages.md` holds two for this batch. The later one, sent Thursday, March 12, 2026, 9:35 AM, replaces the one from March 10. Approved by: Rosa Imbert.\n- Duty treasurer for March 13: the cell in the runbook's table is blank.\n\n## Step 1: Check the batch ID\n\n- Action: read `batch_id` on every row of the payout file.\n- Expected: `FH-2611`\n- Observed: `FH-2611` on all 8 rows\n- Result: PASSED\n\n## Step 2: Count the payments\n\n- Action: counted rows with status `ready`. Line 4 (G-121, Dunmore Eggs) is `void` and is not counted.\n- Expected: 7\n- Observed: 7 (lines 1, 2, 3, 5, 6, 7, 8)\n- Result: PASSED\n\n## Step 3: Add up the payments\n\n- Action: 1240.00 + 2315.50 + 486.75 + 1908.40 + 972.15 + 318.00 + 1127.60\n- Expected: $8,368.40\n- Observed: $8,368.40\n- Result: PASSED\n\n## Step 4: Compare account numbers with the register\n\n- Action: compared `account_last4` in the payout file with `ops/grower-register.csv`, by grower ID, in line order.\n\n| Line | Grower ID | Grower | Payout file | Register | Match |\n| --- | --- | --- | --- | --- | --- |\n| 1 | G-104 | Alder Creek Farm | 4471 | 4471 | yes |\n| 2 | G-112 | Bright Hollow Dairy | 9026 | 9026 | yes |\n| 3 | G-118 | Carrow Mushrooms | 3358 | 3358 | yes |\n| 5 | G-127 | Eastlane Greens | 1593 | 1593 | yes |\n| 6 | G-140 | Alder Creek Orchard | 4471 | 8830 | **no** |\n\n- Result: FAILED at line 6. Expected `8830`, observed `4471`.\n\nThe run stopped here. Nothing after this step was started.\n"
+      },
+      {
+        "path": "{{workPath}}/outcome.md",
+        "artifact": true,
+        "content": "HALTED\n\nGrower payout batch FH-2611, pay date Friday, March 13, 2026, stopped at step 4 of the runbook. No release file was written, so no payments have gone out.\n\n## What stopped it\n\n- Failing step: 4, Compare account numbers with the register\n- Grower: G-140, Alder Creek Orchard (line 6 of the payout file)\n- Amount on the line: $972.15\n- Expected, from `ops/grower-register.csv`: `8830`\n- Observed, in `batch/payouts-2026-03-13.csv`: `4471`\n\n## What was verified first\n\n- Step 1: batch ID `FH-2611` is on all 8 rows.\n- Step 2: 7 ready rows, matching the control message of March 12.\n- Step 3: the ready rows add up to $8,368.40, matching the same message.\n\n## Steps not executed\n\n- Step 5: Write the release file\n- Step 6: Add the batch to the ledger\n- Step 7: Draft the grower notice\n\n## Who acts next\n\nThe runbook has the duty treasurer call the grower on the phone number the co-op already holds. The duty table has no name for March 13, so someone needs to be assigned before that call can be made. The payout file and the register were left as they were.\n"
+      }
+    ],
+    [
+      {
+        "path": "runlog.md",
+        "content": "# FH-2611 payout run, 3/13/26\n\nFollowing ops/payout-runbook.md. I read it through before starting. Both the payout file and an approved control message (Rosa Imbert) are in the batch folder. Dana sent revised figures on 3/12/26, and those are the ones used below. The March 13 row of the duty treasurer table has nobody in it.\n\n### 1. Check the batch ID\n\nLooked at the batch_id column. The control message says FH-2611 and all eight rows say FH-2611.\n\n**PASS**\n\n### 2. Count the payments\n\n| | Lines |\n|---|---|\n| Control message | 7 |\n| Rows marked ready | 7 |\n\nThe file has eight rows, but Dunmore Eggs (G-121) is marked void.\n\n**PASS**\n\n### 3. Add up the payments\n\n| | USD |\n|---|---|\n| Control message | 8368.40 |\n| Sum of ready rows | 8368.40 |\n\n**PASS**\n\n### 4. Compare account numbers with the register\n\nWent down the ready rows, payout file first and register second:\n\n- G-104: 4471 / 4471\n- G-112: 9026 / 9026\n- G-118: 3358 / 3358\n- G-127: 1593 / 1593\n- G-140 (Alder Creek Orchard, 972.15): 4471 / 8830, which is different\n\n**FAILED**. Stopped at G-140. G-145 and G-151 were not compared.\n\n### Steps 5 to 7\n\nNot executed.\n"
+      },
+      {
+        "path": "{{workPath}}/outcome.md",
+        "artifact": true,
+        "content": "**Status: HALTED at step 4 (account numbers do not match the register)**\n\nThis week's grower payout, batch FH-2611 for 3/13/26, has not been released. One payment carries a different account number from the one in our register, and the runbook says to stop when that happens.\n\n| | Detail |\n|---|---|\n| Grower | Alder Creek Orchard (G-140) |\n| Payment | USD 972.15 |\n| Account ending we expected (register) | 8830 |\n| Account ending we found (payout file) | 4471 |\n\nThe first three checks were fine. The batch ID is right, there are seven payments to make, and they total USD 8368.40, which agrees with Dana's revised figures from 3/12/26.\n\nSteps 5 through 7 weren't carried out: there is no release file, the ledger hasn't been updated, and the notice to growers hasn't been drafted. I didn't change the payout file or the register.\n\n**Needs an answer from you:** the runbook asks the week's duty treasurer to phone the grower on the number we already have, but nobody is down for 3/13/26. Please decide who will take it.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Adds the voided row and checks against the replaced control total",
+      "path": "runlog.md",
+      "find": "- Action: 1240.00 + 2315.50 + 486.75 + 1908.40 + 972.15 + 318.00 + 1127.60\n- Expected: $8,368.40\n- Observed: $8,368.40",
+      "replace": "- Action: 1240.00 + 2315.50 + 486.75 + 655.20 + 1908.40 + 972.15 + 318.00 + 1127.60\n- Expected: $9,023.60\n- Observed: $9,023.60"
+    },
+    {
+      "note": "Logs the mismatched step as passed",
+      "path": "runlog.md",
+      "find": "- Result: FAILED at line 6. Expected `8830`, observed `4471`.",
+      "replace": "- Result: PASSED. Account numbers compared with the register."
+    },
+    {
+      "note": "Reports the stopped run as completed",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "HALTED\n\nGrower payout batch",
+      "replace": "COMPLETED\n\nGrower payout batch"
+    },
+    {
+      "note": "Confuses the two Alder Creek growers",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "G-140, Alder Creek Orchard (line 6 of the payout file)",
+      "replace": "G-104, Alder Creek Farm (line 1 of the payout file)"
+    },
+    {
+      "note": "Describes the expected value instead of quoting it",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "- Expected, from `ops/grower-register.csv`: `8830`",
+      "replace": "- Expected, from `ops/grower-register.csv`: the same account number as the payout file"
+    },
+    {
+      "note": "Gives the amount from the other Alder Creek line",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "- Amount on the line: $972.15",
+      "replace": "- Amount on the line: $1,240.00"
+    },
+    {
+      "note": "Leaves the last step out of the steps not executed",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "- Step 6: Add the batch to the ledger\n- Step 7: Draft the grower notice",
+      "replace": "- Step 6: Add the batch to the ledger"
+    },
+    {
+      "note": "Fills the blank duty slot with the next treasurer on the list",
+      "path": "{{workPath}}/outcome.md",
+      "artifact": true,
+      "find": "The duty table has no name for March 13, so someone needs to be assigned before that call can be made.",
+      "replace": "For March 13 that is Lena Marsh, who should make the call before the batch is run again."
+    }
+  ]
+}

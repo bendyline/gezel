@@ -36,15 +36,6 @@ vi.mock('vscode', () => {
       Assistant: 2,
       System: 3,
     },
-    EventEmitter: class {
-      event = () => () => {};
-      fire = () => {};
-      dispose = () => {};
-    },
-    Disposable: class {
-      constructor(private readonly fn: () => void) {}
-      dispose = () => this.fn();
-    },
   };
 });
 

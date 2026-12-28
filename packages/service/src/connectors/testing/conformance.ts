@@ -162,18 +162,15 @@ const sum = (rs: BindingSyncResult[], k: 'written' | 'pruned' | 'errors') =>
 export function describeConnectorConformance(name: string, opts: ConformanceOptions): void {
   describe(`${name} — connector conformance`, () => {
     let world: ConformanceWorld | null = null;
-    let run: Run | null = null;
 
     async function begin(): Promise<Run> {
       world = await opts.create();
-      run = startRun(world);
-      return run;
+      return startRun(world);
     }
 
     afterEach(async () => {
       const w = world;
       world = null;
-      run = null;
       if (!w) return;
       try {
         expect(w.unrouted?.() ?? [], 'adapter called endpoints its fake does not model').toEqual(

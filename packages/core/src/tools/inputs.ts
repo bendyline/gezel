@@ -3,6 +3,7 @@
  * server and the embedded portable host. A host may `.extend` one with
  * fields only it supports; the base is what both accept.
  */
+export * from './inputs/calculation.js';
 export * from './inputs/common.js';
 export * from './inputs/files.js';
 export * from './inputs/memory.js';

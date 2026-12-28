@@ -506,7 +506,9 @@ function firstCodeSpan(cell) {
  * The browser bundles' generated license inventory must be current, and every
  * copyleft term in it must be resolved in NOTICE.md: a weak-copyleft package
  * by a row with its source, a dual license by an election of the permissive
- * option. A strong-copyleft package cannot ship in the MIT bundle at all.
+ * option. A dual license with no permissive option (elkjs: EPL-2.0 or GPL-3.0)
+ * elects its weak-copyleft one and needs the source row as well. A
+ * strong-copyleft package cannot ship in the MIT bundle at all.
  */
 async function checkBundledPackageInventory(notice) {
   const { packages, bundled } = await verifyServiceBundledLicenses();
@@ -537,6 +539,14 @@ async function checkBundledPackageInventory(notice) {
       const elected = elections.get(record.name);
       if (!elected) {
         problems.push(`${id} is ${record.license}; add a License elections row`);
+      } else if (ids.every(isCopyleft)) {
+        if (!ids.includes(elected) || !WEAK_COPYLEFT.test(elected)) {
+          problems.push(
+            `${id}: elected ${elected} is not a weak-copyleft option of ${record.license}`,
+          );
+        } else if (!weakRows.some((row) => row.name === record.name)) {
+          problems.push(`${id} is elected as ${elected}; add a Weak-copyleft components row`);
+        }
       } else if (!ids.includes(elected) || isCopyleft(elected)) {
         problems.push(`${id}: elected ${elected} is not a permissive option of ${record.license}`);
       }

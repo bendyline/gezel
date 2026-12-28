@@ -4,12 +4,14 @@ import { slugifyStepId } from '../schemas/craftbook.js';
 import { parseYamlFrontmatter, stringifyYamlFrontmatter } from './frontmatter.js';
 import {
   FENCE,
+  escapeSectionHeadings,
   extractFirstFence,
   isFenceClose,
   parseYamlBlock,
   pickFence,
   splitSections,
   stringifyYamlBlock,
+  unescapeSectionHeadings,
 } from './md-structure.js';
 
 /**
@@ -50,6 +52,7 @@ import {
  * step's structured fields ride in ONE fenced yaml block (fences survive
  * small-model generation far better than indented bullet grammars). The
  * YAML is parsed from strings only; flow-style JSON values are legal too.
+ * A `## ` line inside a prompt or the description is written `\## `.
  *
  * Round-trip invariant: `parse(serialize(doc))` is deep-equal to `doc`
  * for any schema-valid doc. Load-bearing for the format A/B eval and the
@@ -181,7 +184,8 @@ export function parseCraftbookMarkdown(text: string): CraftbookMarkdownParse {
     }
   }
 
-  if (sections.preamble.trim().length > 0) doc.description = sections.preamble.trim();
+  if (sections.preamble.trim().length > 0)
+    doc.description = unescapeSectionHeadings(sections.preamble.trim());
 
   const steps: NewCraftbookStep[] = [];
   const scripts: Record<string, string> = {};
@@ -211,7 +215,7 @@ export function parseCraftbookMarkdown(text: string): CraftbookMarkdownParse {
         }
       }
       const step: Record<string, unknown> = { ...fields, name };
-      if (prose.trim().length > 0) step.prompt = prose.trim();
+      if (prose.trim().length > 0) step.prompt = unescapeSectionHeadings(prose.trim());
       steps.push(step as NewCraftbookStep);
     } else if (scriptMatch) {
       const name = scriptMatch[1]!;
@@ -229,7 +233,7 @@ export function parseCraftbookMarkdown(text: string): CraftbookMarkdownParse {
       errors.push({
         where: `section "${section.heading}"`,
         message: 'unrecognized section heading.',
-        fix: 'every `## ` heading must be `## Step: <name>` or `## Script: <name>`',
+        fix: 'every `## ` heading must be `## Step: <name>` or `## Script: <name>`; write a heading inside a prompt as `\\## ` or `### `',
       });
     }
   }
@@ -258,7 +262,7 @@ export function serializeCraftbookMarkdown(doc: CraftbookDoc): string {
   }
 
   const parts: string[] = [];
-  if (doc.description) parts.push(doc.description.trim());
+  if (doc.description) parts.push(escapeSectionHeadings(doc.description.trim()));
 
   for (const step of doc.steps) {
     const fields: Record<string, unknown> = {};
@@ -270,7 +274,7 @@ export function serializeCraftbookMarkdown(doc: CraftbookDoc): string {
     if (Object.keys(fields).length > 0) {
       section += `\n\n\`\`\`yaml\n${stringifyYamlBlock(fields)}\`\`\``;
     }
-    if (step.prompt) section += `\n\n${step.prompt.trim()}`;
+    if (step.prompt) section += `\n\n${escapeSectionHeadings(step.prompt.trim())}`;
     parts.push(section);
   }
 

@@ -61,8 +61,6 @@ export interface SimulatedCredential {
 }
 
 export interface SimulatedWorldOptions {
-  /** Seed the demo dataset (default true). Tests that build their own data pass false. */
-  seed?: boolean;
   /** Clock for seeded dates (default now). */
   now?: Date;
 }
@@ -123,7 +121,7 @@ export class SimulatedWorld {
       this.instagram.http,
       this.linkedin.http,
     ];
-    if (opts.seed !== false) seedDemoData(this, opts.now ?? new Date());
+    seedDemoData(this, opts.now ?? new Date());
   }
 
   /** One fetch for every simulated provider; unknown requests throw loudly. */
@@ -142,14 +140,13 @@ export class SimulatedWorld {
   };
 
   /** A Google credential the shared token endpoint will refresh. */
-  googleCredential(overrides: Partial<SimulatedCredential> = {}): SimulatedCredential {
+  googleCredential(): SimulatedCredential {
     return {
       accessToken: 'sim-google-access',
       refreshToken: this.googleTokens.issueRefreshToken(),
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
       clientId: 'sim-google-client',
       tokenUrl: SIM_GOOGLE_TOKEN_URL,
-      ...overrides,
     };
   }
 

@@ -5,6 +5,7 @@ import {
   constrainedToolNoSignalMsForModel,
 } from '../local-loop/llama-cpp-session.js';
 import type { ActiveCraftbookStep, TerminalToolPolicy } from '../local-loop/provider-contract.js';
+import { replaysReasoning } from '../local-loop/reasoning-replay.js';
 import {
   buildToolEvidenceReplay,
   toolEvidenceBudgetChars,
@@ -116,6 +117,7 @@ export async function runSharedLoopTurn(
     if (!isEngagementAllowed(await options.store.readConfig()))
       throw new Error('AI engagement is off');
   };
+  const hasTool = (name: string) => options.tools.some((tool) => tool.name === name);
   const executor = new PortableToolExecutor({
     tools: options.tools.map((tool) => ({
       type: 'function' as const,
@@ -129,18 +131,16 @@ export async function runSharedLoopTurn(
     ...(options.profile ? { profile: options.profile } : {}),
     modelTier: options.profile?.tier ?? 'tiny',
     isMeester: options.isMeester,
-    ledger: new UnresolvedToolFailureLedger({
-      hasTool: (name) => options.tools.some((tool) => tool.name === name),
-    }),
+    ledger: new UnresolvedToolFailureLedger({ hasTool }),
     run: async (name, args) => {
       const { call, serialized, error } = await recordPortableToolCall(
         {
           store: options.store,
           session,
-          providerId,
           actions: options.actions,
           desktopResultText: true,
           contextWindow: options.contextSize,
+          hasTool,
           check,
           checkpoint: options.checkpoint,
           message: () => {
@@ -175,6 +175,9 @@ export async function runSharedLoopTurn(
         role: m.role as 'user' | 'assistant',
         ...(m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0
           ? { toolCalls: m.toolCalls }
+          : {}),
+        ...(m.role === 'assistant' && m.reasoning && replaysReasoning(options.structuredChat.tuning)
+          ? { reasoning: m.reasoning }
           : {}),
         content:
           m.role === 'assistant'

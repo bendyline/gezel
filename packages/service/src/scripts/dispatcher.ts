@@ -193,11 +193,28 @@ function requireParam<T = unknown>(params: unknown, key: string): T {
   return v;
 }
 
+/**
+ * Why a read came back with nothing. A script store takes "not found" to mean
+ * it may start a fresh file, so a file that is there but would not open must
+ * never be reported that way.
+ */
+function noContentError(what: string, path: string, found: { kind: string }): Error {
+  return new Error(
+    found.kind === 'file'
+      ? `could not read ${what} ${path}: it exists but could not be opened`
+      : `${what} not found: ${path}`,
+  );
+}
+
 export function buildDispatcher(deps: DispatcherDeps): {
   handlers: Record<string, { capability: ScriptCapability | null; handler: DispatchHandler }>;
   dispatch: (ctx: DispatcherContext, method: string, params: unknown) => Promise<unknown>;
 } {
   const { store, oneShot } = deps;
+  /** What a gezel may not change by hand, a script it started may not change either. */
+  const actingFor = (ctx: DispatcherContext) => ({
+    initiatedByGezel: ctx.initiatedByGezel === true,
+  });
   const writeWorkspace = async (
     ctx: DispatcherContext,
     params: unknown,
@@ -205,14 +222,11 @@ export function buildDispatcher(deps: DispatcherDeps): {
   ) => {
     const path = requireParam<string>(params, 'path');
     const content = requireParam<string>(params, 'content');
-    if (ctx.initiatedByGezel)
-      await store.assertGezelPackageScriptEdit(ctx.projectId, path, content);
-    if (expected === undefined) {
-      await store.writeProjectWorkspaceFile(ctx.projectId, path, content);
-    } else {
-      const options = expected === null ? { createOnly: true } : { expectedContent: expected };
-      await store.writeProjectWorkspaceFile(ctx.projectId, path, content, undefined, options);
-    }
+    await store.writeProjectWorkspaceFile(ctx.projectId, path, content, undefined, {
+      ...actingFor(ctx),
+      ...(expected === null ? { createOnly: true } : {}),
+      ...(typeof expected === 'string' ? { expectedContent: expected } : {}),
+    });
   };
 
   const handlers: Record<
@@ -224,7 +238,13 @@ export function buildDispatcher(deps: DispatcherDeps): {
       handler: async (ctx, params) => {
         const path = requireParam<string>(params, 'path');
         const content = await store.readProjectWorkspaceFile(ctx.projectId, path);
-        if (content === null) throw new Error(`file not found: ${path}`);
+        if (content === null) {
+          throw noContentError(
+            'file',
+            path,
+            await store.statProjectWorkspacePath(ctx.projectId, path),
+          );
+        }
         return content;
       },
     },
@@ -267,13 +287,22 @@ export function buildDispatcher(deps: DispatcherDeps): {
     'fs.rm': {
       capability: 'workspace.write',
       handler: async (ctx, params) => {
-        await store.rmProjectWorkspacePath(ctx.projectId, requireParam<string>(params, 'path'));
+        await store.rmProjectWorkspacePath(
+          ctx.projectId,
+          requireParam<string>(params, 'path'),
+          actingFor(ctx),
+        );
       },
     },
     'fs.mkdir': {
       capability: 'workspace.write',
       handler: async (ctx, params) => {
-        await store.mkdirProjectWorkspace(ctx.projectId, requireParam<string>(params, 'path'));
+        await store.mkdirProjectWorkspace(
+          ctx.projectId,
+          requireParam<string>(params, 'path'),
+          undefined,
+          actingFor(ctx),
+        );
       },
     },
     'fs.rename': {
@@ -283,6 +312,8 @@ export function buildDispatcher(deps: DispatcherDeps): {
           ctx.projectId,
           requireParam<string>(params, 'from'),
           requireParam<string>(params, 'to'),
+          undefined,
+          actingFor(ctx),
         );
       },
     },
@@ -296,7 +327,13 @@ export function buildDispatcher(deps: DispatcherDeps): {
           throw new Error(keptLocalRefusal(kept));
         }
         const content = await store.readProjectArtifact(ctx.projectId, path);
-        if (content === null) throw new Error(`artifact not found: ${path}`);
+        if (content === null) {
+          throw noContentError(
+            'artifact',
+            path,
+            await store.statProjectArtifactPath(ctx.projectId, path),
+          );
+        }
         if (kept.length > 0) await deps.keptLocal!.shown(ctx, kept);
         return content;
       },

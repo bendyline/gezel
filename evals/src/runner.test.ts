@@ -69,7 +69,6 @@ import {
   taskGraphPoisonedSessionRecoveryLine,
   throughputScale,
   throughputScaledMaxDurationMs,
-  totalWorkspaceFileCount,
   trialContextOverflow,
   trialHardProgressTimeoutMs,
   trialMaxDurationMs,
@@ -3171,14 +3170,6 @@ describe('workspacePathSignature', () => {
     );
     expect(workspacePathSignature({ a: { fileCount: 3 } })).toContain('3');
     expect(workspacePathSignature(undefined)).toBe('');
-  });
-});
-
-describe('totalWorkspaceFileCount', () => {
-  it('sums every project and tolerates an absent or partial fingerprint', () => {
-    expect(totalWorkspaceFileCount({ a: { fileCount: 3 }, b: { fileCount: 4 } })).toBe(7);
-    expect(totalWorkspaceFileCount({ a: {}, b: { fileCount: 2 } })).toBe(2);
-    expect(totalWorkspaceFileCount(undefined)).toBe(0);
   });
 });
 

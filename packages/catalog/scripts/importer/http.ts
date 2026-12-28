@@ -14,8 +14,6 @@ export interface FetchWithRetryOptions {
   baseDelayMs?: number;
   /** Optional bearer token. */
   token?: string;
-  /** Extra headers to merge in. */
-  headers?: Record<string, string>;
   /** Set true to throw on any non-2xx response after retries. */
   throwOnError?: boolean;
 }
@@ -43,7 +41,6 @@ export async function fetchWithRetry(
   const headers = new Headers(init.headers);
   headers.set('User-Agent', USER_AGENT);
   if (opts.token) headers.set('Authorization', `Bearer ${opts.token}`);
-  for (const [k, v] of Object.entries(opts.headers ?? {})) headers.set(k, v);
 
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {

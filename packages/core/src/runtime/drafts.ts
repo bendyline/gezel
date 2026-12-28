@@ -47,7 +47,12 @@ import type { PromptDraftTaskLaunch } from '../schemas/task-launch.js';
 
 const log = createLogger('prompt-drafts');
 
-/** Storage for one project's prompts folder. Paths are relative to that folder. */
+/**
+ * Storage for one project's prompts folder. Paths are relative to that folder.
+ *
+ * Empty and null mean "not there" and nothing else. A read that failed throws:
+ * a draft with no text and no attachments is deleted on the next save.
+ */
 export interface PromptDraftFiles {
   /** Entries of a folder; `''` is the prompts folder itself. Empty when missing. */
   list(dir: string): Promise<Array<{ name: string; isDirectory: boolean }>>;
@@ -250,7 +255,11 @@ export async function listPromptDrafts(
 ): Promise<PromptDraftSummary[]> {
   const out: PromptDraftSummary[] = [];
   for (const id of await listPromptDraftIds(files)) {
-    const draft = await getPromptDraft(files, host, projectId, id);
+    // One draft that cannot be opened must not hide the others.
+    const draft = await getPromptDraft(files, host, projectId, id).catch((err) => {
+      log.warn(`left out of the draft list, ${projectId}/${id}: ${describe(err)}`);
+      return null;
+    });
     if (!draft) continue;
     if (filter.gezelId && draft.gezelId !== filter.gezelId) continue;
     if (filter.sessionId !== undefined && draft.sessionId !== filter.sessionId) continue;

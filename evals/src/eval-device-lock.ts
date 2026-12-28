@@ -25,7 +25,7 @@ import {
   type EvalSleepGuardLease,
   acquireEvalSleepGuard,
 } from './eval-sleep-guard.ts';
-import { type ChatProvider, isLocalEngine, runsOnThisDevice } from './providers.ts';
+import { type ChatProvider, runsOnThisDevice } from './providers.ts';
 import type { EvalScenario } from './types.ts';
 
 export const EVAL_DEVICE_LOCK_BYPASS_ENV = 'GEZEL_EVAL_ALLOW_CONCURRENT';

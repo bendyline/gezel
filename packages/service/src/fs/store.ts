@@ -31,7 +31,7 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type ChatModelTuning,
@@ -63,13 +63,14 @@ import {
   LookoutSchema,
   type LookoutStateFile,
   LookoutStateFileSchema,
-  type LookoutsFile,
   type MeesterStatusReport,
   MeesterStatusReportSchema,
   type MeesterStatusState,
   MeesterStatusStateSchema,
   NEW_THREAD_TITLE,
   PROJECT_GEZEL_LOCAL_ID,
+  type ParticipationState,
+  ParticipationStateSchema,
   type PendingGezelMessage,
   PendingHandoffQueueSchema,
   type PendingImports,
@@ -247,6 +248,7 @@ import {
 import {
   PackageScriptEditDeniedError,
   WorkspaceEditError,
+  WorkspacePathExistsError,
   WorkspaceWriteDeniedError,
 } from '../workspace/errors.js';
 import { type JournalContext, appendJournalEntry } from '../workspace/journal.js';
@@ -256,7 +258,7 @@ import {
   type BoekwachterReviewObservation,
   type ProjectBoekwachterIssueRecord,
 } from './boekwachter-issue-store.js';
-import { CraftbookStore } from './craftbook-store.js';
+import { CraftbookStore, type CreateCraftbookOptions } from './craftbook-store.js';
 import { defaultAboutMarkdown, defaultAgentMarkdown, stringSeed } from './default-gezel-docs.js';
 import {
   DEFAULT_PROJECT_ABOUT_MD,
@@ -276,6 +278,7 @@ import {
 } from './machine-shared-trust.js';
 import { extForMimeType, mimeTypeForFilename, safeBasename } from './media-types.js';
 import { MemoryStore } from './memory-store.js';
+import { isMissingError } from './missing-error.js';
 import {
   type ArtifactWriteOptions,
   type ProjectArtifactGrepResult,
@@ -290,7 +293,15 @@ import {
 } from './project-meta-recovery.js';
 import { isViewStateOnlyPatch } from './project-view-state.js';
 import { StartupHomeCache } from './startup-home.js';
-import { TaskFilesStore } from './task-files-store.js';
+import {
+  type StoredRows,
+  isPresent,
+  readFileIfPresent,
+  readJsonToUpdate,
+  setAsideDamagedFile,
+  splitStoredRows,
+} from './state-file.js';
+import { type ReadTaskOptions, TaskFilesStore } from './task-files-store.js';
 import { TaskSessionIndex } from './task-session-index.js';
 import type { LiveTaskStatus, ProjectTaskSummary } from './task-status-index.js';
 import {
@@ -324,7 +335,13 @@ export type ProjectFindingLifecycle = Record<string, ProjectFindingLifecycleEntr
 
 interface ProjectFindingLifecycleFile {
   version: 1;
+  findings: Record<string, unknown>;
+}
+
+interface StoredFindingLifecycle {
   findings: ProjectFindingLifecycle;
+  /** Rows this version cannot read; every save writes them back as they were. */
+  unread: Record<string, unknown>;
 }
 
 export {
@@ -479,7 +496,15 @@ export class Store {
   }
   writeConfig(config: Partial<Record<keyof GezelConfig, unknown>>): Promise<GezelConfig> {
     return this.config.writeConfig(config).then(async (saved) => {
-      if (['meesterGezelId', 'themePref', 'sidebarSide'].some((key) => key in config)) {
+      // Everything `StartupHomeCache.refresh` reads from the config.
+      const shown = [
+        'meesterGezelId',
+        'themePref',
+        'sidebarSide',
+        'showPoppetjes',
+        'roleBasedNameOnlyMode',
+      ];
+      if (shown.some((key) => key in config)) {
         await this.refreshStartupHome().catch(() => {});
       }
       return saved;
@@ -515,6 +540,7 @@ export class Store {
   private readonly craftbooks: CraftbookStore;
   private projectCreationTail: Promise<void> = Promise.resolve();
   private readonly findingLifecycleLocks = new KeyedLock();
+  private readonly participationLocks = new KeyedLock();
   private readonly questionWriteLocks = new KeyedLock();
   private readonly workspaceTextWriteLocks = new KeyedLock();
   /** The BW issue registry (`boekwachter-issues.json`) and its verdict log. */
@@ -1341,9 +1367,6 @@ export class Store {
     }
 
     const created = await this.createSharedProject(preferredId, documentsRoot);
-    if (config.sharedProjectId !== preferredId && preferredId !== SHARED_PROJECT_ID) {
-      await this.writeConfig({ sharedProjectId: created.id });
-    }
     return { id: created.id, created: true };
   }
 
@@ -2023,90 +2046,33 @@ export class Store {
     return detail;
   }
 
-  async renameGezel(oldId: string, newName: string): Promise<GezelDetail> {
-    const existing = await this.tryGetGezel(oldId);
-    if (!existing) throw new Error(`agent ${oldId} not found`);
-    // A shared gezel's id anchors every account's private transcript/memory
-    // sidecar. Keep that id stable across a display-name edit so one user's
-    // rename cannot orphan every other user's private state.
-    if (existing.storageScope === 'machine-shared') {
-      const updated = {
-        ...existing.parsed,
-        frontmatter: { ...existing.parsed.frontmatter, id: oldId, name: newName },
-      };
-      await writeFileAtomic(
-        join(gezelDir(this.home, oldId, this.external), 'gezel.md'),
-        serializeGezelMarkdown(updated),
-      );
-      const detail = await this.getGezel(oldId);
-      if (!detail) throw new Error(`agent ${oldId} not found after rename`);
-      await this.history?.log({
-        kind: 'gezel.renamed',
-        gezelId: oldId,
-        summary: `Renamed ${existing.name} → ${detail.name}`,
-        details: { oldName: existing.name, newName: detail.name, storageScope: 'machine-shared' },
-      });
-      return detail;
-    }
-    const newId = slugify(newName) || randomUUID().slice(0, 8);
-    if (newId === oldId) {
-      // Slug didn't change — just update the name in frontmatter.
-      const updated = {
-        ...existing.parsed,
-        frontmatter: { ...existing.parsed.frontmatter, id: newId, name: newName },
-      };
-      const source = serializeGezelMarkdown(updated);
-      await writeFileAtomic(join(gezelDir(this.home, oldId, this.external), 'gezel.md'), source);
-      const detail = await this.getGezel(oldId);
-      if (!detail) throw new Error(`agent ${oldId} not found after rename`);
-      await this.history?.log({
-        kind: 'gezel.renamed',
-        gezelId: detail.id,
-        summary: `Renamed ${existing.name} → ${detail.name}`,
-        details: { oldName: existing.name, newName: detail.name },
-      });
-      return detail;
-    }
-    const oldDir = gezelDir(this.home, oldId, this.external);
-    const newDir = gezelDir(this.home, newId, this.external);
-    await rename(oldDir, newDir);
-    // Repin the poppetje's `key` field to the new id so the wood-grain
-    // seed stays anchored to the gezel's current identity. The file
-    // physically moved with the directory rename above; this pass just
-    // rewrites the JSON contents.
-    try {
-      const existing = await this.poppetjes.tryRead(newId);
-      if (existing) {
-        await this.poppetjes.set(newId, newName, { ...existing, key: newId, name: newName });
-      }
-    } catch {
-      /* non-fatal — the next get() will regenerate */
-    }
-    // The local toolsets dir is a sibling under `~/.gezel/gezels/{id}/`
-    // even when the gezel content is externalized — keep it in sync so
-    // installed toolsets follow the rename.
-    if (this.external?.gezels) {
-      const oldLocal = gezelLocalDir(this.home, oldId);
-      const newLocal = gezelLocalDir(this.home, newId);
-      try {
-        await rename(oldLocal, newLocal);
-      } catch {
-        /* no local dir yet (no toolsets installed) — fine */
-      }
-    }
+  /**
+   * Change a gezel's display name. The id stays: sessions, projects, config and
+   * other accounts' private state all name the gezel by it, and a rename that
+   * moved the folder to a new id left every one of them pointing at nothing.
+   */
+  async renameGezel(id: string, newName: string): Promise<GezelDetail> {
+    const existing = await this.tryGetGezel(id);
+    if (!existing) throw new Error(`agent ${id} not found`);
     const updated = {
       ...existing.parsed,
-      frontmatter: { ...existing.parsed.frontmatter, id: newId, name: newName },
+      frontmatter: { ...existing.parsed.frontmatter, id, name: newName },
     };
-    const source = serializeGezelMarkdown(updated);
-    await writeFileAtomic(join(newDir, 'gezel.md'), source);
-    const detail = await this.getGezel(newId);
-    if (!detail) throw new Error(`agent ${newId} not found after rename`);
+    await writeFileAtomic(
+      join(gezelDir(this.home, id, this.external), 'gezel.md'),
+      serializeGezelMarkdown(updated),
+    );
+    const detail = await this.getGezel(id);
+    if (!detail) throw new Error(`agent ${id} not found after rename`);
     await this.history?.log({
       kind: 'gezel.renamed',
-      gezelId: detail.id,
+      gezelId: id,
       summary: `Renamed ${existing.name} → ${detail.name}`,
-      details: { oldId, newId, oldName: existing.name, newName: detail.name },
+      details: {
+        oldName: existing.name,
+        newName: detail.name,
+        ...(existing.storageScope === 'machine-shared' ? { storageScope: 'machine-shared' } : {}),
+      },
     });
     return detail;
   }
@@ -2120,7 +2086,6 @@ export class Store {
     const path = join(dir, 'gezel.md');
     const before = await this.tryGetGezel(id);
     const oldRole = before?.role;
-    const oldRoleBasedName = before?.roleBasedName;
     await writeFileAtomic(path, source);
     let detail = await this.getGezel(id);
     if (!detail) throw new Error(`agent ${id} not found after update`);
@@ -2148,7 +2113,6 @@ export class Store {
         if (!detail) throw new Error(`agent ${id} not found after roleBasedName recompute`);
       }
     }
-    void oldRoleBasedName;
     return detail;
   }
 
@@ -2173,10 +2137,14 @@ export class Store {
 
   private async uniqueGezelId(base: string): Promise<string> {
     const ids = new Set((await this.listGezels()).map((gezel) => gezel.id));
-    if (!ids.has(base)) return base;
+    // The listing leaves out a gezel whose gezel.md does not parse. Its folder
+    // still holds a person's gezel, and creating over it would replace that.
+    const isFree = async (id: string) =>
+      !ids.has(id) && (await isMissingFile(userGezelDir(this.home, id, this.external)));
+    if (await isFree(base)) return base;
     for (let i = 2; i < 10000; i++) {
       const candidate = `${base}-${i}`;
-      if (!ids.has(candidate)) return candidate;
+      if (await isFree(candidate)) return candidate;
     }
     throw new Error(`gezel id collision overflow for "${base}"`);
   }
@@ -2551,9 +2519,21 @@ export class Store {
         about,
         toolsMd,
       };
-    } catch {
+    } catch (err) {
+      if (!isMissingError(err)) this.reportUnreadableGezel(mdPath, err);
       return null;
     }
+  }
+
+  /** The last complaint about each unreadable gezel.md. */
+  private readonly unreadableGezels = new Map<string, string>();
+
+  /** Logged once per problem: every crew listing reads the file again. */
+  private reportUnreadableGezel(path: string, err: unknown): void {
+    const reason = err instanceof Error ? err.message : String(err);
+    if (this.unreadableGezels.get(path) === reason) return;
+    this.unreadableGezels.set(path, reason);
+    log.warn(`[store] left out a gezel whose file cannot be read (${path}): ${reason}`);
   }
 
   /* ─── Project-local gezels (workspace `.gezel/`) ────────────────────── */
@@ -2638,19 +2618,42 @@ export class Store {
     );
   }
 
-  /** Read `.gezel/imports.json` provenance; returns an empty ledger when absent. */
+  /**
+   * Read `.gezel/imports.json` provenance; returns an empty ledger when
+   * absent. Throws when it is there and cannot be read: with no ledger every
+   * skill counts as new, and is imported again over the craftbook the person
+   * may have edited since.
+   */
   async readImportProvenance(projectId: string): Promise<ImportProvenance> {
-    let ws: string;
+    const stored = await this.readWorkspaceLedger(projectId, projectLocalImportsFile, (value) =>
+      ImportProvenanceSchema.parse(value),
+    );
+    return stored ?? { version: 1, craftbooks: {} };
+  }
+
+  /**
+   * One of the `.gezel/*.json` ledgers, or null when there is none. A damaged
+   * one is not set aside the way {@link readJsonToUpdate} does: it lies in the
+   * person's own folder, often under git, where a merge can leave both
+   * versions in it for them to settle.
+   */
+  private async readWorkspaceLedger<T>(
+    projectId: string,
+    fileIn: (workspaceDir: string) => string,
+    parse: (value: unknown) => T,
+  ): Promise<T | null> {
+    const ws = await this.projectWorkspaceDir(projectId).catch(() => null);
+    if (!ws) return null;
+    const file = fileIn(ws);
+    const raw = await readFileIfPresent(file);
+    if (raw === null) return null;
     try {
-      ws = await this.projectWorkspaceDir(projectId);
+      return parse(JSON.parse(raw));
     } catch {
-      return { version: 1, craftbooks: {} };
-    }
-    try {
-      const raw = await readFile(projectLocalImportsFile(ws), 'utf8');
-      return ImportProvenanceSchema.parse(JSON.parse(raw));
-    } catch {
-      return { version: 1, craftbooks: {} };
+      throw new HttpStatusError(
+        `"${relative(ws, file).replaceAll('\\', '/')}" is damaged, so nothing was imported. Fix the file, or delete it to start over.`,
+        409,
+      );
     }
   }
 
@@ -2665,20 +2668,14 @@ export class Store {
     );
   }
 
-  /** Read `.gezel/pending-imports.json` review queue; empty when absent. */
+  /** Read `.gezel/pending-imports.json` review queue; empty when absent, and throws when unreadable. */
   async readPendingImports(projectId: string): Promise<PendingImports> {
-    let ws: string;
-    try {
-      ws = await this.projectWorkspaceDir(projectId);
-    } catch {
-      return { version: 1, items: [] };
-    }
-    try {
-      const raw = await readFile(projectLocalPendingImportsFile(ws), 'utf8');
-      return PendingImportsSchema.parse(JSON.parse(raw));
-    } catch {
-      return { version: 1, items: [] };
-    }
+    const stored = await this.readWorkspaceLedger(
+      projectId,
+      projectLocalPendingImportsFile,
+      (value) => PendingImportsSchema.parse(value),
+    );
+    return stored ?? { version: 1, items: [] };
   }
 
   /** Persist `.gezel/pending-imports.json` review queue. Gated. */
@@ -2696,15 +2693,15 @@ export class Store {
    * Read the project-type overlay manifest (which seed files the applied
    * type deployed, and their app-owned content hashes). Per-machine state in
    * the private sidecar — deliberately NOT workspace-gated, so drift can be
-   * reported even on a read-only workspace. Null when never applied here.
+   * reported even on a read-only workspace. Null when never applied here;
+   * throws when it is there and cannot be read, because it says which files
+   * the person has edited and every apply writes it anew.
    */
   async readProjectTypeOverlay(projectId: string): Promise<ProjectTypeOverlay | null> {
-    try {
-      const raw = await readFile(projectTypeOverlayFile(this.home, projectId), 'utf8');
-      return ProjectTypeOverlaySchema.parse(JSON.parse(raw));
-    } catch {
-      return null;
-    }
+    return readJsonToUpdate(
+      projectTypeOverlayFile(this.home, projectId),
+      (value): ProjectTypeOverlay => ProjectTypeOverlaySchema.parse(value),
+    );
   }
 
   async writeProjectTypeOverlay(projectId: string, overlay: ProjectTypeOverlay): Promise<void> {
@@ -2748,7 +2745,12 @@ export class Store {
     const ws = gate.workspaceDir;
     const localId = input.canonical
       ? PROJECT_GEZEL_LOCAL_ID
-      : input.localId || slugify(input.name) || randomUUID().slice(0, 8);
+      : input.localId || (await freeProjectGezelId(ws, input.name));
+    // Two people named the same, or a second copy of one, used to land in one
+    // folder, and the newcomer's prompt replaced the first one's.
+    if (!input.canonical && (await isPresent(projectLocalGezelDir(ws, localId)))) {
+      throw new HttpStatusError(`This project already has a gezel with the id "${localId}".`, 409);
+    }
     const encodedId = encodeProjectGezelId(projectId, localId);
     const dir = projectLocalGezelDir(ws, localId);
     await mkdir(dir, { recursive: true });
@@ -3145,38 +3147,27 @@ export class Store {
     return meta?.indexingEnabled !== false;
   }
 
-  /** Read durable lifecycle state for indexed findings in one project. */
+  /**
+   * Read durable lifecycle state for indexed findings in one project. Throws
+   * when the file is there but cannot be read.
+   */
   async readProjectFindingLifecycle(id: string): Promise<ProjectFindingLifecycle> {
+    return (await this.readFindingLifecycleFile(id)).findings;
+  }
+
+  private async readFindingLifecycleFile(id: string): Promise<StoredFindingLifecycle> {
     const file = projectFindingLifecycleFile(this.home, id);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await readFile(file, 'utf8'));
-    } catch {
-      return {};
-    }
-    const raw = (parsed as { findings?: unknown } | null)?.findings;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    const findings: ProjectFindingLifecycle = {};
-    for (const [fingerprint, value] of Object.entries(raw)) {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-      const row = value as Record<string, unknown>;
-      if (row.status !== 'open' && row.status !== 'in_progress' && row.status !== 'resolved') {
-        continue;
-      }
-      findings[fingerprint] = {
-        status: row.status,
-        ...(typeof row.taskRef === 'string' ? { taskRef: row.taskRef } : {}),
-        ...(typeof row.resolvedAt === 'string' ? { resolvedAt: row.resolvedAt } : {}),
-      };
-    }
-    return findings;
+    return (await readJsonToUpdate(file, storedFindingLifecycle)) ?? { findings: {}, unread: {} };
   }
 
   private async writeProjectFindingLifecycle(
     id: string,
-    findings: ProjectFindingLifecycle,
+    { findings, unread }: StoredFindingLifecycle,
   ): Promise<void> {
-    const body: ProjectFindingLifecycleFile = { version: 1, findings };
+    const body: ProjectFindingLifecycleFile = {
+      version: 1,
+      findings: { ...unread, ...findings },
+    };
     await writeFileAtomic(
       projectFindingLifecycleFile(this.home, id),
       `${JSON.stringify(body, null, 2)}\n`,
@@ -3190,13 +3181,13 @@ export class Store {
     taskRef?: string,
   ): Promise<void> {
     await this.withFindingLifecycleLock(id, async () => {
-      const findings = await this.readProjectFindingLifecycle(id);
-      findings[fingerprint] = {
+      const stored = await this.readFindingLifecycleFile(id);
+      stored.findings[fingerprint] = {
         status,
         ...(taskRef ? { taskRef } : {}),
         ...(status === 'resolved' ? { resolvedAt: nowIso() } : {}),
       };
-      await this.writeProjectFindingLifecycle(id, findings);
+      await this.writeProjectFindingLifecycle(id, stored);
     });
   }
 
@@ -3206,7 +3197,8 @@ export class Store {
     outcome: 'complete' | 'canceled',
   ): Promise<number> {
     return this.withFindingLifecycleLock(id, async () => {
-      const findings = await this.readProjectFindingLifecycle(id);
+      const stored = await this.readFindingLifecycleFile(id);
+      const { findings } = stored;
       let changed = 0;
       for (const [fingerprint, row] of Object.entries(findings)) {
         if (row.taskRef !== taskRef || row.status !== 'in_progress') continue;
@@ -3216,7 +3208,7 @@ export class Store {
             : { status: 'open' };
         changed++;
       }
-      if (changed > 0) await this.writeProjectFindingLifecycle(id, findings);
+      if (changed > 0) await this.writeProjectFindingLifecycle(id, stored);
       return changed;
     });
   }
@@ -3224,14 +3216,15 @@ export class Store {
   /** Remove lifecycle rows after a completed scan proves a finding is gone. */
   async reconcileProjectFindingLifecycle(id: string, liveFingerprints: Set<string>): Promise<void> {
     await this.withFindingLifecycleLock(id, async () => {
-      const findings = await this.readProjectFindingLifecycle(id);
+      const stored = await this.readFindingLifecycleFile(id);
+      const { findings } = stored;
       let changed = false;
       for (const fingerprint of Object.keys(findings)) {
         if (liveFingerprints.has(fingerprint)) continue;
         delete findings[fingerprint];
         changed = true;
       }
-      if (changed) await this.writeProjectFindingLifecycle(id, findings);
+      if (changed) await this.writeProjectFindingLifecycle(id, stored);
     });
   }
 
@@ -4306,6 +4299,16 @@ export class Store {
     }
   }
 
+  /**
+   * A project document that will be changed and written back. Null means there
+   * is none; unlike {@link readProjectDoc}, a file that cannot be read throws.
+   */
+  async readProjectDocToUpdate(id: string, name: string): Promise<string | null> {
+    const full = safeJoin(this.projectDocsDir(id), name);
+    if (!full) throw new Error('path traversal blocked');
+    return readFileIfPresent(full);
+  }
+
   async writeProjectDoc(id: string, name: string, content: string): Promise<void> {
     const dir = this.projectDocsDir(id);
     const full = safeJoin(dir, name);
@@ -5167,10 +5170,10 @@ export class Store {
     filePath: string,
     content: string,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean; createOnly?: boolean; expectedContent?: string },
+    opts?: WorkspaceMutationOptions & { createOnly?: boolean; expectedContent?: string },
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts?.userInitiated ? { userInitiated: true } : {}),
       path: filePath,
     });
@@ -5490,17 +5493,6 @@ export class Store {
   }
 
   /**
-   * The package-script check for a write that carries no journal actor —
-   * the script SDK's `fs.write` from a run a gezel started.
-   */
-  async assertGezelPackageScriptEdit(id: string, relPath: string, after: string): Promise<void> {
-    const full = await resolveInside(await this.projectWorkspaceDir(id), relPath, {
-      allowRoot: false,
-    });
-    await this.guardPackageScriptEdit(relPath, full, after, { gezelId: 'script' });
-  }
-
-  /**
    * Refuse a gezel's write that adds or changes a package manifest's
    * `scripts` while `allowPackageScriptEdits` is off. The person's own
    * writes and applied proposals (`userInitiated`) are never checked.
@@ -5510,9 +5502,9 @@ export class Store {
     full: string,
     after: string | Buffer,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean; before?: string | null },
+    opts?: WorkspaceMutationOptions & { before?: string | null },
   ): Promise<void> {
-    if (!ctx?.gezelId || opts?.userInitiated) return;
+    if (!actsForGezel(ctx, opts) || opts?.userInitiated) return;
     const manifest = await packageManifestName(relPath, full);
     if (!manifest) return;
     const before =
@@ -5537,11 +5529,10 @@ export class Store {
     fromFull: string,
     toFull: string,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean },
+    opts?: WorkspaceMutationOptions,
   ): Promise<void> {
-    if (!ctx?.gezelId || opts?.userInitiated || !(await packageManifestName(toPath, toFull))) {
-      return;
-    }
+    if (!actsForGezel(ctx, opts) || opts?.userInitiated) return;
+    if (!(await packageManifestName(toPath, toFull))) return;
     const source = await stat(fromFull).catch(() => null);
     if (!source?.isFile()) return;
     await this.guardPackageScriptEdit(toPath, toFull, await readFile(fromFull), ctx, opts);
@@ -5652,11 +5643,11 @@ export class Store {
   async rmProjectWorkspacePath(
     id: string,
     filePath: string,
-    opts: { recursive?: boolean; userInitiated?: boolean } = {},
+    opts: WorkspaceMutationOptions & { recursive?: boolean } = {},
     ctx?: JournalContext,
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: filePath,
     });
@@ -5681,10 +5672,10 @@ export class Store {
     id: string,
     dirPath: string,
     ctx?: JournalContext,
-    opts: { userInitiated?: boolean } = {},
+    opts: WorkspaceMutationOptions = {},
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: dirPath,
     });
@@ -5704,28 +5695,34 @@ export class Store {
 
   /**
    * `noReplace` refuses a destination that already exists: `fs.rename`
-   * replaces a file silently, which a proposal the person approved must never
-   * do to a file they did not name.
+   * replaces a file silently, which neither the person's own rename nor a
+   * proposal they approved may do to a file they did not name.
    */
   async renameProjectWorkspacePath(
     id: string,
     fromPath: string,
     toPath: string,
     ctx?: JournalContext,
-    opts: { userInitiated?: boolean; noReplace?: boolean } = {},
+    opts: WorkspaceMutationOptions & { noReplace?: boolean } = {},
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: [fromPath, toPath],
     });
     if (!gate.ok) throw new WorkspaceWriteDeniedError(gate);
     // A folder moved to `.claude` brings any `settings.json` it holds.
-    if (ctx?.gezelId) await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
+    if (actsForGezel(ctx, opts)) {
+      await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
+    }
     const fromFull = await resolveInside(gate.workspaceDir, fromPath, { allowRoot: false });
     const toFull = await resolveInside(gate.workspaceDir, toPath, { allowRoot: false });
-    if (opts.noReplace && (await pathExists(toFull))) {
-      throw new Error(`${toPath} already exists`);
+    if (
+      opts.noReplace &&
+      (await pathExists(toFull)) &&
+      !(await isSameFileInOtherCase(fromFull, toFull))
+    ) {
+      throw new WorkspacePathExistsError(toPath);
     }
     await this.guardPackageScriptMove(toPath, fromFull, toFull, ctx, opts);
     await mkdir(dirname(toFull), { recursive: true });
@@ -5829,8 +5826,9 @@ export class Store {
     filePath: string,
     content: string,
     actor?: import('./documents-store.js').DocumentWriteActor,
+    options?: { createOnly?: boolean },
   ): Promise<void> {
-    await this.documents.writeDocument(filePath, content, actor);
+    await this.documents.writeDocument(filePath, content, actor, options);
   }
 
   /**
@@ -7045,34 +7043,104 @@ export class Store {
   /* ─── Lookouts (the person's standing instructions to a project) ────── */
 
   /**
-   * A project's lookouts. A lookout that no longer parses (a hand edit, a
-   * newer build's field this one rejects) is dropped with a warning rather
-   * than hiding the rest. Never touches the project's `updatedAt`.
+   * A project's lookouts, without any that no longer parse (a hand edit, or a
+   * newer build's field this one rejects); a save keeps those as they are.
+   * Throws when the file is there but cannot be read. Never touches the
+   * project's `updatedAt`.
    */
   async listLookouts(projectId: string): Promise<Lookout[]> {
-    let raw: string;
-    try {
-      raw = await readFile(projectLookoutsFile(this.home, projectId), 'utf8');
-    } catch {
-      return [];
+    return (await this.readStoredLookouts(projectId)).rows;
+  }
+
+  private async readStoredLookouts(projectId: string): Promise<StoredRows<Lookout>> {
+    const stored = await readJsonToUpdate(projectLookoutsFile(this.home, projectId), (value) =>
+      splitStoredRows((value as { lookouts?: unknown } | null)?.lookouts, LookoutSchema),
+    );
+    if (!stored) return { rows: [], unread: [] };
+    if (stored.unread.length > 0) {
+      log.warn(`[lookouts] ${stored.unread.length} unreadable lookout(s) in ${projectId}`);
     }
-    let file: unknown;
-    try {
-      file = JSON.parse(raw);
-    } catch {
-      log.warn(`[lookouts] ignoring an unreadable lookouts.json for ${projectId}`);
-      return [];
-    }
-    const entries = Array.isArray((file as { lookouts?: unknown })?.lookouts)
-      ? (file as { lookouts: unknown[] }).lookouts
-      : [];
-    const out: Lookout[] = [];
-    for (const entry of entries) {
-      const parsed = LookoutSchema.safeParse(entry);
-      if (parsed.success) out.push(parsed.data);
-      else log.warn(`[lookouts] dropping an unreadable lookout in ${projectId}`);
-    }
-    return out;
+    return stored;
+  }
+
+  /** Never expose page-private records to workspace, artifact or session readers.
+   * Keep the read and mutation together. Never hold this lock across a provider call. */
+  async participation<T>(
+    projectId: string,
+    update: (state: ParticipationState, project: Project) => T,
+  ): Promise<T> {
+    return this.participationLocks.run(projectId, async () => {
+      const project = await this.getProject(projectId);
+      if (
+        !project ||
+        project.id !== projectId ||
+        project.storageScope === 'machine-shared' ||
+        project.projectType?.source !== 'bundled' ||
+        project.projectType?.id !== 'social-participation'
+      )
+        throw new Error('Participation unavailable');
+      const dir = projectPrivateDir(this.home, project.id);
+      const file = join(dir, 'participation.json');
+      const raw = await readFileIfPresent(file);
+      const state = ParticipationStateSchema.parse(
+        raw === null ? { version: 1, projectId } : JSON.parse(raw),
+      );
+      if (state.projectId !== projectId) throw new Error('Wrong participation project');
+      const before = JSON.stringify(state);
+      const result = update(state, project);
+      if (JSON.stringify(state) !== before) {
+        state.revision++;
+        await mkdir(dir, { recursive: true });
+        await writeFileAtomic(
+          file,
+          `${JSON.stringify(ParticipationStateSchema.parse(state), null, 2)}\n`,
+        );
+      }
+      return result;
+    });
+  }
+
+  /** Conservative discovery reservations survive rule deletion, failures and
+   * restarts. Keys are opaque hashes. No provider text or credentials here. */
+  async reserveDiscovery(keys: string[], now: Date, daily: number, monthly: number) {
+    return this.participationLocks.run('discovery:budget', async () => {
+      const file = join(this.home, 'discovery-budget.json');
+      const raw = await readFileIfPresent(file);
+      const day = now.toISOString().slice(0, 10);
+      const month = day.slice(0, 7);
+      const entries: Record<string, { day: string; used: number; total: number }> =
+        raw === null ? {} : JSON.parse(raw);
+      for (const [key, row] of Object.entries(entries)) {
+        if (
+          !Number.isSafeInteger(row.total) ||
+          !Number.isSafeInteger(row.used) ||
+          row.used < 0 ||
+          row.total < row.used ||
+          row.day > day ||
+          !/^\d{4}-\d\d-\d\d$/.test(row.day)
+        )
+          throw Error('Invalid discovery budget');
+        if (!row.day.startsWith(month)) delete entries[key];
+      }
+      const rows = keys.map((key) => {
+        const old = entries[key];
+        return { day, used: old?.day === day ? old.used : 0, total: old?.total ?? 0 };
+      });
+      const limit = Math.min(
+        25,
+        ...rows.map((row, i) =>
+          Math.min((i === 0 ? 100 : daily) - row.used, (i === 0 ? 3000 : monthly) - row.total),
+        ),
+      );
+      if (limit < 10) return null;
+      for (const [i, row] of rows.entries()) {
+        row.used += limit;
+        row.total += limit;
+        entries[keys[i]!] = row;
+      }
+      await writeFileAtomic(file, `${JSON.stringify(entries, null, 2)}\n`, { durable: true });
+      return { limit, day, month, reserved: rows[1]!.used, monthlyReserved: rows[1]!.total };
+    });
   }
 
   /** The project's kept-local ledger: artifacts that hold kept-local data. */
@@ -7144,10 +7212,11 @@ export class Store {
 
   async writeLookouts(projectId: string, lookouts: Lookout[]): Promise<void> {
     const path = projectLookoutsFile(this.home, projectId);
+    const { unread } = await this.readStoredLookouts(projectId);
     await mkdir(dirname(path), { recursive: true });
-    const file: LookoutsFile = {
+    const file = {
       version: 1,
-      lookouts: lookouts.map((l) => LookoutSchema.parse(l)),
+      lookouts: [...lookouts.map((l) => LookoutSchema.parse(l)), ...unread],
     };
     await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`);
   }
@@ -7158,10 +7227,9 @@ export class Store {
    * a page first uses a library, and `updatedAt` reads as activity.
    */
   async readPageLibraryPins(projectId: string): Promise<PageLibraryPins> {
-    try {
-      const parsed = JSON.parse(
-        await readFile(projectPageLibrariesFile(this.home, projectId), 'utf8'),
-      ) as { pins?: unknown };
+    const file = projectPageLibrariesFile(this.home, projectId);
+    const stored = await readJsonToUpdate(file, (value) => {
+      const parsed = value as { pins?: unknown };
       const pins: PageLibraryPins = {};
       if (!parsed.pins || typeof parsed.pins !== 'object') return pins;
       for (const [library, forms] of Object.entries(parsed.pins as Record<string, unknown>)) {
@@ -7174,9 +7242,8 @@ export class Store {
         pins[library] = kept;
       }
       return pins;
-    } catch {
-      return {};
-    }
+    });
+    return stored ?? {};
   }
 
   async writePageLibraryPins(projectId: string, pins: PageLibraryPins): Promise<void> {
@@ -7185,16 +7252,17 @@ export class Store {
     await writeFileAtomic(path, `${JSON.stringify({ version: 1, pins }, null, 2)}\n`);
   }
 
+  /**
+   * What each lookout has done: today's counts, the commit a repo lookout last
+   * acted on, and the last firings. Throws when the file is there but cannot
+   * be read, because every caller writes back what it was given.
+   */
   async readLookoutState(projectId: string): Promise<LookoutStateFile> {
-    try {
-      const raw = await readFile(projectLookoutStateFile(this.home, projectId), 'utf8');
-      const parsed = LookoutStateFileSchema.safeParse(JSON.parse(raw));
-      if (parsed.success) return parsed.data;
-      log.warn(`[lookouts] resetting an unreadable lookout-state.json for ${projectId}`);
-    } catch {
-      /* first firing */
-    }
-    return { version: 1, counters: {}, firings: [] };
+    const stored = await readJsonToUpdate(
+      projectLookoutStateFile(this.home, projectId),
+      (value): LookoutStateFile => LookoutStateFileSchema.parse(value),
+    );
+    return stored ?? { version: 1, counters: {}, firings: [] };
   }
 
   async writeLookoutState(projectId: string, state: LookoutStateFile): Promise<void> {
@@ -7214,24 +7282,17 @@ export class Store {
    * `growth.json.corrupt-<ts>` and the state recovered: level from the
    * highest resolved level-up in history, active traits survive in the
    * frontmatter (which is authoritative), and the XP ratchet recomputes
-   * on the next refresh.
+   * on the next refresh. A file that cannot be read throws: every refresh
+   * writes back what it read, and level 1 would replace the real level.
    */
   async readGezelGrowth(gezelId: string): Promise<GezelGrowthState> {
     const path = gezelGrowthPath(this.home, gezelId, this.external);
-    let raw: string;
-    try {
-      raw = await readFile(path, 'utf8');
-    } catch {
-      return GezelGrowthStateSchema.parse({});
-    }
+    const raw = await readFileIfPresent(path);
+    if (raw === null) return GezelGrowthStateSchema.parse({});
     try {
       return GezelGrowthStateSchema.parse(JSON.parse(raw));
     } catch (err) {
-      log.warn(
-        `[growth] corrupt growth.json for ${gezelId} — quarantining:`,
-        err instanceof Error ? err.message : err,
-      );
-      await rename(path, `${path}.corrupt-${Date.now()}`).catch(() => {});
+      await setAsideDamagedFile(path, err);
       return GezelGrowthStateSchema.parse({ level: await this.recoverGrowthLevel(gezelId) });
     }
   }
@@ -7310,8 +7371,8 @@ export class Store {
     await this.taskFiles.createTask(task);
   }
 
-  async readTask(projectId: string, num: number): Promise<Task | null> {
-    return this.taskFiles.readTask(projectId, num);
+  async readTask(projectId: string, num: number, opts?: ReadTaskOptions): Promise<Task | null> {
+    return this.taskFiles.readTask(projectId, num, opts);
   }
 
   /**
@@ -7373,8 +7434,8 @@ export class Store {
     return this.taskFiles.listChildTaskNums(projectId, parentRef);
   }
 
-  async listProjectTasks(projectId: string): Promise<Task[]> {
-    return this.taskFiles.listProjectTasks(projectId);
+  async listProjectTasks(projectId: string, opts?: ReadTaskOptions): Promise<Task[]> {
+    return this.taskFiles.listProjectTasks(projectId, opts);
   }
 
   iterateAllTasks(): AsyncIterable<Task> {
@@ -7416,7 +7477,7 @@ export class Store {
     await this.questionWriteLocks.run(projectId, async () => {
       // A copy: `change` may edit questions in place, and the listing's are
       // shared with its cache even when the change is abandoned.
-      const existing = structuredClone(await this.listProjectQuestions(projectId));
+      const existing = structuredClone(await this.readProjectQuestions(projectId));
       if (!change(existing)) return;
       await mkdir(dirname(file), { recursive: true });
       await writeFileAtomic(file, `${JSON.stringify(existing, null, 2)}\n`);
@@ -7428,28 +7489,33 @@ export class Store {
     return all.find((q) => q.id === id) ?? null;
   }
 
+  /** A project's questions, newest first, or `[]` when the file is missing or unreadable. */
+  async listProjectQuestions(projectId: string): Promise<Question[]> {
+    return this.readProjectQuestions(projectId).catch(() => []);
+  }
+
   /**
-   * A project's questions, newest first, or `[]` when the file is missing or
-   * unreadable. The parse is reused while the file is
-   * unchanged: hooks on every task create, step and status change read it, and
+   * Throws when the file is there but cannot be read, so that a card filed at
+   * that moment does not replace every other one. The parse is reused while the
+   * file is unchanged: hooks on every task create, step and status change read it, and
    * re-parsing a 3.4 MB file each time took 13% of a bulk run's main thread
    * (2026-10-27). The array is fresh; the questions are shared, so read only.
    */
-  async listProjectQuestions(projectId: string): Promise<Question[]> {
+  private async readProjectQuestions(projectId: string): Promise<Question[]> {
     const file = projectQuestionsFile(this.home, projectId);
-    try {
-      const info = await stat(file);
-      const identity = `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
-      const cached = this.questionsCache.get(projectId);
-      if (cached?.identity === identity) return [...cached.questions];
-      const parsed = JSON.parse(await readFile(file, 'utf8')) as Question[];
-      if (!Array.isArray(parsed)) return [];
-      const questions = sortQuestionsNewestFirst(parsed);
-      this.questionsCache.set(projectId, { identity, questions });
-      return [...questions];
-    } catch {
-      return [];
-    }
+    // A stat that fails is no answer; the read below tells missing from unreadable.
+    const info = await stat(file).catch(() => null);
+    const identity = info && `${info.ino}:${info.mtimeMs}:${info.ctimeMs}:${info.size}`;
+    const cached = this.questionsCache.get(projectId);
+    if (identity && cached?.identity === identity) return [...cached.questions];
+    const parsed = await readJsonToUpdate(file, (value) => {
+      if (!Array.isArray(value)) throw new Error('expected a list of questions');
+      return value as Question[];
+    });
+    if (!parsed) return [];
+    const questions = sortQuestionsNewestFirst(parsed);
+    if (identity) this.questionsCache.set(projectId, { identity, questions });
+    return [...questions];
   }
 
   /**
@@ -7624,22 +7690,32 @@ export class Store {
     }
   }
 
-  async listInstalledToolsets(scope: ToolsetsScope): Promise<InstalledToolset[]> {
-    const stored = await this.listStoredToolsets(scope);
+  /**
+   * The toolsets installed for a scope. Pass `forUpdate` when the list will be
+   * changed and written back: a file that cannot be read then throws, where a
+   * chat that only wants its tools goes on without them.
+   */
+  async listInstalledToolsets(
+    scope: ToolsetsScope,
+    opts?: { forUpdate?: boolean },
+  ): Promise<InstalledToolset[]> {
+    const stored = await this.readStoredToolsets(scope).then(
+      ({ rows }) => rows,
+      (err: unknown) => {
+        if (opts?.forUpdate) throw err;
+        return [];
+      },
+    );
     if (scope.kind !== 'system') return stored;
     const bundledIds = new Set(this.bundledToolsets.map((entry) => entry.toolsetId));
     return [...stored.filter((entry) => !bundledIds.has(entry.toolsetId)), ...this.bundledToolsets];
   }
 
-  private async listStoredToolsets(scope: ToolsetsScope): Promise<InstalledToolset[]> {
-    const primary = this.toolsetsFile(scope);
-    try {
-      const raw = await readFile(primary, 'utf8');
-      const parsed = InstalledToolsetSchema.array().safeParse(JSON.parse(raw));
-      if (parsed.success) return parsed.data;
-    } catch {
-      /* fall through to the legacy-path check below */
-    }
+  private async readStoredToolsets(scope: ToolsetsScope): Promise<StoredRows<InstalledToolset>> {
+    const stored = await readJsonToUpdate(this.toolsetsFile(scope), (value) =>
+      splitStoredRows(value, InstalledToolsetSchema),
+    );
+    if (stored) return stored;
     // One-time migration for system-scope only. The legacy path is
     // `system-toolsets.json`, which was shared with the bootstrap's
     // tracking record. When both subsystems wrote to it the file
@@ -7652,12 +7728,12 @@ export class Store {
       try {
         const legacyRaw = await readFile(systemToolsetsFile(this.home), 'utf8');
         const legacyParsed = InstalledToolsetSchema.array().safeParse(JSON.parse(legacyRaw));
-        if (legacyParsed.success) return legacyParsed.data;
+        if (legacyParsed.success) return { rows: legacyParsed.data, unread: [] };
       } catch {
         /* legacy file missing or not a JSON array — give up */
       }
     }
-    return [];
+    return { rows: [], unread: [] };
   }
 
   async writeInstalledToolsets(scope: ToolsetsScope, toolsets: InstalledToolset[]): Promise<void> {
@@ -7666,9 +7742,14 @@ export class Store {
       scope.kind === 'system'
         ? toolsets.filter((entry) => !this.isBundledToolset(entry.toolsetId))
         : toolsets;
+    const written = new Set<unknown>(stored.map((entry) => entry.toolsetId));
+    const { unread } = await this.readStoredToolsets(scope);
+    const kept = unread.filter(
+      (row) => !written.has((row as { toolsetId?: unknown } | null)?.toolsetId),
+    );
     const file = this.toolsetsFile(scope);
     await mkdir(dirname(file), { recursive: true });
-    await writeFileAtomic(file, `${JSON.stringify(stored, null, 2)}\n`);
+    await writeFileAtomic(file, `${JSON.stringify([...stored, ...kept], null, 2)}\n`);
   }
 
   /** Directory a toolset install pipeline can extract into for this scope. */
@@ -7684,13 +7765,15 @@ export class Store {
   // One config per toolsetId, globally. Non-secret values only; secret
   // fields live in the SecretStore. Callers merge the two at spawn time.
 
+  /**
+   * A toolset's saved settings, or null when it has none. Throws when they
+   * are there and would not open: a change writes them all back.
+   */
   async readToolsetConfig(toolsetId: string): Promise<ToolsetConfig | null> {
-    try {
-      const raw = await readFile(toolsetConfigFile(this.home, toolsetId), 'utf8');
-      return JSON.parse(raw) as ToolsetConfig;
-    } catch {
-      return null;
-    }
+    return readJsonToUpdate(toolsetConfigFile(this.home, toolsetId), (value) => {
+      if (!value || typeof value !== 'object') throw new Error('expected toolset settings');
+      return value as ToolsetConfig;
+    });
   }
 
   async writeToolsetConfigValues(toolsetId: string, values: Record<string, string>): Promise<void> {
@@ -7724,12 +7807,23 @@ export class Store {
     return this.craftbooks.listLocalCraftbookTemplates();
   }
 
-  async getLocalCraftbookTemplate(id: string, version?: string): Promise<Craftbook | null> {
-    return this.craftbooks.getLocalCraftbookTemplate(id, version);
+  async getLocalCraftbookTemplate(
+    id: string,
+    version?: string,
+    options?: { forUpdate?: boolean },
+  ): Promise<Craftbook | null> {
+    return this.craftbooks.getLocalCraftbookTemplate(id, version, options);
   }
 
   async writeLocalCraftbookTemplate(book: Craftbook): Promise<void> {
     await this.craftbooks.writeLocalCraftbookTemplate(book);
+  }
+
+  async createCraftbook(
+    book: Craftbook,
+    options?: CreateCraftbookOptions,
+  ): Promise<Craftbook | null> {
+    return this.craftbooks.createCraftbook(book, options);
   }
 
   async deleteLocalCraftbookTemplate(id: string): Promise<void> {
@@ -7746,7 +7840,7 @@ export class Store {
     projectId: string,
     id: string,
     version?: string,
-    options: { throwOnInvalid?: boolean } = {},
+    options: { throwOnInvalid?: boolean; forUpdate?: boolean } = {},
   ): Promise<Craftbook | null> {
     return this.craftbooks.getProjectCraftbook(projectId, id, version, options);
   }
@@ -7774,6 +7868,11 @@ export class Store {
     return this.craftbooks.readProjectCraftbookProvenance(projectId, id);
   }
 
+  /** Whether the project has this book, even one that does not load. */
+  async hasProjectCraftbook(projectId: string, id: string): Promise<boolean> {
+    return this.craftbooks.hasProjectCraftbook(projectId, id);
+  }
+
   async writeProjectCraftbookProvenance(
     projectId: string,
     id: string,
@@ -7781,6 +7880,16 @@ export class Store {
     opts?: { userInitiated?: boolean },
   ): Promise<void> {
     await this.craftbooks.writeProjectCraftbookProvenance(projectId, id, prov, opts);
+  }
+}
+
+/** The first of `mila`, `mila-2`, … that no gezel of this project uses. */
+async function freeProjectGezelId(workspaceDir: string, name: string): Promise<string> {
+  const base = slugify(name) || randomUUID().slice(0, 8);
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? base : `${base}-${n}`;
+    if (id === PROJECT_GEZEL_LOCAL_ID) continue;
+    if (!(await isPresent(projectLocalGezelDir(workspaceDir, id)))) return id;
   }
 }
 
@@ -7820,9 +7929,25 @@ async function isMissingFile(path: string): Promise<boolean> {
   }
 }
 
-function isMissingError(err: unknown): boolean {
-  const code = (err as NodeJS.ErrnoException).code;
-  return code === 'ENOENT' || code === 'ENOTDIR';
+function storedFindingLifecycle(value: unknown): StoredFindingLifecycle {
+  const raw = (value as { findings?: unknown } | null)?.findings;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('expected a map of findings');
+  }
+  const stored: StoredFindingLifecycle = { findings: {}, unread: {} };
+  for (const [fingerprint, entry] of Object.entries(raw)) {
+    const row = (entry ?? {}) as Record<string, unknown>;
+    if (row.status !== 'open' && row.status !== 'in_progress' && row.status !== 'resolved') {
+      stored.unread[fingerprint] = entry;
+      continue;
+    }
+    stored.findings[fingerprint] = {
+      status: row.status,
+      ...(typeof row.taskRef === 'string' ? { taskRef: row.taskRef } : {}),
+      ...(typeof row.resolvedAt === 'string' ? { resolvedAt: row.resolvedAt } : {}),
+    };
+  }
+  return stored;
 }
 
 /**
@@ -7836,13 +7961,19 @@ function isMissingError(err: unknown): boolean {
  *
  * Safety gate: any assistant message that already has `intents` is
  * skipped (idempotent). Only matches the exact emission shape
- * (single-line label wrapped in leading + trailing newlines), which
- * keeps collateral damage on legitimate italic text low.
+ * (single-line label wrapped in leading + trailing newlines). A caption in
+ * italics on a line of its own has that shape too, so only the messages that
+ * can hold a marker are read: Copilot's, from before 2026-07-23, when every
+ * build already kept intents apart.
  */
+const LEGACY_INTENTS_BEFORE = Date.parse('2026-07-23T00:00:00Z');
+
 function migrateLegacyIntents(session: ChatSession): boolean {
+  if (session.providerName !== 'copilot') return false;
   let mutated = false;
   for (const msg of session.messages) {
     if (msg.role !== 'assistant') continue;
+    if (!(Date.parse(msg.at) < LEGACY_INTENTS_BEFORE)) continue;
     if (msg.intents && msg.intents.length > 0) continue;
     if (!msg.content || !msg.content.includes('_')) continue;
     // Non-greedy `[^\n]+?` so labels containing underscores survive
@@ -7937,6 +8068,25 @@ function mergeGitHubPatch(
     url,
     ...(patch.branch !== undefined ? { branch: patch.branch } : {}),
   };
+}
+
+/** Who a workspace change is for, when the journal context does not say. */
+interface WorkspaceMutationOptions {
+  /** The person approved this exact change. Never set it from anything a model can reach. */
+  userInitiated?: boolean;
+  /** A script is running for a gezel, so the gezel's own refusals apply. */
+  initiatedByGezel?: boolean;
+}
+
+function actsForGezel(ctx?: JournalContext, opts?: WorkspaceMutationOptions): boolean {
+  return Boolean(ctx?.gezelId || opts?.initiatedByGezel);
+}
+
+/** True when `Readme.md` and `README.md` are one file, on a disk that ignores case. */
+async function isSameFileInOtherCase(from: string, to: string): Promise<boolean> {
+  if (from.toLowerCase() !== to.toLowerCase()) return false;
+  const [a, b] = await Promise.all([stat(from, { bigint: true }), stat(to, { bigint: true })]);
+  return a.ino === b.ino && a.dev === b.dev;
 }
 
 async function pathExists(path: string): Promise<boolean> {

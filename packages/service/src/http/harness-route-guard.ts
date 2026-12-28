@@ -72,15 +72,10 @@ export const VERDICTS_PER_HOUR = 400;
 export class VerdictBudget {
   private readonly spent = new Map<string, number[]>();
 
-  constructor(
-    private readonly perHour = VERDICTS_PER_HOUR,
-    private readonly now: () => number = Date.now,
-  ) {}
-
   take(appId: string, count: number): boolean {
-    const now = this.now();
+    const now = Date.now();
     const recent = (this.spent.get(appId) ?? []).filter((t) => now - t < 3_600_000);
-    if (recent.length + count > this.perHour) {
+    if (recent.length + count > VERDICTS_PER_HOUR) {
       this.spent.set(appId, recent);
       return false;
     }
@@ -94,7 +89,7 @@ export async function harnessRouteVerdict(
   c: Context,
   projectId: string | null,
   config: ResolvedHarnessToolsConfig,
-  budget: VerdictBudget = new VerdictBudget(),
+  budget: VerdictBudget,
 ): Promise<Verdict> {
   const method = c.req.method;
   const path = c.req.path;
@@ -210,9 +205,8 @@ export async function harnessRouteVerdict(
 export function harnessRouteGuard(opts: {
   readConfig: () => Promise<GezelConfig>;
   log?: (msg: string) => void;
-  budget?: VerdictBudget;
 }): MiddlewareHandler {
-  const budget = opts.budget ?? new VerdictBudget();
+  const budget = new VerdictBudget();
   return async (c, next) => {
     const auth = c.get('auth');
     if (!auth?.scopes.includes('harness')) return next();

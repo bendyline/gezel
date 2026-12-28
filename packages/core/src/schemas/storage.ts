@@ -170,6 +170,12 @@ export const BackupItemKindSchema = z.enum([
    * ones here, entry by entry, and never removes one.
    */
   'memory-root',
+  /**
+   * What the person made or added beside their crew and projects: scripts,
+   * craftbooks, project types, AI apps and knowledge catalogs, one item per
+   * folder. A restore adds what is missing here and never replaces anything.
+   */
+  'content-folder',
   'settings-file',
 ]);
 export type BackupItemKind = z.infer<typeof BackupItemKindSchema>;
@@ -207,6 +213,8 @@ export const BackupRequestSchema = z.object({
       projects: z.array(z.string()).optional(),
       documents: z.boolean().optional(),
       memories: z.boolean().optional(),
+      /** Every `content-folder` item. */
+      content: z.boolean().optional(),
       settings: z.boolean().optional(),
     })
     .optional(),

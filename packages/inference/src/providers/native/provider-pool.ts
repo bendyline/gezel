@@ -1589,17 +1589,6 @@ export class ProviderPool {
   }
 
   /**
-   * Enumerate `(provider, modelId, replicaIdx)` triples currently
-   * resident. The chat layer uses this to validate a session's
-   * persisted `engineKey` after restart.
-   */
-  resolveExisting(key: string): ParsedEngineKey | null {
-    const entry = this.entries.get(key);
-    if (entry) return entry.parsed;
-    return parseEngineKey(key);
-  }
-
-  /**
    * Existing replica indices for a `(provider, modelId)` pair,
    * sorted ascending. Used to discover "is replica 1 already
    * resident?" without scanning the whole pool from the outside.

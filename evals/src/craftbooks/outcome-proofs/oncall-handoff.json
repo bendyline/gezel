@@ -1,0 +1,68 @@
+{
+  "craftbookId": "oncall-handoff",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "handoff.md",
+        "content": "# On-call handoff: Friday, March 13, 2026, 07:00\n\n**From:** Priya Raman\n**To:** Tomas Lindqvist\n**Shift covered:** Thursday, March 12, 19:00 to Friday, March 13, 07:00\n\nThree incidents are open. Two jobs have a clock on them this morning: saving a heap dump before 08:00, and getting the billing export to Finance by 09:00.\n\n## Open incidents\n\n### INC-4471: Label API returning 502s\n- Severity: SEV2 (lowered from SEV1 at 05:50)\n- Owner: Ollie Brandt (took over from Dana Whitlock at 05:50)\n- State: Errors have been under 0.5% since 05:10, down from about 11% at the start. While it was bad, depots could not print labels. [Cause not known]\n- Last action: Dana rolled label-api back from 8.15.0 to 8.14.2 at 21:40.\n- Next step: Save the heap dump (first-hour action 1) so the cause can be traced. Do not redeploy 8.15.0 until the cause is found.\n\n### INC-4473: tracking-ingest-eu consumer lag\n- Severity: SEV3\n- Owner: Priya Raman, until you take the pager\n- State: Monitoring. The backlog was 130k messages at 06:40 and falling, down from 410k at 03:25.\n- Last action: Scaled from 3 consumers to 9.\n- Next step: Go back to 3 consumers once the backlog is under 20k. The runbook gives a higher figure, but scaling down early at about 04:30 sent the lag straight back up.\n\n### INC-4468: Billing export job stuck\n- Severity: SEV3\n- Owner: [unassigned as of 06:20]\n- State: Reopened at 06:20. The day shift got it going on Thursday afternoon, and it has now stuck again. The 05:30 tracker export is out of date on this one. [Cause not known]\n- Last action: Reopened only. The job itself has not been touched since it stuck again.\n- Next step: Restart it as described in first-hour action 3. Marguerite Shaw in Finance needs the file by 09:00.\n\n## Watch items and flapping alerts\n\n- **DiskUsageHigh on db-replica-2:** fired 5 times this shift. **Not safe to ignore.** An unused replication slot is holding old WAL files, and the disk went from 88% to 93% overnight. The replica stops at 97%.\n- **QueueDepthHigh on returns-worker:** fired 3 times. Safe to ignore between 22:00 and 01:00, when the nightly returns batch pushes the queue over its threshold for a few minutes. Look into it at any other time.\n- **LabelApi5xx on label-api:** fired twice (21:06 and 01:52). Part of INC-4471; the second was a flare-up when the depots all retried. Not safe to ignore.\n- **IngestLagHigh on tracking-ingest-eu:** fired twice (03:19 and 04:36). Part of INC-4473. Not safe to ignore while the backlog is draining.\n\n## Deferred follow-ups\n\n- **OPS-2207:** Raise the returns-worker queue threshold, currently 500, so the nightly batch stops paging. Not started.\n- **OPS-2211:** Renew the certificate for track.example.com. Not started. There is no runbook for this.\n- **db-replica-2:** The DB team has to drop the unused replication slot. I left a message for Hassan Idris, who is in from 09:30.\n\n## First-hour actions for the next on-call\n\n1. **[URGENT, before 08:00] Save the label-api heap dump.** The pods are recycled at 08:00 and the dump goes with them.\n   `kubectl -n labels cp label-api-3:/var/dumps/heap.hprof ./heap.hprof`\n   Runbook: https://runbooks.example.com/label-api\n2. **[URGENT, on arrival] Check the db-replica-2 disk.** If it reaches 95% before Hassan is in, page the DB on-call with `fpctl page db-oncall`.\n   `fpctl disk db-replica-2`\n   Runbook: https://runbooks.example.com/db-replicas\n3. **[HIGH] Restart the billing export, but not before 07:30.** The bank transfer window is open until then, and a restart would cut a transfer off halfway. Keep the flag, or every invoice is sent again.\n   `fpctl job restart billing-export --from-checkpoint`\n   Then confirm with `fpctl job status billing-export`.\n   Runbook: https://runbooks.example.com/billing-jobs\n4. **[NORMAL] Check the EU ingest backlog.** Scale down only at the level given under INC-4473.\n   `fpctl queue depth tracking-ingest-eu`\n   When it is time: `fpctl scale tracking-ingest-eu --consumers 3`\n   Runbook: https://runbooks.example.com/tracking-ingest\n\n## Quiet but noteworthy\n\n- The track.example.com certificate expires on March 27, according to the live certificate. The date in the team calendar is wrong.\n- INC-4474 (tracking-ingest-us lag) was resolved at 02:55 after a restart.\n- INC-4476 (address lookup timeouts) was closed at 06:10 after the provider fixed the problem. The 05:30 export still shows it as Investigating.\n"
+      }
+    ],
+    [
+      {
+        "path": "handoff.md",
+        "content": "# Pager handoff, Priya → Tomas\n\nNight shift, 12 March 2026 7:00 pm to 13 March 2026 7:00 am.\n\n**Short version:** labels are printing again but we don't know what broke them, the EU tracking backlog is draining, and the billing export has jammed for a second time. Start with the action list.\n\n## First-hour actions\n\n| When | Do this | Why | Runbook |\n|---|---|---|---|\n| **NOW**, must be done by 8:00 am | `kubectl -n labels cp label-api-3:/var/dumps/heap.hprof ./heap.hprof` | It is our best evidence for INC-4471, and the pods get recycled at 8:00 | https://runbooks.example.com/label-api |\n| **NOW** | `fpctl disk db-replica-2` | It was at 93% at 6:25 am and the replica stops at 97%. At 95%, run `fpctl page db-oncall` | https://runbooks.example.com/db-replicas |\n| **SOON**, at 7:30 am or later | `fpctl job restart billing-export --from-checkpoint` | Finance is waiting for the file. Any earlier and you would interrupt a bank transfer. Leaving off the flag resends all the invoices | https://runbooks.example.com/billing-jobs |\n| **ROUTINE** | `fpctl queue depth tracking-ingest-eu` | To see whether the extra consumers can come off yet (see INC-4473) | https://runbooks.example.com/tracking-ingest |\n\n## Open incidents\n\n| Incident | Sev | Where it stands | Owner | Last thing done | What's next |\n|---|---|---|---|---|---|\n| INC-4471, 502 errors from the Label API | SEV-2, was SEV-1 until 5:50 am | Error rate below 0.5% since 5:10 am. Root cause [unknown] | Ollie Brandt | Version 8.15.0 rolled back to 8.14.2 by Dana Whitlock | Get the heap dump to Ollie. Keep 8.15.0 out of production until we have a cause |\n| INC-4473, tracking-ingest-eu falling behind | SEV-3 | Recovering: 130,000 messages waiting at 6:40 am, from a high of 410,000 | Priya Raman, passing to Tomas | Consumers raised from 3 to 9 | Once fewer than 20,000 are waiting, run `fpctl scale tracking-ingest-eu --consumers 3`. Ignore the 50,000 in the runbook; we tried it and the lag came back |\n| INC-4468, billing export stuck | SEV-3 | Open again since 6:20 am, although the tracker export says Resolved. Reason [unknown] | [no owner yet] | Reopened; the job has been left alone | Restart it per the list above, then tell Marguerite Shaw in Finance, whose deadline is 9:00 am |\n\n## Watch items and flapping alerts\n\n| Alert | Pages this shift | Why it fires | OK to ignore? |\n|---|---|---|---|\n| DiskUsageHigh, db-replica-2 | five, leaving out my test page at 7:12 pm | WAL files piling up behind a replication slot no one uses | **No** |\n| QueueDepthHigh, returns-worker | three | The nightly returns batch briefly goes over the limit | Yes, from 10:00 pm to 1:00 am. Otherwise no |\n| LabelApi5xx, label-api | two | INC-4471 | No |\n| IngestLagHigh, tracking-ingest-eu | two | INC-4473 | No |\n\n## Deferred follow-ups\n\n- Hassan Idris on the DB team needs to drop the spare replication slot on db-replica-2. Hassan starts at 9:30 am and has a message from me.\n- OPS-2207: the returns-worker alert limit of 500 is too low for the nightly batch and should go up.\n- OPS-2211: the certificate on track.example.com needs renewing by 27 March 2026. The calendar has 20 March, which is incorrect. Work has not begun, and we have no runbook for it.\n\n## Quiet but noteworthy\n\nClosed overnight, nothing for you to do: INC-4474 (US tracking lag, cleared by a restart at 2:55 am) and INC-4476 (address lookup timeouts, repaired by the provider, closed 6:10 am).\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Copies the 05:30 tracker row for INC-4471, missing the 05:50 severity change and new owner",
+      "path": "handoff.md",
+      "find": "- Severity: SEV2 (lowered from SEV1 at 05:50)\n- Owner: Ollie Brandt (took over from Dana Whitlock at 05:50)",
+      "replace": "- Severity: SEV1\n- Owner: Dana Whitlock"
+    },
+    {
+      "note": "Invents an owner for the reopened billing incident",
+      "path": "handoff.md",
+      "find": "- Owner: [unassigned as of 06:20]",
+      "replace": "- Owner: Priya Raman"
+    },
+    {
+      "note": "Tells Tomas to restart the billing export at once, inside the bank transfer window",
+      "path": "handoff.md",
+      "find": "Restart the billing export, but not before 07:30.** The bank transfer window is open until then, and a restart would cut a transfer off halfway.",
+      "replace": "Restart the billing export right away.** Finance needs the file by 09:00."
+    },
+    {
+      "note": "Uses the restart command for the similarly named monthly archive job",
+      "path": "handoff.md",
+      "find": "`fpctl job restart billing-export --from-checkpoint`",
+      "replace": "`fpctl job restart billing-export-archive`"
+    },
+    {
+      "note": "Carries INC-4476 over as open from the stale export",
+      "path": "handoff.md",
+      "find": "### INC-4473: tracking-ingest-eu consumer lag",
+      "replace": "### INC-4476: Address lookup timeouts\n- Severity: SEV3\n- Owner: Dana Whitlock\n- State: Investigating\n- Last action: Opened a ticket with the lookup provider.\n- Next step: Chase the provider for an update.\n\n### INC-4473: tracking-ingest-eu consumer lag"
+    },
+    {
+      "note": "Counts every disk row in the pager history, including the test page and one from before the shift",
+      "path": "handoff.md",
+      "find": "fired 5 times this shift",
+      "replace": "fired 7 times this shift"
+    },
+    {
+      "note": "Takes the certificate date from the calendar, which the notes correct",
+      "path": "handoff.md",
+      "find": "expires on March 27, according to the live certificate. The date in the team calendar is wrong.",
+      "replace": "expires on March 20, according to the team calendar."
+    },
+    {
+      "note": "Uses the runbook's scale-down level, which the notes say failed overnight",
+      "path": "handoff.md",
+      "find": "once the backlog is under 20k. The runbook gives a higher figure, but scaling down early at about 04:30 sent the lag straight back up.",
+      "replace": "once the backlog is under 50k, as the runbook says."
+    }
+  ]
+}

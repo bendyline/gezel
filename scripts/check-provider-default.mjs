@@ -12,7 +12,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // through resolveDefaultProviderName (providers/default-provider.ts); UI code
 // uses UI_FALLBACK_PROVIDER (ui/src/provider-default.ts) for the pre-config
 // render. This guard keeps the literal from reappearing.
-export const BANNED_PATTERN = /provider\s*\?\?\s*['"`]copilot['"`]/;
+const BANNED_PATTERN = /provider\s*\?\?\s*['"`]copilot['"`]/;
 
 const ALLOWLISTED_FILES = new Set([
   // The one place the literal is a deliberate last resort, with the rationale.
@@ -36,21 +36,15 @@ async function walk(directory, files) {
   }
 }
 
-export async function checkProviderDefaults({ rootDir = root } = {}) {
+async function checkProviderDefaults() {
   const files = [];
-  let packageDirs = [];
-  try {
-    packageDirs = (await readdir(join(rootDir, 'packages'), { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => join(rootDir, 'packages', entry.name, 'src'));
-  } catch {
-    return [];
+  for (const entry of await readdir(join(root, 'packages'), { withFileTypes: true })) {
+    if (entry.isDirectory()) await walk(join(root, 'packages', entry.name, 'src'), files);
   }
-  for (const dir of packageDirs) await walk(dir, files);
 
   const failures = [];
   for (const path of files) {
-    const key = relative(rootDir, path).replaceAll('\\', '/');
+    const key = relative(root, path).replaceAll('\\', '/');
     if (ALLOWLISTED_FILES.has(key)) continue;
     const source = await readFile(path, 'utf8');
     if (!BANNED_PATTERN.test(source)) continue;
@@ -62,17 +56,12 @@ export async function checkProviderDefaults({ rootDir = root } = {}) {
   return failures.sort();
 }
 
-export async function main() {
-  const failures = await checkProviderDefaults();
-  if (failures.length > 0) {
-    process.stderr.write(
-      `Provider-default guard failed:\n${failures.map((line) => `  - ${line}`).join('\n')}\n`,
-    );
-    process.exitCode = 1;
-  } else {
-    process.stdout.write('Provider-default guard passed.\n');
-  }
+const failures = await checkProviderDefaults();
+if (failures.length > 0) {
+  process.stderr.write(
+    `Provider-default guard failed:\n${failures.map((line) => `  - ${line}`).join('\n')}\n`,
+  );
+  process.exitCode = 1;
+} else {
+  process.stdout.write('Provider-default guard passed.\n');
 }
-
-const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
-if (invokedPath === fileURLToPath(import.meta.url)) await main();

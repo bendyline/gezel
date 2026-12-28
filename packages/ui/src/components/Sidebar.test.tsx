@@ -4,7 +4,8 @@ import {
   type Project,
   type RecentTab,
 } from '@bendyline/gezel';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { GezelApiError } from '@bendyline/gezel-client';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
@@ -85,6 +86,14 @@ const PROJECTS: Project[] = [
   { id: 'p2', name: 'Beta' } as Project,
 ];
 const GEZELS: GezelSummary[] = [{ id: 'g1', name: 'Maya', role: 'Researcher' } as GezelSummary];
+
+/** The config has arrived and everything drawn from it has rendered. */
+async function configLoaded(): Promise<void> {
+  await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+  await act(async () => {
+    await Promise.all(vi.mocked(api.getConfig).mock.results.map((result) => result.value));
+  });
+}
 
 describe('Sidebar', () => {
   beforeEach(() => {
@@ -321,41 +330,17 @@ describe('Sidebar', () => {
     window.removeEventListener('gezel:prefer-working-project', preferWorking);
   });
 
-  it('labels Home with the configured Meester name', async () => {
+  it('says plain Home: the Chat tab is where the Meester is named', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
       provider: 'mock',
       meesterGezelId: 'g1',
     } as never);
     render(<Sidebar selection={null} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
+    await configLoaded();
 
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Maya'),
-    );
-  });
-
-  it('updates the Home label when the configured Meester changes', async () => {
-    vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
-      meesterGezelId: 'g1',
-    } as never);
-    vi.mocked(api.listGezels).mockResolvedValue({
-      gezels: [...GEZELS, { id: 'g2', name: 'Sofiya', role: 'Meester' } as GezelSummary],
-    } as never);
-    render(<Sidebar selection={null} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Maya'),
-    );
-
-    fireEvent(
-      window,
-      new CustomEvent('gezel:config-updated', {
-        detail: { provider: 'mock', meesterGezelId: 'g2' },
-      }),
-    );
-
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Sofiya'),
-    );
+    const home = screen.getByTestId('sidebar-meester');
+    expect(home).toHaveTextContent(/^Home$/);
+    expect(home).toHaveAttribute('title', 'Home');
   });
 
   it('labels the home tab "Get started" during first run (on-device provider, no model yet)', async () => {
@@ -385,7 +370,7 @@ describe('Sidebar', () => {
       models: [{ name: 'qwen3.6-27b-q4' }],
     } as never);
     render(<Sidebar selection={null} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
-    await waitFor(() => expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home'));
+    await waitFor(() => expect(screen.getByTestId('sidebar-meester')).toHaveTextContent(/^Home$/));
   });
 
   it('hides the Scripts area link unless advanced features are on', async () => {
@@ -394,9 +379,7 @@ describe('Sidebar', () => {
     render(<Sidebar selection={null} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
     // Config (showAdvancedFeatures unset) resolves async; wait for the
     // sidebar to settle, then confirm Scripts is absent.
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Maya'),
-    );
+    await configLoaded();
     expect(screen.getByTestId('sidebar-area-tasks')).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-area-scripts')).not.toBeInTheDocument();
   });
@@ -414,9 +397,7 @@ describe('Sidebar', () => {
   it('hides the Knowledge area link until a catalog is registered', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({ provider: 'mock', meesterGezelId: 'g1' } as never);
     render(<Sidebar selection={null} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
-    await waitFor(() =>
-      expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Maya'),
-    );
+    await configLoaded();
     expect(screen.queryByTestId('sidebar-area-knowledge')).not.toBeInTheDocument();
   });
 
@@ -833,7 +814,7 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(api.writeDocument).toHaveBeenCalledWith('notes.md', '');
+      expect(api.writeDocument).toHaveBeenCalledWith('notes.md', '', { createOnly: true });
     });
     await waitFor(() => {
       expect(onSelect).toHaveBeenCalledWith(
@@ -842,6 +823,30 @@ describe('Sidebar', () => {
     });
     expect(created).toHaveBeenCalled();
     window.removeEventListener('gezel:document-created', created);
+  });
+
+  it('says so when a new document would replace one that exists', async () => {
+    const onSelect = vi.fn();
+    const message = 'A document or folder already exists at notes.md';
+    vi.mocked(api.writeDocument).mockRejectedValue(
+      new GezelApiError('Gezel API error 409', 409, { error: message }),
+    );
+    render(<Sidebar selection={null} onSelect={onSelect} onOpenArea={vi.fn()} />);
+    await screen.findByText('Alpha');
+    fireEvent.click(screen.getByLabelText('New document'));
+    fireEvent.change(await screen.findByPlaceholderText('e.g. guidelines/coding'), {
+      target: { value: 'notes' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // The message belongs to that attempt, not to the next one.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByLabelText('New document'));
+    await screen.findByPlaceholderText('e.g. guidelines/coding');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('renames a document from the sidebar row menu and broadcasts the new path', async () => {
@@ -1117,9 +1122,6 @@ describe('Sidebar', () => {
         string,
         boolean | undefined
       >;
-    /** Config has loaded once Home carries the Meester's name. */
-    const configLoaded = () =>
-      waitFor(() => expect(screen.getByTestId('sidebar-meester')).toHaveTextContent('Home · Maya'));
 
     it('starts closed, after Crew and before Settings, and opens from its title or caret', async () => {
       vi.mocked(api.getConfig).mockResolvedValue({

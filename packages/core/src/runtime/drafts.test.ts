@@ -49,6 +49,17 @@ describe('prompt drafts on the portable host', () => {
     expect(read?.hasFiles).toBe(true);
   });
 
+  it('lists the other drafts when one was copied by hand under a new name', async () => {
+    const f = await fixture();
+    const draft = await f.create();
+    await f.files.mkdir(`${f.prompts}/2026-09-20-0009`);
+    for (const name of ['draft.json', 'message.md']) {
+      const bytes = await f.files.read(`${f.prompts}/${draft.id}/${name}`);
+      if (bytes) await f.files.write(`${f.prompts}/2026-09-20-0009/${name}`, bytes);
+    }
+    expect((await f.store.listPromptDrafts('default')).map((d) => d.id)).toEqual([draft.id]);
+  });
+
   it('separates new-thread drafts from a thread’s own and sorts newest first with a stable tie-break', async () => {
     const f = await fixture();
     const session = await f.store.createSession({ gezelId: f.gezelId, projectId: 'default' });

@@ -437,12 +437,13 @@ not to the broker's runtime credentials or private service state.
 
 ### Ownership, cleanup, and backups
 
-- Catalog (Hugging Face) installs are redownloadable machine assets. Each user's backup
-  records the exact id/version/digest reference, enabled state, and project
-  selections, not the shared bytes.
+- Catalog (Hugging Face) installs are redownloadable machine assets. A backup
+  leaves their bytes out and says so in its plan; the user adds them again after
+  restoring.
 - A locally built or imported catalog may be the user's only copy. It is user
   content, is included in backups, and is never removed by
-  `cleanup --redownloadable`.
+  `cleanup --redownloadable`. A restore adds it when no catalog with that id is
+  installed, and the normal check before opening it runs at the next start.
 - `Remove from my Gezel` closes that user's handles and removes their private
   reference. It deletes private bytes only when no private reference needs them;
   it never deletes shared bytes or affects another account.

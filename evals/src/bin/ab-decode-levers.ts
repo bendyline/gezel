@@ -77,7 +77,6 @@ interface Arm {
   name: string;
   // biome-ignore lint/suspicious/noExplicitAny: config patch is intentionally partial + open
   config: Record<string, any>;
-  extraEnv?: Record<string, string>;
 }
 
 const BASELINE_TUNING = {
@@ -233,7 +232,6 @@ async function runArm(arm: Arm, llamaBin: string): Promise<ArmResult> {
     llamaBin,
     stderrLogPath: logPath,
     timeoutMs: 120_000,
-    ...(arm.extraEnv ? { extraEnv: arm.extraEnv } : {}),
   });
   try {
     // biome-ignore lint/suspicious/noExplicitAny: client is loosely typed here

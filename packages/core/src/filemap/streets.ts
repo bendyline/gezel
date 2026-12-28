@@ -57,36 +57,6 @@ export interface StreetSeg {
   folder: string;
 }
 
-function clipTo(r: Rect, w: number, h: number): Rect | null {
-  const x1 = Math.max(0, r.x);
-  const y1 = Math.max(0, r.y);
-  const x2 = Math.min(w, r.x + r.w);
-  const y2 = Math.min(h, r.y + r.h);
-  if (x2 - x1 < 0.5 || y2 - y1 < 0.5) return null;
-  return { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
-}
-
-/**
- * Materialize the right/bottom gap strip of every packed box as street segs,
- * clipped to the container (the packer trims trailing gaps off its bbox).
- */
-export function extractStreets(
-  boxes: Rect[],
-  container: { w: number; h: number },
-  gap: number,
-  tier: StreetTier,
-  folder: string,
-): StreetSeg[] {
-  const segs: StreetSeg[] = [];
-  for (const b of boxes) {
-    const right = clipTo({ x: b.x + b.w, y: b.y, w: gap, h: b.h + gap }, container.w, container.h);
-    const bottom = clipTo({ x: b.x, y: b.y + b.h, w: b.w + gap, h: gap }, container.w, container.h);
-    if (right) segs.push({ rect: right, tier, folder });
-    if (bottom) segs.push({ rect: bottom, tier, folder });
-  }
-  return mergeStreets(segs);
-}
-
 /**
  * Merge collinear strips (same row/column, touching or overlapping ranges) so
  * streets read as continuous runs instead of per-box stubs. Best-effort: an

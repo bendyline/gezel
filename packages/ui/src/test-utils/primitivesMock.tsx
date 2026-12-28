@@ -23,14 +23,6 @@ interface SelectRootProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-interface SelectItemProps {
-  value: string;
-  children?: ReactNode;
-  disabled?: boolean;
-  /** Radix's plain-text representation of a rich item row. */
-  textValue?: string;
-}
-
 /** Flatten a ReactNode to its visible text (option labels are text-only). */
 function nodeText(n: ReactNode): string {
   if (n == null || typeof n === 'boolean') return '';
@@ -131,10 +123,7 @@ const Select = {
   Trigger: ({ children }: { children?: ReactNode }) => <>{children}</>,
   Value: () => null,
   Content: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  Item: ({ value, children }: SelectItemProps) => (
-    <span data-mock-select-item={value}>{children}</span>
-  ),
-  Portal: ({ children }: { children?: ReactNode }) => <>{children}</>,
+  Item: () => null,
   Group: ({ children }: { children?: ReactNode }) => <>{children}</>,
   Label: ({ children }: { children?: ReactNode }) => <>{children}</>,
   Separator: () => null,
@@ -227,8 +216,6 @@ const Popover = {
   Trigger: ({ children }: { children?: ReactNode; asChild?: boolean }) => <>{children}</>,
   Anchor: ({ children }: { children?: ReactNode; asChild?: boolean }) => <>{children}</>,
   Content: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-  Portal: ({ children }: { children?: ReactNode }) => <>{children}</>,
-  Close: ({ children }: { children?: ReactNode; asChild?: boolean }) => <>{children}</>,
 };
 
 const MenuRadioCtx = createContext<{ value?: string; onValueChange?: (value: string) => void }>({});

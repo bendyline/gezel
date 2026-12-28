@@ -54,6 +54,11 @@ import { TurnAbortError } from './turn-abort-error.js';
 const SOFT_WARNING_AT_DEFAULT = 3;
 const HARD_ABORT_AT_DEFAULT = 5;
 
+/** One key for every failed edit of a file; a landed edit is keyed by what it changed. */
+function surgicalEditKey({ path, find }: Record<string, unknown>, output: string): unknown {
+  return output.startsWith('Edited ') ? { path, find } : { path };
+}
+
 /**
  * Per-tool dedup-key normalizers. Some tools accept secondary args
  * (`preferredName`, `description`) that the model rephrases every call —
@@ -106,8 +111,8 @@ const ARG_KEY_NORMALIZERS: Record<
   // heading fixes to one deck.md, each `Edited … (+1 −1)`, were aborted at five
   // as "without making progress", leaving two slides unfixed and burning a
   // gate attempt (deepseek-v4 powerpoint-deck, 2026-09-30).
-  replace_in_file: ({ path, find }, output) =>
-    output.startsWith('Edited ') ? { path, find } : { path },
+  replace_in_file: surgicalEditKey,
+  replace_in_artifact: surgicalEditKey,
   // Task procedures commonly require one acceptance-criteria note before a
   // build. Weak models can rewrite that checklist indefinitely, changing the
   // prose enough that raw-args fingerprints never repeat. Notes in the same
@@ -130,6 +135,9 @@ const ARG_KEY_NORMALIZERS: Record<
   // of one file between edits (Terminal-Bench, 2026-12-08). An unchanged file
   // read again still counts.
   read_file: (args, output) => ({ ...args, output: outputKey(output) }),
+  // The same check run again after an edit reads the edited file.
+  calculate: ({ code }, output) => ({ code, output: outputKey(output) }),
+  run_sql: (args, output) => ({ ...args, output: outputKey(output) }),
   // Waiting on a long build is the same call again and again. Each answer says
   // how long the command has run, so only an answer that did not change at
   // all (a finished command read twice) is a repeat.
@@ -414,7 +422,8 @@ export class ToolRepeatTracker {
     // semantically-meaningful next move is to validate, hand off, ask,
     // or accept and stop.
     if (isSourceEditToolLoop(opts.toolName, opts.args)) {
-      return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` was called for ${repeatTargetDescription(opts.toolName, opts.args, opts.count)} this turn without making progress. Stop emitting fragments or more surgical edits for this file. Re-read the latest user/check message before choosing the next tool. If it names a different missing deliverable path, your next message MUST start with \`write_file({ path, content })\` for that exact path. Otherwise, your next message MUST start with one complete \`write_file({ path, content })\` call for this same path, containing the entire corrected source file from first byte through final closing tag. If you cannot do that, ask the user a question instead.`;
+      const writer = WHOLE_FILE_WRITER[opts.toolName];
+      return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` was called for ${repeatTargetDescription(opts.toolName, opts.args, opts.count)} this turn without making progress. Stop emitting fragments or more surgical edits for this file. Re-read the latest user/check message before choosing the next tool. If it names a different missing deliverable path, your next message MUST start with \`${writer}({ path, content })\` for that exact path. Otherwise, your next message MUST start with one complete \`${writer}({ path, content })\` call for this same path, containing the entire corrected source file from first byte through final closing tag. If you cannot do that, ask the user a question instead.`;
     }
     if (isWriteTool) {
       return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` was called for ${repeatTargetDescription(opts.toolName, opts.args, opts.count)} this turn without making progress. The file is already written. Stop re-writing. Pick a DIFFERENT next action: validate what you wrote (read it back once, run it, or ask), hand off (\`message_gezel\`, \`assign_task\`, \`advance_task_step\`), accept and end the turn, or ask the user a question. Your next message MUST start with a single action-tool call from this set: ${list}.${stepHint}`;
@@ -467,8 +476,15 @@ function firstWorkOptionId(output: string): string | null {
   return /^(?:1\.|Exact match:)\s+\[([^\]\s]+)\]/m.exec(output)?.[1] ?? null;
 }
 
+/** The whole-file writer that ends a loop of fragments, by the tool that is looping. */
+const WHOLE_FILE_WRITER: Readonly<Record<string, string>> = {
+  write_file: 'write_file',
+  replace_in_file: 'write_file',
+  replace_in_artifact: 'write_artifact',
+};
+
 function isSourceEditToolLoop(toolName: string, args: unknown): boolean {
-  if (toolName !== 'write_file' && toolName !== 'replace_in_file') return false;
+  if (!Object.hasOwn(WHOLE_FILE_WRITER, toolName)) return false;
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
   const path = (args as Record<string, unknown>).path;
   return typeof path === 'string' && /\.(?:html?|css|mjs|cjs|js|jsx|ts|tsx|json|md)$/i.test(path);
@@ -486,6 +502,8 @@ const RUN_TOOL_NAMES: ReadonlySet<string> = new Set([
   'run_playwright_script',
   'run_package_script',
   'run_npx',
+  'calculate',
+  'run_sql',
 ]);
 
 const WRITES_COUNTED_SINCE_A_RUN: ReadonlySet<string> = new Set(['write_file']);
@@ -493,6 +511,7 @@ const WRITES_COUNTED_SINCE_A_RUN: ReadonlySet<string> = new Set(['write_file']);
 const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'write_file',
   'write_artifact',
+  'replace_in_artifact',
   'append_to_file',
   'replace_in_file',
   'apply_patch',
@@ -677,7 +696,9 @@ function stringifyArgs(toolName: string, args: unknown, output: string): string 
 
 function repeatTargetDescription(toolName: string, args: unknown, count: number): string {
   if (
-    (toolName === 'write_file' || toolName === 'replace_in_file') &&
+    (toolName === 'write_file' ||
+      toolName === 'replace_in_file' ||
+      toolName === 'replace_in_artifact') &&
     args &&
     typeof args === 'object' &&
     !Array.isArray(args) &&

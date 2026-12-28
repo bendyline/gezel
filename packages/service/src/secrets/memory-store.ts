@@ -9,14 +9,14 @@
  */
 
 import {
+  type OwnedSecretStore,
   type SecretKey,
-  type SecretStore,
   type SecretStoreBackend,
   stringifySecretKey,
   toolsetKeyPrefix,
 } from '@bendyline/gezel-inference/internal/secrets/types';
 
-export class MemorySecretStore implements SecretStore {
+export class MemorySecretStore implements OwnedSecretStore {
   readonly backend: SecretStoreBackend = 'memory';
 
   private readonly entries = new Map<string, string>();
@@ -35,6 +35,10 @@ export class MemorySecretStore implements SecretStore {
 
   async delete(key: SecretKey): Promise<void> {
     this.entries.delete(stringifySecretKey(key));
+  }
+
+  async clear(): Promise<void> {
+    this.entries.clear();
   }
 
   async listForToolset(toolsetId: string): Promise<string[]> {

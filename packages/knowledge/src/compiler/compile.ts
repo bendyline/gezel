@@ -633,8 +633,6 @@ export async function compileKnowledgeCatalog(
         stmts.vec.run(BigInt(row.chunkId), Buffer.from(quantizeBinaryForProfile(profile, unit)));
         stmts.int8.run(BigInt(row.chunkId), Buffer.from(quantizeInt8(unit).buffer));
         // Deterministic stride sample for centroids (§3.3).
-        const shardTotal = shardChunkCounts.get(row.shardId) ?? 0;
-        void shardTotal;
         const samples = shardSamples.get(row.shardId) ?? [];
         shardSamples.set(row.shardId, samples);
         const stride = Math.max(1, Math.ceil(totalChunks / CENTROID_SAMPLE_MAX));

@@ -18,25 +18,6 @@ import { isOutsideInInternalPath, isSyncJunkPath } from '@bendyline/gezel/base';
 export { isOfficeLockName, isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel/base';
 
 /**
- * Sync-conflict copies — the file a sync client writes when two devices edited
- * the same document. They are real user content, so they are indexed like any
- * other file; this only recognizes them so surfaces can flag them rather than
- * silently presenting two near-identical answers to the same question.
- */
-const CONFLICT_PATTERNS: RegExp[] = [
-  /\(conflicted copy[^)]*\)/i,
-  /\(.*'s conflicted copy.*\)/i,
-  /-conflict(ed)?-\d{4}-\d{2}-\d{2}/i,
-  /\(case conflict[^)]*\)/i,
-  / \(\d+\)\.[^.]+$/,
-];
-
-export function isSyncConflictCopy(relPath: string): boolean {
-  const name = relPath.split('/').pop() ?? '';
-  return CONFLICT_PATTERNS.some((pattern) => pattern.test(name));
-}
-
-/**
  * Paths inside the shared document library that the content index must not
  * treat as documents in their own right.
  *

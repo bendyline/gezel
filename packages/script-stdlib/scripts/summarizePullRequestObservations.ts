@@ -245,12 +245,7 @@ for (let index = 0; index < parsed.length; index++) {
       (candidateScopeRank === 2 && !['critical', 'major'].includes(normalizedSeverity));
     const preview = fullPreview.slice(0, likelyNonIssue ? 240 : 520);
     if (candidates.length < 20) {
-      candidates.push({
-        id,
-        severity: normalizedSeverity,
-        preview,
-        likelyNonIssue,
-      });
+      candidates.push({ id, likelyNonIssue });
       indexedCandidates.push({
         id,
         severity: normalizedSeverity,

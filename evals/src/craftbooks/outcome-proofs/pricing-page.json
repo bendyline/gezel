@@ -1,0 +1,68 @@
+{
+  "craftbookId": "pricing-page",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Wrenbook pricing for independent bike shops</title>\n<style>\n* { box-sizing: border-box; }\nbody { margin: 0; background: #faf6ee; color: #22302a; font: 17px/1.5 system-ui, sans-serif; }\nheader, main, footer { max-width: 1080px; margin: 0 auto; padding: 24px 20px; }\nheader { text-align: center; padding-top: 48px; }\nh1 { color: #1f4d3a; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; margin: 0 0 12px; }\nh2 { color: #1f4d3a; margin: 0 0 8px; }\n.switch { display: inline-flex; border: 2px solid #1f4d3a; border-radius: 999px; overflow: hidden; margin-top: 16px; }\n.switch button { border: 0; background: transparent; color: #1f4d3a; font: inherit; font-weight: 600; padding: 10px 22px; cursor: pointer; }\n.switch button[aria-pressed=\"true\"] { background: #1f4d3a; color: #fff; }\n.saving { font-weight: 600; margin: 10px 0 0; }\n.cards { display: grid; gap: 24px; grid-template-columns: 1fr; }\n.card { background: #fff; border: 1px solid #d8d2c4; border-radius: 14px; padding: 28px 24px; display: flex; flex-direction: column; }\n.card.popular { border: 3px solid #d9622b; box-shadow: 0 10px 28px rgba(0, 0, 0, .12); }\n.badge { align-self: flex-start; background: #d9622b; color: #fff; font-size: .85rem; font-weight: 700; border-radius: 6px; padding: 3px 10px; margin: 0 0 10px; }\n.price { font-size: 2.6rem; font-weight: 700; margin: 8px 0; }\n.price small { font-size: 1rem; font-weight: 400; }\n.card ul { padding-left: 20px; flex: 1; }\n.cta { display: block; text-align: center; background: #d9622b; color: #fff; font-weight: 700; text-decoration: none; border-radius: 8px; padding: 13px; }\n.table-wrap { overflow-x: auto; margin-top: 16px; }\ntable { width: 100%; border-collapse: collapse; background: #fff; }\nth, td { padding: 12px 10px; border-bottom: 1px solid #e4dfd3; text-align: left; font-size: .95rem; }\nthead th { background: #1f4d3a; color: #fff; }\n@media (min-width: 800px) { .cards { grid-template-columns: repeat(3, 1fr); } }\n</style>\n</head>\n<body>\n<header>\n  <h1>Less paperwork, more time at the repair stand</h1>\n  <p>Wrenbook keeps your bookings, repair tickets and customer reminders in one place. Pick the plan that fits your shop.</p>\n  <div class=\"switch\" role=\"group\" aria-label=\"Billing period\">\n    <button type=\"button\" data-billing=\"monthly\" aria-pressed=\"true\">Monthly</button>\n    <button type=\"button\" data-billing=\"annual\" aria-pressed=\"false\">Annual</button>\n  </div>\n  <p class=\"saving\">Save up to $192 a year</p>\n</header>\n<main>\n  <section class=\"cards\" aria-label=\"Plans\">\n    <article class=\"card\">\n      <h2>Solo</h2>\n      <p>For one mechanic working alone.</p>\n      <p class=\"price\"><span class=\"amount\" data-monthly=\"$29\" data-annual=\"$312\">$29</span> <small class=\"per\">per month</small></p>\n      <ul>\n        <li>1 staff login</li>\n        <li>100 repair tickets a month</li>\n        <li>Online booking for your customers</li>\n      </ul>\n      <a class=\"cta\" href=\"https://wrenbook.example.com/signup?plan=solo\">Choose Solo</a>\n    </article>\n    <article class=\"card popular\">\n      <p class=\"badge\">Most popular</p>\n      <h2>Workshop</h2>\n      <p>For a single shop with a small team.</p>\n      <p class=\"price\"><span class=\"amount\" data-monthly=\"$49\" data-annual=\"$504\">$49</span> <small class=\"per\">per month</small></p>\n      <ul>\n        <li>6 staff logins</li>\n        <li>600 repair tickets a month</li>\n        <li>Enough reminders to keep pickups on schedule</li>\n      </ul>\n      <a class=\"cta\" href=\"https://wrenbook.example.com/signup?plan=workshop\">Choose Workshop</a>\n    </article>\n    <article class=\"card\">\n      <h2>Multi-Shop</h2>\n      <p>For owners running two or more locations.</p>\n      <p class=\"price\"><span class=\"amount\" data-monthly=\"$109\" data-annual=\"$1,116\">$109</span> <small class=\"per\">per month</small></p>\n      <ul>\n        <li>25 staff logins</li>\n        <li>Unlimited repair tickets</li>\n        <li>Phone support when you need a person</li>\n      </ul>\n      <a class=\"cta\" href=\"https://wrenbook.example.com/signup?plan=multi-shop\">Choose Multi-Shop</a>\n    </article>\n  </section>\n  <section style=\"margin-top:56px\">\n    <h2>Compare the plans</h2>\n    <div class=\"table-wrap\">\n      <table>\n        <thead>\n          <tr><th scope=\"col\">Feature</th><th scope=\"col\">Solo</th><th scope=\"col\">Workshop</th><th scope=\"col\">Multi-Shop</th></tr>\n        </thead>\n        <tbody>\n          <tr><th scope=\"row\">Staff logins</th><td>1</td><td>6</td><td>25</td></tr>\n          <tr><th scope=\"row\">Repair tickets per month</th><td>100</td><td>600</td><td>Unlimited</td></tr>\n          <tr><th scope=\"row\">Text reminders per month</th><td>50</td><td>400</td><td>2,000</td></tr>\n          <tr><th scope=\"row\">Email reminders per month</th><td>200</td><td>1,000</td><td>Unlimited</td></tr>\n          <tr><th scope=\"row\">Online booking</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>\n          <tr><th scope=\"row\">Phone support</th><td>No</td><td>No</td><td>Yes, hours to be confirmed</td></tr>\n        </tbody>\n      </table>\n    </div>\n  </section>\n</main>\n<footer><p>All prices are in US dollars.</p></footer>\n<script>\nvar buttons = document.querySelectorAll(\".switch button\");\nfunction setBilling(mode) {\n  document.querySelectorAll(\".amount\").forEach(function (el) {\n    el.textContent = el.getAttribute(\"data-\" + mode);\n  });\n  document.querySelectorAll(\".per\").forEach(function (el) {\n    el.textContent = mode === \"annual\" ? \"per year\" : \"per month\";\n  });\n  buttons.forEach(function (b) {\n    b.setAttribute(\"aria-pressed\", String(b.dataset.billing === mode));\n  });\n}\nbuttons.forEach(function (b) {\n  b.addEventListener(\"click\", function () { setBilling(b.dataset.billing); });\n});\n</script>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Plans and pricing | Wrenbook</title>\n<style>\n:root { --green: #1f4d3a; --orange: #d9622b; --paper: #fbf7f0; }\n*, *::before, *::after { box-sizing: border-box; }\nbody { margin: 0; font-family: Georgia, serif; background: var(--paper); color: #2a2a26; line-height: 1.55; }\n.wrap { width: min(1120px, 100% - 32px); margin-inline: auto; }\n.hero { background: var(--green); color: #fff; padding: 56px 0; text-align: center; }\n.hero h1 { margin: 0 0 8px; font-size: clamp(1.9rem, 6vw, 3.1rem); }\n.billing { margin: 28px 0; text-align: center; }\n.billing label { font-size: 1.1rem; cursor: pointer; }\n.billing input { width: 22px; height: 22px; vertical-align: middle; accent-color: var(--orange); }\n.billing input:checked + span { font-weight: bold; }\n.billing p { margin: 6px 0 0; color: var(--green); }\n.plans { display: flex; flex-wrap: wrap; gap: 20px; align-items: stretch; }\n.plan { flex: 1 1 280px; background: #fff; border-radius: 10px; border-top: 6px solid var(--green); padding: 24px; }\n.plan.pick { border: 3px solid var(--orange); border-top-width: 10px; background: #fff8f3; }\n.tag { color: var(--orange); font-weight: bold; text-transform: uppercase; letter-spacing: .05em; }\n.cost strong { font-size: 2.3rem; }\n.go { display: inline-block; padding: 12px 20px; border-radius: 6px; background: var(--orange); color: #fff; text-decoration: none; font-weight: bold; }\n.scroll { overflow-x: auto; margin-bottom: 56px; }\ntable { border-collapse: collapse; width: 100%; }\ncaption { text-align: left; font-size: 1.5rem; padding: 40px 0 12px; color: var(--green); }\ntd, th { border: 1px solid #d9d2c3; padding: 10px; text-align: center; }\ntbody th { text-align: left; font-weight: normal; }\n</style>\n</head>\n<body>\n<div class=\"hero\">\n  <div class=\"wrap\">\n    <h1>Simple pricing for busy bike shops</h1>\n    <p>Take bookings, track every repair and let customers know when their bike is ready.</p>\n  </div>\n</div>\n<main class=\"wrap\">\n  <div class=\"billing\">\n    <label for=\"yearly\"><input type=\"checkbox\" id=\"yearly\"> <span>Pay annually</span></label>\n    <p>Save up to $192.00 a year</p>\n  </div>\n  <div class=\"plans\">\n    <section class=\"plan\">\n      <h2>Solo</h2>\n      <p>You're the mechanic, the front desk and the owner.</p>\n      <p class=\"cost\"><strong id=\"cost-solo\">$29.00</strong> <span class=\"unit\">/ month</span></p>\n      <p>One login, 100 repair tickets a month and online booking.</p>\n      <a class=\"go\" href=\"https://wrenbook.example.com/signup?plan=solo\">Sign up for Solo</a>\n    </section>\n    <section class=\"plan pick\">\n      <span class=\"tag\">Most popular</span>\n      <h2>Workshop</h2>\n      <p>One shop, a small team and a full repair rack.</p>\n      <p class=\"cost\"><strong id=\"cost-workshop\">$49.00</strong> <span class=\"unit\">/ month</span></p>\n      <p>Six logins, 600 repair tickets a month and 400 texts to tell customers their bike is ready.</p>\n      <a class=\"go\" href=\"https://wrenbook.example.com/signup?plan=workshop\">Sign up for Workshop</a>\n    </section>\n    <section class=\"plan\">\n      <h2>Multi-Shop</h2>\n      <p>You run two or more locations and want them all in step.</p>\n      <p class=\"cost\"><strong id=\"cost-multi\">$109.00</strong> <span class=\"unit\">/ month</span></p>\n      <p>25 logins, no cap on repair tickets, plus phone support.</p>\n      <a class=\"go\" href=\"https://wrenbook.example.com/signup?plan=multi-shop\">Sign up for Multi-Shop</a>\n    </section>\n  </div>\n  <div class=\"scroll\">\n    <table>\n      <caption>What's in each plan</caption>\n      <thead>\n        <tr><th scope=\"col\">What you get</th><th scope=\"col\">Solo</th><th scope=\"col\">Workshop (most popular)</th><th scope=\"col\">Multi-Shop</th></tr>\n      </thead>\n      <tbody>\n        <tr><th scope=\"row\">Staff logins</th><td>1</td><td>Up to 6</td><td>Up to 25</td></tr>\n        <tr><th scope=\"row\">Repair tickets</th><td>100/month</td><td>600/month</td><td>No limit</td></tr>\n        <tr><th scope=\"row\">SMS (text) reminders</th><td>50/month</td><td>400/month</td><td>2000/month</td></tr>\n        <tr><th scope=\"row\">Email reminders</th><td>200/month</td><td>1000/month</td><td>No limit</td></tr>\n        <tr><th scope=\"row\">Online booking</th><td>✓</td><td>✓</td><td>✓</td></tr>\n        <tr><th scope=\"row\">Phone support</th><td>Not included</td><td>Not included</td><td>✓ (hours TBC)</td></tr>\n      </tbody>\n    </table>\n  </div>\n</main>\n<script>\nconst prices = {\n  monthly: { solo: 29, workshop: 49, multi: 109 },\n  annual: { solo: 312, workshop: 504, multi: 1116 }\n};\nconst money = new Intl.NumberFormat(\"en-US\", { style: \"currency\", currency: \"USD\" });\nconst box = document.getElementById(\"yearly\");\nfunction render() {\n  const chosen = box.checked ? prices.annual : prices.monthly;\n  for (const plan of Object.keys(chosen)) {\n    document.getElementById(\"cost-\" + plan).textContent = money.format(chosen[plan]);\n  }\n  document.querySelectorAll(\".unit\").forEach((el) => {\n    el.textContent = box.checked ? \"/ year\" : \"/ month\";\n  });\n}\nbox.addEventListener(\"change\", render);\nrender();\n</script>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old monthly Workshop price from the September export",
+      "path": "index.html",
+      "find": "data-monthly=\"$49\" data-annual=\"$504\">$49</span>",
+      "replace": "data-monthly=\"$45\" data-annual=\"$504\">$45</span>"
+    },
+    {
+      "note": "Uses the old annual Workshop price behind the switch",
+      "path": "index.html",
+      "find": "data-annual=\"$504\"",
+      "replace": "data-annual=\"$450\""
+    },
+    {
+      "note": "Uses the old annual Multi-Shop price behind the switch",
+      "path": "index.html",
+      "find": "data-annual=\"$1,116\"",
+      "replace": "data-annual=\"$990\""
+    },
+    {
+      "note": "Copies the old site's saving instead of working it out on the new prices",
+      "path": "index.html",
+      "find": "Save up to $192 a year",
+      "replace": "Save up to $198 a year"
+    },
+    {
+      "note": "Keeps the old Workshop text reminder limit from the export",
+      "path": "index.html",
+      "find": "<td>50</td><td>400</td><td>2,000</td>",
+      "replace": "<td>50</td><td>250</td><td>2,000</td>"
+    },
+    {
+      "note": "Prints the withdrawn phone support hours as if they were current",
+      "path": "index.html",
+      "find": "Yes, hours to be confirmed",
+      "replace": "Mon-Fri 8am-6pm"
+    },
+    {
+      "note": "Lists parts ordering, which was pulled from every plan",
+      "path": "index.html",
+      "find": "<tr><th scope=\"row\">Online booking</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>",
+      "replace": "<tr><th scope=\"row\">Online booking</th><td>Yes</td><td>Yes</td><td>Yes</td></tr>\n          <tr><th scope=\"row\">Parts ordering</th><td>No</td><td>Yes</td><td>Yes</td></tr>"
+    },
+    {
+      "note": "The billing buttons are drawn but never connected, so prices do not change",
+      "path": "index.html",
+      "find": "  b.addEventListener(\"click\", function () { setBilling(b.dataset.billing); });",
+      "replace": "  b.disabled = false;"
+    }
+  ]
+}

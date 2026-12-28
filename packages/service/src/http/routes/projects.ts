@@ -58,6 +58,7 @@ import {
   listProjectCraftbookOffer,
   suggestedCraftbookIdsForType,
 } from '../../craftbook/applicable.js';
+import { readPlanApprovals } from '../../craftbook/plan-approvals.js';
 import { MutationPathRefusedError } from '../../fs/mutation-path-refusal.js';
 import {
   ArtifactPathDeniedError,
@@ -116,6 +117,7 @@ import { deriveWorkspaceFile } from '../../workspace/derive.js';
 import {
   PackageScriptEditDeniedError,
   WorkspaceEditError,
+  WorkspacePathExistsError,
   WorkspaceWriteDeniedError,
 } from '../../workspace/errors.js';
 import { type EnsureProjectLeadResult, ensureProjectVoorman } from '../../workspace/import-sync.js';
@@ -178,6 +180,9 @@ function mapWorkspaceError(err: unknown): { status: number; body: Record<string,
   }
   if (err instanceof CheckoutGoneError) {
     return { status: 409, body: { error: err.message, code: 'checkout_gone' } };
+  }
+  if (err instanceof WorkspacePathExistsError) {
+    return { status: 409, body: { error: err.message } };
   }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 500, body: { error: message } };
@@ -544,7 +549,9 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     // Books the project's type installed are suggested by definition —
     // the type curated them; no tag intersection required.
     for (const it of projectItems) {
-      const prov = await ctx.store.readProjectCraftbookProvenance(id, it.manifest.id);
+      const prov = await ctx.store
+        .readProjectCraftbookProvenance(id, it.manifest.id)
+        .catch(() => null);
       if (prov?.installedBy === 'project-type') suggested.add(it.manifest.id);
     }
     // A catalog type with no detected kind still names the shelf its books
@@ -864,15 +871,16 @@ export function projectRoutes(ctx: ServiceContext): Hono {
   });
 
   // ── per-project approval state ──
-  // Aggregates the two stores (npm-allowlist.json + command-approvals.json)
-  // plus the gezel-shipped npm allowlist into one snapshot. Read-only for
-  // now; the user can already approve/decline via the question-card flow
-  // when the gezel actually invokes a tool.
+  // Aggregates the stores (npm-allowlist.json, command-approvals.json and
+  // plan-approvals.json) plus the gezel-shipped npm allowlist into one
+  // snapshot. Read-only for now; the user can already approve/decline via the
+  // question-card flow when the gezel actually invokes a tool.
   app.get('/:id/approvals', async (c) => {
     const id = c.req.param('id');
-    const [allow, commands] = await Promise.all([
+    const [allow, commands, plans] = await Promise.all([
       readProjectAllowlist(ctx.home, id),
       readCommandApprovals(ctx.home, id),
+      readPlanApprovals(ctx.home, id),
     ]);
     return c.json({
       npmApproved: allow.approved.map((e) => ({
@@ -888,6 +896,11 @@ export function projectRoutes(ctx: ServiceContext): Hono {
       })),
       scriptApprovals: commands.scripts,
       npxApprovals: commands.npx,
+      planApprovals: Object.entries(plans).flatMap(([craftbookId, decisions]) =>
+        (['approved', 'declined'] as const).flatMap((decision) =>
+          decisions[decision].map(({ toolsetId }) => ({ craftbookId, toolsetId, decision })),
+        ),
+      ),
       npmShipped: SHIPPED_ALLOWLIST.map((e) => ({
         package: e.package,
         allowedVersions: [...e.allowedVersions],
@@ -1562,10 +1575,17 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const body = (await c.req.json()) as {
       path: string;
       content: string;
+      createOnly?: boolean;
       gezelId?: string;
       sessionId?: string;
     };
     if (!body.path) return c.json({ error: 'missing path' }, 400);
+    if (
+      body.createOnly &&
+      (await ctx.store.statProjectArtifactPath(id, body.path)).kind !== 'missing'
+    ) {
+      return c.json({ error: `${body.path} already exists` }, 409);
+    }
     try {
       await ctx.store.writeProjectArtifact(id, body.path, body.content, {
         initiatedByGezel: initiatedByGezel(c, body),
@@ -2598,12 +2618,21 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const body = (await c.req.json()) as {
       path?: string;
       content?: string;
+      createOnly?: boolean;
       gezelId?: string;
       sessionId?: string;
     };
     if (!body.path || typeof body.path !== 'string') return c.json({ error: 'missing path' }, 400);
     if (typeof body.content !== 'string') return c.json({ error: 'missing content string' }, 400);
     try {
+      // Not the store's own `createOnly`: that publishes with a hard link,
+      // which an exFAT drive cannot make, and the person's folder may be on one.
+      if (
+        body.createOnly &&
+        (await ctx.store.statProjectWorkspacePath(id, body.path)).kind !== 'missing'
+      ) {
+        throw new WorkspacePathExistsError(body.path);
+      }
       await ctx.store.writeProjectWorkspaceFile(id, body.path, body.content, {
         ...mutationActor(c, body),
       });
@@ -2776,9 +2805,14 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     };
     if (!body.fromPath || !body.toPath) return c.json({ error: 'missing fromPath / toPath' }, 400);
     try {
-      await ctx.store.renameProjectWorkspacePath(id, body.fromPath, body.toPath, {
-        ...mutationActor(c, body),
-      });
+      // A gezel's `rename` tool is documented as `fs.rename`, which replaces.
+      await ctx.store.renameProjectWorkspacePath(
+        id,
+        body.fromPath,
+        body.toPath,
+        { ...mutationActor(c, body) },
+        { noReplace: !initiatedByGezel(c, body) },
+      );
       return c.json({ ok: true, fromPath: body.fromPath, toPath: body.toPath });
     } catch (err) {
       const mapped = mapWorkspaceError(err);

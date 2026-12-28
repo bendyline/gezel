@@ -61,8 +61,6 @@ public static class RestartManagerFileLocks
         public int ProcessId { get; set; }
         public string ProcessName { get; set; }
         public string AppName { get; set; }
-        public string ServiceName { get; set; }
-        public bool Restartable { get; set; }
     }
 
     [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
@@ -125,8 +123,6 @@ public static class RestartManagerFileLocks
                     ProcessId = item.Process.ProcessId,
                     ProcessName = processName,
                     AppName = item.AppName,
-                    ServiceName = item.ServiceShortName,
-                    Restartable = item.Restartable
                 });
             }
             return owners.ToArray();
@@ -151,7 +147,6 @@ try {
     [System.IO.FileAccess]::Read,
     [System.IO.FileShare]::None
   )
-  @() | ConvertTo-Json
   exit 0
 } catch [System.IO.IOException], [System.UnauthorizedAccessException] {
   # Expected when another process has the package open. Resolve its friendly
@@ -175,6 +170,4 @@ try {
   ProcessId = 0
   ProcessName = 'unknown process'
   AppName = 'another Windows process or security tool'
-  ServiceName = ''
-  Restartable = $false
 } | ConvertTo-Json -Depth 3

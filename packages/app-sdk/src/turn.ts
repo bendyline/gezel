@@ -1,4 +1,5 @@
 import {
+  APP_TURN_MAX_END_TEXT_CHARS,
   APP_TURN_MAX_MESSAGES,
   type AppTurnEvent,
   AppTurnEventSchema,
@@ -125,8 +126,16 @@ function normalize(output: AppToolHandlerResult): NormalizedResult {
   return {
     content,
     ...(output.isError ? { isError: true } : {}),
-    ...(output.endTurn ? { endTurn: output.endTurn } : {}),
+    ...(output.endTurn ? { endTurn: fittedEnd(output.endTurn) } : {}),
   };
+}
+
+/** Gezel refuses a longer closing reply, and the call would then wait out its deadline. */
+function fittedEnd(endTurn: boolean | { text: string }): boolean | { text: string } {
+  if (typeof endTurn === 'boolean' || endTurn.text.length <= APP_TURN_MAX_END_TEXT_CHARS) {
+    return endTurn;
+  }
+  return { text: `${endTurn.text.slice(0, APP_TURN_MAX_END_TEXT_CHARS - 1)}…` };
 }
 
 function fitted(content: string): string {

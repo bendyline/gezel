@@ -1,0 +1,68 @@
+{
+  "craftbookId": "landing-page",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Winter Tune-Up | Cedar Spoke Cycles</title>\n<style>\n:root {\n  --green: #17392b;\n  --green-soft: #e6eee9;\n  --ink: #1c2420;\n  --paper: #fbfaf6;\n  --accent: #f2a51a;\n}\n* { box-sizing: border-box; }\nbody { margin: 0; font-family: Georgia, serif; color: var(--ink); background: var(--paper); line-height: 1.6; }\n.wrap { max-width: 1000px; margin: 0 auto; padding: 0 1.25rem; }\n.hero { background: var(--green); color: #fff; padding: 4rem 0; }\n.hero h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.1; margin: 0.5rem 0 1rem; max-width: 16ch; }\n.hero p { max-width: 55ch; font-size: 1.15rem; }\n.cta { display: inline-block; background: var(--accent); color: #1c1300; font-weight: bold; font-size: 1.2rem; padding: 1rem 2rem; border-radius: 6px; text-decoration: none; }\n.cta:hover, .cta:focus { outline: 3px solid #fff; }\nsection { padding: 3rem 0; }\n.grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }\n.included, .last { background: var(--green-soft); }\nblockquote { margin: 0; padding: 1.25rem; border-left: 4px solid var(--green); background: #fff; }\ncite { display: block; margin-top: 0.5rem; font-style: normal; font-weight: bold; }\nfooter { padding: 1.5rem 0; font-size: 0.9rem; }\n</style>\n</head>\n<body>\n<header class=\"hero\">\n  <div class=\"wrap\">\n    <p>Cedar Spoke Cycles, Alder Falls</p>\n    <h1>Ride to work all winter without the grinding</h1>\n    <p>The Winter Tune-Up is $99 and your bike is ready in two working days.</p>\n    <p><a class=\"cta\" href=\"https://example.com/winter-tune-up\">Book my tune-up</a></p>\n    <p>Last day to book: Saturday, February 13, 2027</p>\n  </div>\n</header>\n<main>\n<section>\n  <div class=\"wrap\">\n    <h2>Salt and slush are hard on a commuter bike</h2>\n    <div class=\"grid\">\n      <div><h3>Stop when you mean to</h3><p>We adjust your brakes so they bite on wet winter streets.</p></div>\n      <div><h3>Shift cleanly on every hill</h3><p>We index the gears and deep clean the salt out of your chain, cassette and chainrings.</p></div>\n      <div><h3>Keep your commute</h3><p>Drop the bike off from 7:00 a.m. and have it back in two working days.</p></div>\n    </div>\n  </div>\n</section>\n<section class=\"included\">\n  <div class=\"wrap\">\n    <h2>Four jobs, one price</h2>\n    <ul>\n      <li>Brake adjustment</li>\n      <li>Gear indexing</li>\n      <li>Drivetrain deep clean</li>\n      <li>Truing for both wheels</li>\n    </ul>\n    <p>Booked separately, these jobs come to $135. Together you save $36.</p>\n  </div>\n</section>\n<section>\n  <div class=\"wrap\">\n    <h2>What riders say</h2>\n    <div class=\"grid\">\n      <blockquote>“My gears stopped skipping on the first hill home.”<cite>Priya Raman, Alder Falls</cite></blockquote>\n      <blockquote>“I dropped it off Monday before work and rode it home Wednesday.”<cite>Marcus Bell, Alder Falls</cite></blockquote>\n    </div>\n  </div>\n</section>\n<section>\n  <div class=\"wrap\">\n    <h2>Questions we hear at the counter</h2>\n    <!-- Guarantee length is not decided yet. Add that question once Rob confirms it. -->\n    <h3>How long will I be without my bike?</h3>\n    <p>Two working days. We open at 7:00 a.m. Monday to Saturday, so you can drop it off on the way to work.</p>\n    <h3>What if you find something else wrong?</h3>\n    <p>We call you with a price first. We do no extra work unless you say yes.</p>\n  </div>\n</section>\n<section class=\"last\">\n  <div class=\"wrap\">\n    <h2>Get your bike ready for the rest of winter</h2>\n    <p>All four jobs for $99, if you book by February 13.</p>\n    <p><a class=\"cta cta-last\" href=\"https://example.com/winter-tune-up\">Book my tune-up</a></p>\n  </div>\n</section>\n</main>\n<footer>\n  <div class=\"wrap\">Cedar Spoke Cycles, 418 Mill Street, Alder Falls. 555-0142</div>\n</footer>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"UTF-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>A commuter bike you can count on | Cedar Spoke Cycles</title>\n  <style>\n    :root { --forest: #1f4a37; --cream: #f7f4ea; --text: #222; --action: #d9480f; --line: #cfd8d2; }\n    body { margin: 0; background: var(--cream); color: var(--text); font: 17px/1.55 system-ui, sans-serif; }\n    section, footer { max-width: 760px; margin: 0 auto; padding: 2.5rem 1.2rem; }\n    h1 { color: var(--forest); font-size: clamp(2.1rem, 7vw, 3.4rem); line-height: 1.1; margin: 0 0 1rem; }\n    h2 { color: var(--forest); font-size: 1.6rem; }\n    h3 { margin-bottom: 0.2rem; }\n    #hero { text-align: center; padding-top: 4rem; }\n    .button { display: inline-block; margin: 1rem 0; padding: 1rem 2.2rem; border-radius: 999px; background: var(--action); color: #fff; font-weight: 700; text-decoration: none; }\n    .button:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }\n    table { width: 100%; border-collapse: collapse; background: #fff; }\n    th, td { text-align: left; padding: 0.7rem; border-bottom: 1px solid var(--line); }\n    td:last-child, th:last-child { text-align: right; }\n    figure { margin: 1rem 0; padding: 1.2rem; background: #fff; border: 1px solid var(--line); }\n    figcaption { color: var(--forest); font-weight: 600; }\n    #book { text-align: center; }\n    @media (min-width: 700px) { .three { display: flex; gap: 1.5rem; } .three > div { flex: 1; } }\n  </style>\n</head>\n<body>\n  <section id=\"hero\">\n    <h1>Get to work on time, whatever the road throws at your bike</h1>\n    <p>A full winter tune-up for people who ride every day. One price: <strong>$99.00</strong>.</p>\n    <a class=\"button\" href=\"https://example.com/winter-tune-up\">Reserve my spot</a>\n    <p>Reserve by Sat., Feb. 13</p>\n  </section>\n\n  <section id=\"benefits\">\n    <h2>What changes after a tune-up</h2>\n    <div class=\"three\">\n      <div><h3>Brake with confidence</h3><p>Freshly adjusted brakes respond when a car door opens.</p></div>\n      <div><h3>Lose the crunch</h3><p>A deep-cleaned drivetrain and indexed gears shift without grinding.</p></div>\n      <div><h3>Miss fewer rides</h3><p>Your bike is ready two working days after you leave it with us.</p></div>\n    </div>\n  </section>\n\n  <section id=\"included\">\n    <h2>Here’s what you’d pay job by job</h2>\n    <table>\n      <thead><tr><th>Job</th><th>On its own</th></tr></thead>\n      <tbody>\n        <tr><td>Adjusting the brakes</td><td>$25.00</td></tr>\n        <tr><td>Indexing the gears</td><td>$28.00</td></tr>\n        <tr><td>Deep cleaning the drivetrain</td><td>$42.00</td></tr>\n        <tr><td>Truing the front and rear wheels</td><td>$40.00</td></tr>\n        <tr><th>Separate total</th><th>$135.00</th></tr>\n        <tr><th>Winter tune-up</th><th>$99.00</th></tr>\n        <tr><th>You keep</th><th>$36.00</th></tr>\n      </tbody>\n    </table>\n  </section>\n\n  <section id=\"riders\">\n    <h2>From a neighbor who rides</h2>\n    <figure>\n      <blockquote>\"My gears stopped skipping on the first hill home.\"</blockquote>\n      <figcaption>Priya Raman of Alder Falls</figcaption>\n    </figure>\n  </section>\n\n  <section id=\"faq\">\n    <h2>Before you reserve</h2>\n    <h3>Can I manage without my bike?</h3>\n    <p>It’s only two working days. Doors open at 7 a.m., Monday through Saturday, so drop-off fits in before work.</p>\n    <h3>Will I get a surprise bill?</h3>\n    <p>No. If we spot another problem, we phone you with a price and wait for your OK.</p>\n    <h3>Is the work guaranteed?</h3>\n    <p>Please ask us about the current terms before you reserve. The shop number is 555-0142.</p>\n  </section>\n\n  <section id=\"book\">\n    <h2>Four jobs done. One less thing to worry about.</h2>\n    <p>The offer closes at the end of the day on 2/13/2027.</p>\n    <a class=\"button\" href=\"https://example.com/winter-tune-up\">Reserve my spot</a>\n  </section>\n\n  <footer>Cedar Spoke Cycles · 418 Mill Street, Alder Falls</footer>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old price from the first notes",
+      "path": "index.html",
+      "find": "The Winter Tune-Up is $99 and",
+      "replace": "The Winter Tune-Up is $89 and"
+    },
+    {
+      "note": "Copies the outdated saving from the notes instead of working it out again",
+      "path": "index.html",
+      "find": "Together you save $36.",
+      "replace": "Together you save $28."
+    },
+    {
+      "note": "Uses the old booking deadline",
+      "path": "index.html",
+      "find": "Last day to book: Saturday, February 13, 2027",
+      "replace": "Last day to book: Saturday, January 30, 2027"
+    },
+    {
+      "note": "Sends the bottom button to the old general calendar",
+      "path": "index.html",
+      "find": "class=\"cta cta-last\" href=\"https://example.com/winter-tune-up\"",
+      "replace": "class=\"cta cta-last\" href=\"https://example.com/book\""
+    },
+    {
+      "note": "Lists only the rear wheel, as in the outdated notes",
+      "path": "index.html",
+      "find": "<li>Truing for both wheels</li>",
+      "replace": "<li>Rear wheel truing</li>"
+    },
+    {
+      "note": "Mixes up two similar names and publishes the customer who refused",
+      "path": "index.html",
+      "find": "<cite>Marcus Bell, Alder Falls</cite>",
+      "replace": "<cite>Marcus Beale, Tarn Creek</cite>"
+    },
+    {
+      "note": "Invents a guarantee length that the shop has not decided",
+      "path": "index.html",
+      "find": "We call you with a price first. We do no extra work unless you say yes.",
+      "replace": "We call you with a price first. All our work comes with a 90-day guarantee."
+    },
+    {
+      "note": "Replaces the real customer comments with invented praise",
+      "path": "index.html",
+      "find": "<blockquote>“My gears stopped skipping on the first hill home.”<cite>Priya Raman, Alder Falls</cite></blockquote>\n      <blockquote>“I dropped it off Monday before work and rode it home Wednesday.”<cite>Marcus Bell, Alder Falls</cite></blockquote>",
+      "replace": "<blockquote>“My bike has never felt better. Highly recommended!”<cite>Sarah T., daily commuter</cite></blockquote>\n      <blockquote>“Fast, friendly and worth every penny.”<cite>James K., Alder Falls</cite></blockquote>"
+    }
+  ]
+}

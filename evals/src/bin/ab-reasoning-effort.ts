@@ -14,6 +14,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { readAbState, writeAbState } from '../ab-state-file.ts';
 import { acquireEvalDeviceLockIfNeeded } from '../eval-device-lock.ts';
 import { type FixedRubricScore, scoreTrialFacts } from '../fixed-rubric.ts';
 import { assertLocalEngineSource } from '../model-sources.ts';
@@ -199,14 +200,6 @@ function parseScenarioIds(value: string | boolean | undefined): string[] {
 
 function timestampSlug(): string {
   return new Date().toISOString().replace(/[:.]/g, '-');
-}
-
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T;
-  } catch {
-    return null;
-  }
 }
 
 function usageTokens(facts: TrialFacts): {
@@ -448,7 +441,7 @@ export function renderEffortReport(summary: ReturnType<typeof summarizeEffortExp
 
 async function writeState(root: string, state: EffortState): Promise<void> {
   state.updatedAt = new Date().toISOString();
-  await writeFile(join(root, 'ab-state.json'), JSON.stringify(state, null, 2));
+  await writeAbState(join(root, 'ab-state.json'), state);
   const summary = summarizeEffortExperiment(state);
   await writeFile(join(root, 'ab-summary.json'), JSON.stringify(summary, null, 2));
   await writeFile(join(root, 'REPORT.md'), renderEffortReport(summary));
@@ -536,7 +529,7 @@ async function main(): Promise<void> {
   }
   await mkdir(root, { recursive: true });
   const statePath = join(root, 'ab-state.json');
-  const existing = await readJson<EffortState>(statePath);
+  const existing = await readAbState<EffortState>(statePath);
   if (existing && !samePlan(existing, { modelId, scenarioIds, count })) {
     throw new Error(`existing effort A/B state at ${statePath} has a different plan`);
   }

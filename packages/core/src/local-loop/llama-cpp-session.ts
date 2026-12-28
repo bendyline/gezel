@@ -35,6 +35,7 @@ import {
   UNQUEUED_LEASE,
 } from '../runtime/provider-queue.js';
 import { AwakeBudget, createAwakeTimeout } from '../suspend-clock.js';
+import { ARTIFACT_WRITE_TOOLS } from '../tools/step-kit.js';
 import { createThinkSplitter } from '../transform/think-splitter.js';
 import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
@@ -94,6 +95,7 @@ import {
   normalizeWorkspacePathForCompare,
   remainingPrerequisiteRepairReadPaths,
 } from './file-repair-policy.js';
+import { keepFileTurnThinking } from './file-turn-thinking.js';
 import { sniffImageMime } from './image-mime.js';
 import {
   findLoosePathArg,
@@ -136,6 +138,7 @@ import {
 } from './local-tool-call-salvage.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   compactLocalTurn,
@@ -183,6 +186,7 @@ import {
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
   reopenedThinkingLimitForRequest,
+  thinkingDisabledOnRequest,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
@@ -190,11 +194,12 @@ import {
   downgradeReasoningDepthKwargs,
   matchReasoningEffortLevel,
 } from './reasoning-depth.js';
+import { replaysReasoning } from './reasoning-replay.js';
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
-  promptReadInputs,
   requiredInputsRead,
+  turnRequiredInputs,
   unreadRequiredInputs,
 } from './required-input-reads.js';
 import { appendRoundText } from './round-text.js';
@@ -497,9 +502,16 @@ function isInklingModel(model: string | undefined): boolean {
   return model?.startsWith('inkling') === true;
 }
 
+// Mistral 5 always thinks; its lowest level is `low`. At `low` its repair turns
+// wrote about 1,025 chars before the call and were aborted six times in a row,
+// which ended ops-runbook-anomaly (llama.cpp b13665, 2026-12-23).
+function isMistral5Model(model: string | undefined): boolean {
+  return model?.startsWith('mistral-5-') === true;
+}
+
 /** Templates that cannot stop reasoning, so llama-server ends it at a token budget instead. */
 function usesEngineBudgetedConstrainedReasoning(model: string | undefined): boolean {
-  return isAlwaysThinkingLfmModel(model) || isInklingModel(model);
+  return isAlwaysThinkingLfmModel(model) || isInklingModel(model) || isMistral5Model(model);
 }
 
 function needsExpandedConstrainedToolReasoning(model: string | undefined): boolean {
@@ -619,8 +631,9 @@ export interface ChatMessage {
   tool_call_id?: string;
   /**
    * Verbatim private reasoning captured from this assistant turn's SSE
-   * `reasoning_content` channel. Only attached when the provider was
-   * built with `replayReasoningContent` (ds4): ds4-server re-renders
+   * `reasoning_content` channel. Attached for a model whose tuning sets
+   * `reasoning.replayHistory` (see `replaysReasoning`), and when the provider
+   * was built with `replayReasoningContent` (ds4): ds4-server re-renders
    * replayed assistant turns as `<think>{reasoning_content}</think>` and
    * compares the result token-by-token against its live KV cache, so
    * echoing the exact bytes back is what keeps agentic continuations on
@@ -691,14 +704,6 @@ function withWireMessages(body: Record<string, unknown>): Record<string, unknown
   if (!messages?.some((m) => m.attachments?.length)) return body;
   return { ...body, messages: toWireMessages(messages) };
 }
-
-export {
-  isLlamaCppForcedToolChoiceError,
-  isLlamaCppGrammarParseError,
-  normalizeJsonSchemaForLlamaCpp,
-  simplifyJsonSchemaForLlamaCpp,
-  stripJsonSchemaPatternsForLlamaCpp,
-} from './tool-grammar.js';
 
 interface ChatCompletionTool {
   type: 'function';
@@ -791,10 +796,9 @@ export function isGateSurgicalEditTurn(
 ): boolean {
   if (!prompt.includes('GATE_TARGETED_EDIT:')) return false;
   if (isScenarioFileRepairPrompt(prompt)) return false;
-  // Artifact-surface stage-1 directives repair through `write_artifact`
-  // (the drawer has no patch tool) — clamping that turn to the workspace
-  // patch tools would strand it.
-  if (prompt.includes('write_artifact')) return false;
+  // Artifact-surface stage-1 directives repair through the drawer's own
+  // writers — clamping that turn to the workspace patch tools would strand it.
+  if (ARTIFACT_WRITE_TOOLS.some((name) => prompt.includes(name))) return false;
   // Same escape for the note surface: a fileless gate is repaired with
   // `write_task_note`, which a patch-only clamp strips outright.
   if (prompt.includes('write_task_note')) return false;
@@ -1052,7 +1056,6 @@ function directFileWorkAfterReadTools(
   tools: ChatCompletionTool[] | undefined,
   context: {
     prompt: string;
-    targetPath: string | null;
     forceWriteFile?: boolean;
     preferScriptHelper?: boolean;
     scriptHelperWritten?: boolean;
@@ -1514,6 +1517,12 @@ function disableThinkingForConstrainedTurn(
   }
 }
 
+function describeRequestThinking(body: Record<string, unknown>): string {
+  return thinkingDisabledOnRequest(body)
+    ? 'thinking disabled'
+    : `thinking budget ${String(body.reasoning_budget_tokens ?? 'engine default')}`;
+}
+
 export function hasInProgressFileRewritePayload(content: string): boolean {
   const fences = content.match(/```/g)?.length ?? 0;
   if (fences % 2 === 1) return true;
@@ -1548,13 +1557,6 @@ export function hasSalvageableImmediateStructuredWriteArgs(rawArguments: string)
   const args = parsed as Record<string, unknown>;
   if (typeof args.path !== 'string' || typeof args.content !== 'string') return false;
   return /<\/html>\s*$/i.test(args.content) && looksLikeLooseSingleFileHtml(args.content);
-}
-
-function immediateFileWriteClosing(paths: string[]): string {
-  const unique = [...new Set(paths.filter((path) => path.trim().length > 0))];
-  if (unique.length === 0) return 'I wrote the requested file to the workspace.';
-  if (unique.length === 1) return `I wrote \`${unique[0]}\` to the workspace.`;
-  return `I wrote ${unique.map((path) => `\`${path}\``).join(', ')} to the workspace.`;
 }
 
 export function isRecoverableImmediateFileWriteError(output: string): boolean {
@@ -1674,7 +1676,7 @@ export interface LlamaCppSessionDeps {
   /** Volatile band seeded as a frozen system message after messages[0] (flag ON only). */
   volatileContext?: string;
   priorMessages: Array<
-    | { role: 'user' | 'assistant'; content: string; images?: string[] }
+    | { role: 'user' | 'assistant'; content: string; images?: string[]; reasoning?: string }
     | {
         role: 'assistant';
         content: string;
@@ -1903,6 +1905,43 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     return this.deps.wire ?? LLAMA_SERVER_WIRE_PROFILE;
   }
 
+  /** Whether past reasoning goes back to the engine: its own choice (ds4) or the model's. */
+  private get replaysReasoning(): boolean {
+    return this.deps.replayReasoningContent === true || replaysReasoning(this.deps.tuning);
+  }
+
+  /**
+   * llama-server is started with `--no-reasoning-preserve`, under which the
+   * template drops the reasoning a request carries. This turns it back on for
+   * the one request.
+   */
+  private keepReplayedReasoning(body: Record<string, unknown>): void {
+    if (this.deps.disableThinkingRequestShape !== 'chat-template') return;
+    if (replaysReasoning(this.deps.tuning)) setChatTemplateKwarg(body, 'preserve_reasoning', true);
+  }
+
+  /**
+   * Thinking for a turn that writes or repairs one file: off, or left at the
+   * model's budget when its tuning asks for that. Call it after the turn's own
+   * `max_tokens`, which llama-server counts thinking against. A request that
+   * may only read (`readsOnly`) has nothing to think about yet.
+   */
+  private shapeFileTurnThinking(body: Record<string, unknown>, readsOnly = false): void {
+    const budget =
+      !readsOnly && this.deps.disableThinkingRequestShape === 'chat-template'
+        ? keepFileTurnThinking(body, this.deps.tuning, 'reasoning_budget_tokens')
+        : null;
+    if (budget === null) {
+      disableThinkingForConstrainedTurn(
+        body,
+        this.deps.disableThinkingRequestShape,
+        this.deps.model,
+      );
+      return;
+    }
+    if (typeof body.max_tokens === 'number') body.max_tokens += budget;
+  }
+
   constructor(private readonly deps: LlamaCppSessionDeps) {
     super();
     this.externalToolNames = new Set((deps.externalTools ?? []).map((t) => t.name));
@@ -1962,7 +2001,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             type: 'function' as const,
             function: { name: tc.name, arguments: tc.arguments },
           })),
-          ...(deps.replayReasoningContent && m.reasoning ? { reasoning_content: m.reasoning } : {}),
+          ...(this.replaysReasoning && m.reasoning ? { reasoning_content: m.reasoning } : {}),
         });
         continue;
       }
@@ -1978,7 +2017,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         });
         continue;
       }
-      this.messages.push({ role: m.role, content: m.content });
+      this.messages.push({
+        role: m.role,
+        content: m.content,
+        ...(m.role === 'assistant' && this.replaysReasoning && m.reasoning
+          ? { reasoning_content: m.reasoning }
+          : {}),
+      });
     }
   }
 
@@ -2029,6 +2074,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     let total = 0;
     for (const m of this.messages) {
       if (typeof m.content === 'string') total += m.content.length;
+      total += m.reasoning_content?.length ?? 0;
       total += (m.attachments?.length ?? 0) * 8192;
       if (m.tool_calls) {
         for (const tc of m.tool_calls)
@@ -2135,6 +2181,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         stream: false,
       };
       if (this.deps.tuning) applyTuning(body, this.deps.tuning, this.wire.tuningMap);
+      this.keepReplayedReasoning(body);
       applySessionReasoningEffort(
         body,
         this.deps.reasoningEffortRequestShape,
@@ -2710,14 +2757,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     let scenarioRepairNoMutationNudges = 0;
     let scenarioRepairReadOnlyCalls = 0;
     const requiredInputReads: RequiredInput[] = [];
-    const requiredInputs = [
-      ...(this.deps.activeCraftbookStep?.requiredInputs ?? []),
-      ...promptReadInputs(prompt),
-    ];
+    const requiredInputs = turnRequiredInputs(
+      this.deps.activeCraftbookStep?.requiredInputs,
+      prompt,
+      opts?.fileTurnIntent,
+    );
     let requiredInputHoldLogged = false;
     // A grounding refusal takes precedence over file-only recovery. Otherwise
     // the next request cannot call the research tool the write guard requires.
     const writeRecovery = new ConstrainedWriteRecovery();
+    const fileWrites = new FileWriteOutcomes();
     const prerequisiteRepairReadPaths =
       opts?.fileTurnIntent?.kind === 'repair-file' && opts.fileTurnIntent.readPaths
         ? opts.fileTurnIntent.readPaths.map(normalizeWorkspacePathForCompare)
@@ -2884,6 +2933,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         if (this.deps.tuning) {
           applyTuning(body, this.deps.tuning, this.wire.tuningMap);
         }
+        this.keepReplayedReasoning(body);
         if (this.structuredOutputUnsupported) {
           // A raw GBNF `grammar` still works on these models; only the
           // template-built grammars behind these two fields fail.
@@ -3213,13 +3263,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           body.top_p = 0.8;
           this.forceToolChoice(body);
           requestTools = writeFileOnlyTools(tools);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body);
           log.debug(
-            `[llama-cpp] immediate-write mode: write_file-only surface, thinking disabled, max_tokens=${body.max_tokens}`,
+            `[llama-cpp] immediate-write mode: write_file-only surface, ${describeRequestThinking(body)}, max_tokens=${body.max_tokens}`,
           );
         }
         if (directFileWorkTurn) {
@@ -3260,7 +3306,6 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           } else if (directFileWorkReadOnlyCalls > 0 || directFileWorkScriptHelperMode) {
             requestTools = directFileWorkAfterReadTools(tools, {
               prompt,
-              targetPath: directFileWorkTarget,
               forceWriteFile: directFileWorkNoMutationNudges > 0,
               preferScriptHelper: directFileWorkScriptHelperMode,
               scriptHelperWritten: directFileWorkScriptHelperWritten,
@@ -3301,13 +3346,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           body.temperature = 0.2;
           body.top_p = 0.8;
           this.forceToolChoice(body);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body, directFileWorkPrerequisiteReadsPending);
           log.debug(
-            `[llama-cpp] direct-file-work mode: compact file surface, thinking disabled, max_tokens=${body.max_tokens}`,
+            `[llama-cpp] direct-file-work mode: compact file surface, ${describeRequestThinking(body)}, max_tokens=${body.max_tokens}`,
           );
         }
         if (scenarioFileRepairTurn) {
@@ -3333,17 +3374,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] scenario-repair mode: direct file repair surface, ${
               useGemmaScenarioRepairToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
           if (prerequisiteRepairReadsPending) {
@@ -3553,17 +3590,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] existing-source-edit mode: direct edit surface, ${
               useGemmaExistingSourceEditToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
         }
@@ -3590,11 +3623,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] gate-surgical-edit mode: patch-only surface ${
@@ -3605,7 +3634,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }, ${
               useGemmaRepairToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
         }
@@ -3632,11 +3661,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
           requestTools = writeFileOnlyTools(tools);
           this.forceToolChoice(body);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body);
           log.debug(
             `[llama-cpp] missing-file recovery: write_file-only path=${missingFileCreatePath}`,
           );
@@ -3875,10 +3900,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // failure reads "ruminated N chars off-channel" rather than the
         // old misleading "0 chars / context full" guess.
         let postReasoningReasoningChars = 0;
-        // Last KV-cache size (tokens) the liveness probe observed for the
-        // current 30s window. The engine grows its cache by one token per
-        // decode step, so a rising count means it's actively generating.
-        let lastDecodeProgressTokens: number | null = null;
+        // Last KV-cache size (tokens) the liveness probe observed per engine
+        // slot for the current 30s window. The engine grows a slot's cache by
+        // one token per decode step, so a rising count means it's actively
+        // generating.
+        let lastDecodeProgress: Map<unknown, number> | null = null;
         // KV-cache liveness probe. `peg-gemma4` (and any format that parses
         // the model's NATIVE tool-call tokens server-side) BUFFERS a tool
         // call instead of streaming its arguments — llama-server emits no
@@ -3891,7 +3917,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // it is, the model is alive and mid-tool-call — re-arm instead of
         // aborting. Best-effort: a null probe (no /slots, parse failure)
         // falls through to the original abort so a real wedge never hangs.
-        const probeEngineDecodeProgress = async (): Promise<number | null> => {
+        //
+        // Slots are compared one by one, and only this turn's own when the
+        // request named it: the largest of them can be an idle conversation
+        // that hides this turn's growth.
+        const probeEngineDecodeProgress = async (): Promise<Map<unknown, number> | null> => {
           try {
             const r = await this.deps.fetchImpl(`${baseUrl}/slots`, {
               headers: { Accept: 'application/json' },
@@ -3899,16 +3929,21 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             if (!r.ok) return null;
             const slots: unknown = await r.json();
             if (!Array.isArray(slots)) return null;
-            let maxTokens = -1;
-            for (const s of slots) {
+            const tokens = new Map<unknown, number>();
+            for (const [index, slot] of slots.entries()) {
               // A slot's resident tokens, prompt plus everything decoded so
               // far. llama-server has no `n_cache_tokens`; reading that name
               // left this probe blind, so a buffered call that outlasted the
               // window was aborted as a wedge.
-              const n = (s as { n_prompt_tokens?: unknown }).n_prompt_tokens;
-              if (typeof n === 'number' && n > maxTokens) maxTokens = n;
+              const { id = index, n_prompt_tokens: n } = slot as {
+                id?: unknown;
+                n_prompt_tokens?: unknown;
+              };
+              if (typeof n === 'number') tokens.set(id, n);
             }
-            return maxTokens >= 0 ? maxTokens : null;
+            const own = tokens.get(body.id_slot);
+            if (own !== undefined) return new Map([[body.id_slot, own]]);
+            return tokens.size > 0 ? tokens : null;
           } catch {
             return null;
           }
@@ -3924,31 +3959,32 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // it never spams /slots. If the probe fails the baseline stays
             // null and the first fire grants one extra window before any
             // abort.
-            lastDecodeProgressTokens = null;
-            void probeEngineDecodeProgress().then((n) => {
-              if (n !== null && lastDecodeProgressTokens === null) lastDecodeProgressTokens = n;
+            lastDecodeProgress = null;
+            void probeEngineDecodeProgress().then((tokens) => {
+              lastDecodeProgress ??= tokens;
             });
           }
           postReasoningActive = true;
           postReasoningTimer = setTimeout(() => {
             postReasoningTimer = null;
             void (async () => {
-              const tokensNow = await probeEngineDecodeProgress();
+              const progress = await probeEngineDecodeProgress();
               // Stale fire: while we awaited the probe, a delta re-armed a
               // fresh timer, the turn aborted, or cleanup ran. Drop it.
               if (!postReasoningActive || postReasoningTimer !== null || ctrl.signal.aborted) {
                 return;
               }
-              const baseline = lastDecodeProgressTokens;
-              const engineStillDecoding =
-                tokensNow !== null && (baseline === null || tokensNow > baseline);
-              if (engineStillDecoding) {
+              const baseline = lastDecodeProgress;
+              const grown = [...(progress ?? [])].find(
+                ([slot, tokens]) => tokens > (baseline?.get(slot) ?? -1),
+              );
+              if (progress && grown) {
                 if (baseline !== null) {
                   log.info(
-                    `[llama-cpp] post-reasoning watchdog: engine still decoding (KV cache ${baseline}→${tokensNow} tok) — buffered output, re-arming instead of aborting`,
+                    `[llama-cpp] post-reasoning watchdog: engine still decoding (KV cache ${baseline.get(grown[0]) ?? 0}→${grown[1]} tok) — buffered output, re-arming instead of aborting`,
                   );
                 }
-                lastDecodeProgressTokens = tokensNow;
+                lastDecodeProgress = progress;
                 armPostReasoningWatchdog();
                 return;
               }
@@ -4002,8 +4038,18 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // `notifyReasoningEnded()` (called from `onStdoutLine`) can
         // arm this watchdog. Cleared in `cleanupTurn` so a subsequent
         // tool-loop iteration installs its own fresh handle.
+        //
+        // The signal reaches every session on the engine, so one that arrives
+        // before this request has a response may be another turn's. It is held
+        // until then: this turn may still be queued or reading its prompt, and
+        // the pre-first-byte timer owns that wait.
+        let responseStarted = false;
+        let reasoningEndedEarly = false;
         this.activeTurnHandle = {
-          onReasoningEnded: armPostReasoningWatchdog,
+          onReasoningEnded: () => {
+            if (responseStarted) armPostReasoningWatchdog();
+            else reasoningEndedEarly = true;
+          },
         };
         // Throttle supervisor.markUsed() to once per minute. Without this,
         // a long single-turn generation (10+ min of token streaming) trips
@@ -4066,9 +4112,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let constrainedToolSignalAborted = false;
         let constrainedToolNoSignalChunks = 0;
         let constrainedToolReasoningChars = 0;
-        const constrainedToolReasoningCharLimit = constrainedToolReasoningCharLimitForModel(
-          this.deps.model,
-        );
+        // A file turn that kept its thinking is bounded by its engine budget
+        // and by `reopenedThinkingLimit`, so these guards wait for its reply.
+        const fileTurnThinks =
+          this.deps.tuning?.reasoning?.thinkOnFileTurns === true &&
+          !thinkingDisabledOnRequest(body);
+        const constrainedToolReasoningCharLimit = fileTurnThinks
+          ? Number.POSITIVE_INFINITY
+          : constrainedToolReasoningCharLimitForModel(this.deps.model);
         let sawStructuredToolSignal = false;
         const abortConstrainedToolNoSignal = (trigger: string) => {
           if (
@@ -4178,6 +4229,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
             signal: ctrl.signal,
           });
+          responseStarted = true;
+          if (reasoningEndedEarly) armPostReasoningWatchdog();
         } catch (err) {
           cleanupTurn();
           this.deps.markUsed();
@@ -4189,45 +4242,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             if (abortKind === 'external' || externalSignal?.aborted) {
               throw new Error(turnCancelledMessage());
             }
-            if (
-              constrainedToolSignalAborted &&
-              constrainedToolSignalMode === 'direct-file-work' &&
-              directFileWorkTurn &&
-              !directFileWorkMutationSucceeded &&
-              !askedQuestionThisTurn
-            ) {
-              pushDirectFileWorkNoMutationCorrective();
-              continue;
-            }
-            if (
-              constrainedToolSignalAborted &&
-              constrainedToolSignalMode === 'immediate-write' &&
-              immediateFileWriteTurn &&
-              !askedQuestionThisTurn
-            ) {
-              pushImmediateFileWriteNoMutationCorrective();
-              continue;
-            }
             if (abortKind === 'idle') {
               // Pre-first-byte vs streaming-idle messages mirror Ollama
               // so the user sees consistent diagnostics across local
               // engines. Bracketed in `[llama-cpp]` so log search
               // narrows fast when triaging hung turns.
-              if (idlePhase === 'pre-first-byte') {
-                throw new Error(
-                  `[llama-cpp] no generated tokens after ${Math.round(preFirstByteIdleMs / 1000)}s; aborting (model likely still loading, or prompt prefill never finished${firstByteAt !== null ? ' — the wire was alive, but only framing pulses arrived' : ''}). Try retrying with a shorter prompt; if it persists, the engine may need a restart.`,
-                );
-              }
-              const sinceFirstByte =
-                firstByteAt !== null ? Math.round((Date.now() - firstByteAt) / 1000) : null;
-              const sinceLastChunk =
-                lastChunkAt !== null ? Math.round((Date.now() - lastChunkAt) / 1000) : null;
-              const stats =
-                sinceFirstByte !== null && sinceLastChunk !== null
-                  ? `received ${fullText.length} chars in ${sinceFirstByte}s before going silent for ${sinceLastChunk}s`
-                  : `received ${fullText.length} chars before stalling`;
               throw new Error(
-                `[llama-cpp] no output for ${Math.round(streamingIdleMs / 1000)}s mid-stream; aborting (${stats}).`,
+                `[llama-cpp] no generated tokens after ${Math.round(preFirstByteIdleMs / 1000)}s; aborting (model likely still loading, or prompt prefill never finished${firstByteAt !== null ? ' — the wire was alive, but only framing pulses arrived' : ''}). Try retrying with a shorter prompt; if it persists, the engine may need a restart.`,
               );
             }
             throw turnTimeoutError();
@@ -4546,9 +4567,6 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Tool name for the live tool-args channel — only the first
         // fragment of a streamed tool call carries `function.name`.
         let liveToolArgsName = '';
-        let immediateWriteTextAborted = false;
-        let scenarioRepairTextAborted = false;
-        let existingSourceEditTextAborted = false;
         let immediateWriteStructuredAborted = false;
         // Forced-prose trap (FORCED_TOOL_CHOICE_PROSE_LIMIT_CHARS). Prose on
         // a rescue-forced request is held back from the chat until a call
@@ -4656,7 +4674,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               sawVisibleContent = true;
               resetIdle();
             }
-            if (!hasToolCalls && (hasContent || hasReasoning)) {
+            if (!hasToolCalls && (hasContent || (hasReasoning && !fileTurnThinks))) {
               armConstrainedToolSignalTimer();
             }
             // Private-reasoning tokens arrive on a separate SSE field
@@ -4786,11 +4804,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 immediateFileWriteTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !immediateWriteTextAborted &&
                 (hasSalvageableImmediateFileWriteContent(turnContent, prompt) ||
                   turnContent.length >= IMMEDIATE_FILE_WRITE_TEXT_ABORT_CHARS)
               ) {
-                immediateWriteTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=immediate-write-text (${turnContent.length} chars without structured write_file) afterMs=${Date.now() - start}`,
@@ -4801,14 +4817,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 scenarioFileRepairTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !scenarioRepairTextAborted &&
                 turnContent.length >=
                   scenarioRepairTextAbortThreshold(
                     turnContent,
                     explicitFullRewriteScenarioRepairTurn || sourceRewriteFallback,
                   )
               ) {
-                scenarioRepairTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=scenario-repair-text (${turnContent.length} chars without structured repair tool) afterMs=${Date.now() - start}`,
@@ -4819,11 +4833,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 existingSourceEditTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !existingSourceEditTextAborted &&
                 turnContent.length >=
                   scenarioRepairTextAbortThreshold(turnContent, existingSourceRewriteFallback)
               ) {
-                existingSourceEditTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=existing-source-edit-text (${turnContent.length} chars without structured edit tool) afterMs=${Date.now() - start}`,
@@ -5611,7 +5623,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             hermesSalvaged.length > 0 ||
             shellSalvaged.length > 0
               ? null
-              : findTruncatedJsonEnvelope(turnContent);
+              : findTruncatedJsonEnvelope(turnContent, knownToolNames);
+          const uncutContent = turnContent;
           if (gemmaNativeSalvaged.length > 0) {
             log.info(
               `[llama-cpp] salvaged ${gemmaNativeSalvaged.length} Gemma-native tool call(s): ` +
@@ -5769,7 +5782,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // other salvage path produced a call this iteration.
           if (toolCalls.length === 0) {
             const salvage = salvageWriteShapedTruncation(
-              turnContent,
+              envelopeTruncated ? uncutContent : turnContent,
               knownToolNames,
               `truncated-salvage-llama-cpp-${Date.now()}`,
             );
@@ -5793,11 +5806,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
           }
           if (envelopeTruncated && toolCalls.length === 0) {
-            log.info(
-              `[llama-cpp] truncated JSON-envelope tool call: ${envelopeTruncated.wanted ?? '<unknown>'}`,
-            );
+            log.info(`[llama-cpp] truncated JSON-envelope tool call: ${envelopeTruncated.wanted}`);
             this.emitWarning(
-              `The model's last tool call (\`${envelopeTruncated.wanted ?? 'unknown'}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
+              `The model's last tool call (\`${envelopeTruncated.wanted}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
             );
           } else if (toolCalls.length === 0) {
             // Prose-shaped truncation — `name(args` with no closing paren.
@@ -5850,9 +5861,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Always pull `<think>…</think>` reasoning out of the visible
         // commit and stash the captured trace so the chat bubble can
         // render it behind a collapsed expander instead of dropping it.
+        let stepReasoning = turnReasoning;
         {
           const split = extractReasoningWithProfile(turnContent, this.deps.profile);
           turnContent = split.visible;
+          stepReasoning ||= split.reasoning ?? '';
           if (split.reasoning) {
             this.lastTurnReasoning =
               this.lastTurnReasoning.length > 0
@@ -5869,6 +5882,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 : turnReasoning;
           }
         }
+
+        const replayedReasoning =
+          this.replaysReasoning && stepReasoning ? { reasoning_content: stepReasoning } : {};
 
         // Preserve the exact visible bytes DS4 sampled before a tool call.
         // `foldPreToolPreamble` intentionally removes that narration from the
@@ -5978,7 +5994,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           this.pushMessage({ role: 'user', content: nudge });
           continue;
         }
-        if (toolCalls.length === 0 && immediateFileWriteTurn && !askedQuestionThisTurn) {
+        if (
+          toolCalls.length === 0 &&
+          immediateFileWriteTurn &&
+          !fileWrites.anyLanded &&
+          !askedQuestionThisTurn
+        ) {
           pushImmediateFileWriteNoMutationCorrective();
           continue;
         }
@@ -6017,11 +6038,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // a coherent transcript even though we're halting here.
           this.pushMessage({
             role: 'assistant',
-            content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
+            content: (this.replaysReasoning ? replayTurnContent : turnContent) || null,
             tool_calls: toolCalls,
-            ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-              ? { reasoning_content: turnReasoning }
-              : {}),
+            ...replayedReasoning,
           });
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             this.emitUsage(
@@ -6047,9 +6066,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           this.pushMessage({
             role: 'assistant',
             content: turnContent,
-            ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-              ? { reasoning_content: turnReasoning }
-              : {}),
+            ...replayedReasoning,
           });
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
@@ -6109,11 +6126,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // append tool-output messages, iterate.
         this.pushMessage({
           role: 'assistant',
-          content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
+          content: (this.replaysReasoning ? replayTurnContent : turnContent) || null,
           tool_calls: toolCalls,
-          ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-            ? { reasoning_content: turnReasoning }
-            : {}),
+          ...replayedReasoning,
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         let terminalActionClosing: string | null = null;
@@ -6339,6 +6354,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           const truncatedWriteCall = truncatedCallIds.has(call.id) || failedWriteHitOutputLimit;
           if ((immediateFileWriteTurn || writeContinuationActive) && writeShapedCall) {
             const path = typeof args.path === 'string' ? args.path : '';
+            // A turn held to one file refuses every other path on purpose.
+            if (
+              immediateFileWriteTarget === null ||
+              normalizeWorkspacePathForCompare(path) ===
+                normalizeWorkspacePathForCompare(immediateFileWriteTarget)
+            )
+              fileWrites.record(path, !output.startsWith('ERROR:'));
             if (!output.startsWith('ERROR:')) {
               immediateFileWritePaths.push(path);
             } else if (recoverableImmediateWriteError || failedWriteHitOutputLimit) {
@@ -6825,7 +6847,17 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           immediateFileWritePaths.length > 0 &&
           !writeRecovery.active
         ) {
-          const closingText = immediateFileWriteClosing(immediateFileWritePaths);
+          if (
+            fileWrites.missing.length > 0 &&
+            !abortDueToFailureLoop &&
+            this.turnPolicy.retry('refusedWrites')
+          ) {
+            log.info(
+              `[llama-cpp] immediate-write: keeping the turn open for refused files paths=${fileWrites.missing.join(',')}`,
+            );
+            continue;
+          }
+          const closingText = fileWrites.closing();
           this.pushMessage({ role: 'assistant', content: closingText });
           this.lastTurnBail = 'immediate-write';
           fullText = fullText ? `${fullText}\n${closingText}` : closingText;

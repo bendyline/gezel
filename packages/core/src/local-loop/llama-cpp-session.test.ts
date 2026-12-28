@@ -752,14 +752,13 @@ describe('llama.cpp JSON Schema compatibility', () => {
         function: { parameters?: { properties?: { uri?: { pattern?: string } } } };
       }>;
     }> = [];
-    let rejectNext = true;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body ?? '{}')) as (typeof bodies)[number]);
       // Reject only a payload that still carries pattern constraints —
       // exactly what the engine's converter chokes on.
       const carriesPattern =
         bodies.at(-1)?.tools?.[0]?.function.parameters?.properties?.uri?.pattern !== undefined;
-      if (rejectNext && carriesPattern) {
+      if (carriesPattern) {
         return new Response(
           JSON.stringify({
             error: {
@@ -798,7 +797,6 @@ describe('llama.cpp JSON Schema compatibility', () => {
 
     // A brand-new session on the same provider must not re-pay that.
     bodies.length = 0;
-    rejectNext = true;
     const second = await provider.createSession({
       systemMessage: 'sys',
       model: 'qwen',
@@ -1591,6 +1589,83 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(toolCalls).toEqual(['write_file', 'append_to_file']);
   });
 
+  describe('a reply that writes several files, one of them refused', () => {
+    const REFUSED = 'ERROR: src/store.ts: syntax error at line 10. THE FILE WAS NOT WRITTEN.';
+
+    /** Each entry is one model reply: the paths it writes, or its text. */
+    async function run(
+      replies: Array<string[] | string>,
+      refuse: (path: string, nth: number) => boolean,
+    ) {
+      const requests: Array<{ messages: unknown[] }> = [];
+      const writes: string[] = [];
+      globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)));
+        const reply = replies[requests.length - 1] ?? 'Nothing left to do.';
+        const delta =
+          typeof reply === 'string'
+            ? { content: reply }
+            : {
+                tool_calls: reply.map((path, index) => ({
+                  index,
+                  id: `call_${requests.length}_${index}`,
+                  type: 'function',
+                  function: {
+                    name: 'write_file',
+                    arguments: JSON.stringify({ path, content: 'export const a = 1;' }),
+                  },
+                })),
+              };
+        return sseResponse([
+          { choices: [{ index: 0, delta }] },
+          {
+            choices: [
+              { index: 0, finish_reason: typeof reply === 'string' ? 'stop' : 'tool_calls' },
+            ],
+          },
+          '[DONE]',
+        ]);
+      }) as typeof fetch;
+      const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+      const session = await provider.createSession({ systemMessage: 'sys', model: 'm' });
+      (session as unknown as { deps: { bridges: unknown } }).deps.bridges = {
+        isEmpty: () => false,
+        getOpenAITools: () => [
+          { name: 'write_file', description: 'Write a file.', parameters: { type: 'object' } },
+        ],
+        hasTool: (name: string) => name === 'write_file',
+        callTool: async (_name: string, args: { path: string }) => {
+          writes.push(args.path);
+          const nth = writes.filter((path) => path === args.path).length;
+          return refuse(args.path, nth) ? REFUSED : `Wrote ${args.path}`;
+        },
+      };
+      const answer = await session.sendAndWait(
+        'First step: create the types and store modules from scratch using write_file.',
+      );
+      return { answer, requests, writes };
+    }
+
+    it('shows the model the refusal and waits for the file', async () => {
+      const { answer, requests, writes } = await run(
+        [['src/types.ts', 'src/store.ts'], ['src/store.ts']],
+        (path, nth) => path === 'src/store.ts' && nth === 1,
+      );
+      expect(JSON.stringify(requests[1]?.messages)).toContain('THE FILE WAS NOT WRITTEN');
+      expect(writes).toEqual(['src/types.ts', 'src/store.ts', 'src/store.ts']);
+      expect(answer).toBe('I wrote `src/types.ts`, `src/store.ts` to the workspace.');
+    });
+
+    it('says which file is missing when the model answers instead of retrying', async () => {
+      const { answer, requests } = await run(
+        [['src/types.ts', 'src/store.ts'], 'I could not get src/store.ts to parse.'],
+        (path) => path === 'src/store.ts',
+      );
+      expect(requests).toHaveLength(2);
+      expect(answer).toContain('I could not get src/store.ts to parse.');
+    });
+  });
+
   it('steers a cap-truncated rejected write to incremental edits (ds4 repaired-call shape)', async () => {
     // The Rambo re-skin incident: ds4-server salvages a write_file cut off
     // at the generation cap ("repaired unterminated tool call"), the MCP
@@ -2365,6 +2440,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
   it.each([
     { model: 'lfm2.5-24b-a2b-q4', expected: 1024 },
     { model: 'inkling2-mini-26b-nvfp4', expected: 1024 },
+    { model: 'mistral-5-nano-95b-a7b-mxfp4', expected: 1024 },
     // Its template always opens <think> too (docbench 0.5.1, 2026-12-10).
     { model: 'lfm2.5-2.6b-q4', expected: 1024 },
     { model: 'lfm3-1.7b-q4', expected: 4096 },
@@ -2425,6 +2501,80 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       expect(bodies[0]?.reasoning_budget_tokens).toBe(expected);
     },
   );
+
+  it.each([
+    { name: 'keeps a long thought on a file turn', enableThinking: true, budget: 4096 },
+    { name: 'leaves a profile without thinking alone', enableThinking: false, budget: undefined },
+  ])('$name when the tuning asks for thinking on file turns', async (row) => {
+    const bodies: Array<Record<string, unknown>> = [];
+    // Past every reasoning limit the constrained turn has for other models.
+    const thought = Array.from({ length: 900 }, (_, i) => `step ${i} checks case ${i * 7}. `);
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return abortableSseResponse(init?.signal, [
+        ...thought.map((reasoning_content) => ({
+          choices: [{ index: 0, delta: { reasoning_content } }],
+        })),
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://cascade.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'nemotron-cascade3-30b-q4',
+      tuning: resolveTuning({
+        catalog: {
+          sampling: { maxTokens: 8192 },
+          reasoning: {
+            enableThinking: row.enableThinking,
+            thinkOnFileTurns: true,
+            ...(row.budget ? { thinkingBudget: row.budget } : {}),
+          },
+        },
+      }),
+      externalTools: [
+        {
+          name: 'write_file',
+          description: 'Write a file.',
+          parameters: { type: 'object', additionalProperties: true },
+        },
+      ],
+    });
+
+    const turn = session.sendAndWait(
+      'First move: create the workspace deliverable at workspace/index.html',
+    );
+    // The ordinary limit still cuts a model that was told not to think.
+    if (row.enableThinking) await turn;
+    else await expect(turn).rejects.toThrow('without a successful workspace mutation');
+
+    expect(bodies[0]?.chat_template_kwargs).toMatchObject({ enable_thinking: row.enableThinking });
+    expect(bodies[0]?.max_tokens).toBe(8192 + (row.budget ?? 0));
+    expect(bodies[0]?.reasoning_budget_tokens).toBe(row.budget);
+    expect(bodies.length === 1).toBe(row.enableThinking);
+  });
 
   it('downgrades a manifest-declared reasoning depth dial on constrained turns, for templates that have no enable_thinking to honor', async () => {
     const bodies: Array<Record<string, unknown>> = [];
@@ -3747,6 +3897,49 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
+  describe('a reply that ends inside a JSON object', () => {
+    const answer = async (content: string) => {
+      globalThis.fetch = (async () =>
+        sseResponse([
+          { choices: [{ index: 0, delta: { content } }] },
+          { choices: [{ index: 0, finish_reason: 'length' }] },
+          '[DONE]',
+        ])) as typeof fetch;
+      const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+      const session = await provider.createSession({
+        systemMessage: 'sys',
+        model: 'gemma4-12b-q4',
+        externalTools: [
+          {
+            name: 'write_file',
+            description: 'Write a file.',
+            parameters: { type: 'object', additionalProperties: true },
+          },
+        ],
+      });
+      const text = await session.sendAndWait('go on');
+      return { text, calls: session.capturedToolCalls?.() ?? [] };
+    };
+
+    it('saves the part of a typed write_file call that arrived', async () => {
+      const { text, calls } = await answer(
+        'Writing it.\n{"tool":"write_file","args":{"path":"notes.md","content":"# Notes\\n\\nFirst',
+      );
+      expect(text).toBe('Writing it.');
+      expect(calls.map((c) => [c.name, JSON.parse(c.arguments)])).toEqual([
+        ['write_file', { path: 'notes.md', content: '# Notes\n\nFirst' }],
+      ]);
+    });
+
+    it('keeps a reply that only shows some JSON', async () => {
+      const reply =
+        'Your package.json starts with:\n```json\n{ "name": "demo", "version": "1.0.0",\n```\nAdd the script below it.';
+      const { text, calls } = await answer(reply);
+      expect(text).toBe(reply);
+      expect(calls).toEqual([]);
+    });
+  });
+
   it('repairs malformed structured write_file args before capturing the tool call', async () => {
     globalThis.fetch = (async () => {
       return sseResponse([
@@ -4045,38 +4238,31 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 3) {
-        expect(body.messages.at(-1)?.role).toBe('user');
-        expect(body.messages.at(-1)?.content).toContain('no workspace file changed');
-        expect(body.messages.at(-1)?.content).toContain('one more targeted read');
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments: '{"path":"src/app.js","content":"renderBoard();"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('user');
+      expect(body.messages.at(-1)?.content).toContain('no workspace file changed');
+      expect(body.messages.at(-1)?.content).toContain('one more targeted read');
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched src/app.js' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"src/app.js","content":"renderBoard();"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;
@@ -4198,37 +4384,30 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 4) {
-        expect(body.messages.at(-1)?.role).toBe('tool');
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments:
-                          '{"path":"src/state.js","content":"export function loadState(){ return seedTasks(); }"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('tool');
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched src/state.js' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments:
+                        '{"path":"src/state.js","content":"export function loadState(){ return seedTasks(); }"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;
@@ -6546,47 +6725,18 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 2) {
-        expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
-        return await new Promise<Response>((_resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          signal?.addEventListener(
-            'abort',
-            () => {
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('no output file was written');
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
-      expect(body.tool_choice).toBe('required');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/summary.md","content":"# Summary\\n"}',
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -6748,7 +6898,6 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       tools?: Array<{ function: { name: string } }>;
       tool_choice?: unknown;
     }> = [];
-    let requestCount = 0;
     let fetchAborted = false;
     let wroteFile = false;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -6758,47 +6907,19 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
         tool_choice?: unknown;
       };
       bodies.push(body);
-      requestCount += 1;
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
       expect(body.tool_choice).toBe('required');
-      if (requestCount === 1) {
-        return await new Promise<Response>((_resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          signal?.addEventListener(
-            'abort',
-            () => {
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('produced no `write_file` tool call');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/customers.json","content":"[]\\n"}',
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -6931,7 +7052,6 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       tools?: Array<{ function: { name: string } }>;
       tool_choice?: unknown;
     }> = [];
-    let requestCount = 0;
     let fetchAborted = false;
     let wroteFile = false;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -6941,78 +7061,50 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
         tool_choice?: unknown;
       };
       bodies.push(body);
-      requestCount += 1;
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
       expect(body.tool_choice).toBe('required');
-      if (requestCount === 1) {
-        return await new Promise<Response>((resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          const timer = setTimeout(
-            () =>
-              resolve(
-                sseResponse([
-                  {
-                    choices: [
-                      {
-                        index: 0,
-                        delta: {
-                          tool_calls: [
-                            {
-                              index: 0,
-                              id: 'call_write_after_prefill',
-                              type: 'function',
-                              function: {
-                                name: 'write_file',
-                                arguments: '{"path":"out/customers.json","content":"[]\\n"}',
-                              },
+      return await new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        const timer = setTimeout(
+          () =>
+            resolve(
+              sseResponse([
+                {
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 'call_write_after_prefill',
+                            type: 'function',
+                            function: {
+                              name: 'write_file',
+                              arguments: '{"path":"out/customers.json","content":"[]\\n"}',
                             },
-                          ],
-                        },
+                          },
+                        ],
                       },
-                    ],
-                  },
-                  { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-                  '[DONE]',
-                ]),
-              ),
-            50,
-          );
-          signal?.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer);
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('produced no `write_file` tool call');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/customers.json","content":"[]\\n"}',
                     },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+                  ],
+                },
+                { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+                '[DONE]',
+              ]),
+            ),
+          50,
+        );
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -8694,39 +8786,32 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           headers: { 'Content-Type': 'text/event-stream' },
         });
       }
-      if (requestCount === 2) {
-        expect(body.messages.at(-1)?.role).toBe('user');
-        expect(body.messages.at(-1)?.content).toContain(
-          'repair turn ended without changing any workspace file',
-        );
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments: '{"path":"index.html","content":"<!doctype html>"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('user');
+      expect(body.messages.at(-1)?.content).toContain(
+        'repair turn ended without changing any workspace file',
+      );
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched index.html' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;
@@ -8992,6 +9077,44 @@ describe('reasoning_content replay (ds4 live-KV alignment)', () => {
       (session as unknown as { getLastTurnReasoning: () => string | undefined })
         .getLastTurnReasoning,
     ).toBeDefined();
+  });
+
+  it('sends reasoning back for the whole conversation when the tuning asks for it', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = scriptedToolTurnFetch(bodies);
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://nemotron.test' });
+    const opts = {
+      systemMessage: 'sys',
+      model: 'nemotron-cascade3-30b-q4',
+      tuning: {
+        sampling: {},
+        reasoning: { replayHistory: true },
+        output: {},
+        promptTags: {},
+        wasThinking: true,
+      },
+    };
+    const session = await provider.createSession(opts);
+    injectReadFileBridge(session);
+    const assistant = (request: Record<string, unknown> | undefined) =>
+      (request?.messages as Array<Record<string, unknown>>).filter((m) => m.role === 'assistant');
+
+    await session.sendAndWait('What is in notes.txt?');
+    expect(assistant(bodies[1])[0]?.reasoning_content).toBe('Need to read the file.');
+    // llama-server runs with --no-reasoning-preserve, which would drop it again.
+    expect(bodies[1]?.chat_template_kwargs).toMatchObject({ preserve_reasoning: true });
+
+    await session.sendAndWait('thanks');
+    const sent = assistant(bodies[2]).map((m) => m.reasoning_content);
+    expect(sent).toEqual(['Need to read the file.', 'Looks fine.']);
+
+    // A session rebuilt from the checkpoint sends the same messages.
+    const restored = await provider.createSession({
+      ...opts,
+      priorMessages: session.getWireTranscript?.() ?? [],
+    });
+    await restored.sendAndWait('and again');
+    expect(assistant(bodies[3]).slice(0, 2)).toEqual(assistant(bodies[2]));
   });
 
   it('aggregates separate-channel reasoning into the captured turn trace', async () => {
@@ -10364,14 +10487,92 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     expect(warnings.some((w) => /silent.*mid-generation.*salvaging/i.test(w))).toBe(true);
   });
 
-  it('does NOT abort post-reasoning while the engine is still decoding a buffered tool call', async () => {
-    // The gemma4-12b stall: `peg-gemma4` buffers a native
-    // tool call and emits NO SSE delta until it parses, so a large
-    // write_file looks identical to a wedged engine. The watchdog must
-    // consult the engine's KV-cache growth (/slots) before aborting —
-    // a rising cache means "still decoding," so re-arm and let the
-    // buffered result land instead of false-killing a live turn.
-    const encoder = new TextEncoder();
+  it.each([
+    ['', []],
+    [' beside a larger idle conversation', [{ id: 1, n_prompt_tokens: 50_000 }]],
+  ])(
+    'does NOT abort post-reasoning while the engine is still decoding a buffered tool call%s',
+    async (_where, idleSlots) => {
+      // The gemma4-12b stall: `peg-gemma4` buffers a native
+      // tool call and emits NO SSE delta until it parses, so a large
+      // write_file looks identical to a wedged engine. The watchdog must
+      // consult the engine's KV-cache growth (/slots) before aborting —
+      // a rising cache means "still decoding," so re-arm and let the
+      // buffered result land instead of false-killing a live turn.
+      const encoder = new TextEncoder();
+      const holder: { session?: { notifyReasoningEnded: () => void } } = {};
+      let slotsPolls = 0;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/slots')) {
+          // KV cache grows on every poll → probe reports "still decoding."
+          slotsPolls += 1;
+          return new Response(
+            JSON.stringify([{ id: 0, n_prompt_tokens: 8000 + slotsPolls * 100 }, ...idleSlots]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        const signal = init?.signal;
+        const stream = new ReadableStream<Uint8Array>({
+          start(streamCtrl) {
+            // Reasoning ended; then the engine decodes a buffered tool call
+            // with ZERO deltas across several watchdog windows before the
+            // result finally arrives.
+            holder.session?.notifyReasoningEnded();
+            if (signal) {
+              const onAbort = () => streamCtrl.error(new DOMException('aborted', 'AbortError'));
+              if (signal.aborted) onAbort();
+              else signal.addEventListener('abort', onAbort, { once: true });
+            }
+            setTimeout(() => {
+              streamCtrl.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { content: 'Done.' }, finish_reason: null }] })}\n\n`,
+                ),
+              );
+              streamCtrl.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage: { prompt_tokens: 8000, completion_tokens: 500 } })}\n\n`,
+                ),
+              );
+              streamCtrl.enqueue(encoder.encode('data: [DONE]\n\n'));
+              streamCtrl.close();
+            }, 160);
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }) as typeof fetch;
+
+      const provider = new ExternalLlamaServer({
+        baseUrl: 'http://llama.test',
+        postReasoningWatchdogMs: 40,
+        streamingIdleMs: 60_000,
+        preFirstByteIdleMs: 60_000,
+      });
+      const session = await provider.createSession({ systemMessage: 'sys' });
+      holder.session = session as unknown as { notifyReasoningEnded: () => void };
+
+      const reply = await session.sendAndWait('hi');
+      // Buffered output landed; the watchdog never false-fired.
+      expect(reply).toBe('Done.');
+      // The probe was consulted (watchdog fired but re-armed on cache growth).
+      expect(slotsPolls).toBeGreaterThan(0);
+    },
+  );
+
+  it.each([
+    ['KV cache static', undefined],
+    ['only another conversation still decoding', 0],
+  ])('aborts post-reasoning when the engine is genuinely silent (%s)', async (_why, ownSlot) => {
+    // The other side of the probe: reasoning ended, no deltas arrive,
+    // AND the KV cache is NOT growing → the engine really did go silent.
+    // The watchdog must still fire (the original safety net).
     const holder: { session?: { notifyReasoningEnded: () => void } } = {};
     let slotsPolls = 0;
     globalThis.fetch = (async (
@@ -10380,79 +10581,12 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     ) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/slots')) {
-        // KV cache grows on every poll → probe reports "still decoding."
-        slotsPolls += 1;
-        return new Response(JSON.stringify([{ id: 0, n_prompt_tokens: 8000 + slotsPolls * 100 }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      const signal = init?.signal;
-      const stream = new ReadableStream<Uint8Array>({
-        start(streamCtrl) {
-          // Reasoning ended; then the engine decodes a buffered tool call
-          // with ZERO deltas across several watchdog windows before the
-          // result finally arrives.
-          holder.session?.notifyReasoningEnded();
-          if (signal) {
-            const onAbort = () => streamCtrl.error(new DOMException('aborted', 'AbortError'));
-            if (signal.aborted) onAbort();
-            else signal.addEventListener('abort', onAbort, { once: true });
-          }
-          setTimeout(() => {
-            streamCtrl.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ choices: [{ delta: { content: 'Done.' }, finish_reason: null }] })}\n\n`,
-              ),
-            );
-            streamCtrl.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage: { prompt_tokens: 8000, completion_tokens: 500 } })}\n\n`,
-              ),
-            );
-            streamCtrl.enqueue(encoder.encode('data: [DONE]\n\n'));
-            streamCtrl.close();
-          }, 160);
-        },
-      });
-      return new Response(stream, {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
-      });
-    }) as typeof fetch;
-
-    const provider = new ExternalLlamaServer({
-      baseUrl: 'http://llama.test',
-      postReasoningWatchdogMs: 40,
-      streamingIdleMs: 60_000,
-      preFirstByteIdleMs: 60_000,
-    });
-    const session = await provider.createSession({ systemMessage: 'sys' });
-    holder.session = session as unknown as { notifyReasoningEnded: () => void };
-
-    const reply = await session.sendAndWait('hi');
-    // Buffered output landed; the watchdog never false-fired.
-    expect(reply).toBe('Done.');
-    // The probe was consulted (watchdog fired but re-armed on cache growth).
-    expect(slotsPolls).toBeGreaterThan(0);
-  });
-
-  it('aborts post-reasoning when the engine is genuinely silent (KV cache static)', async () => {
-    // The other side of the probe: reasoning ended, no deltas arrive,
-    // AND the KV cache is NOT growing → the engine really did go silent.
-    // The watchdog must still fire (the original safety net).
-    const holder: { session?: { notifyReasoningEnded: () => void } } = {};
-    globalThis.fetch = (async (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes('/slots')) {
         // Static cache → no decode progress.
-        return new Response(JSON.stringify([{ id: 0, n_prompt_tokens: 8000 }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        slotsPolls += 1;
+        return Response.json([
+          { id: 0, n_prompt_tokens: 8000 },
+          ...(ownSlot === undefined ? [] : [{ id: 1, n_prompt_tokens: 9000 + slotsPolls * 100 }]),
+        ]);
       }
       const signal = init?.signal;
       const stream = new ReadableStream<Uint8Array>({
@@ -10478,10 +10612,52 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
       streamingIdleMs: 60_000,
       preFirstByteIdleMs: 60_000,
     });
+    if (ownSlot !== undefined) {
+      vi.spyOn(provider.host, 'getCacheAdapter').mockReturnValue({
+        pinInMemory: async () => ({ cache_prompt: true, id_slot: ownSlot }),
+      } as never);
+    }
     const session = await provider.createSession({ systemMessage: 'sys' });
     holder.session = session as unknown as { notifyReasoningEnded: () => void };
 
-    await expect(session.sendAndWait('hi')).rejects.toThrow(/post-reasoning silent stall/i);
+    await expect(session.sendAndWait('hi', { cacheKey: 'chat-0001' })).rejects.toThrow(
+      /post-reasoning silent stall/i,
+    );
+  });
+
+  it("does not count another turn's reasoning signal against a request still waiting for its response", async () => {
+    const holder: { session?: { notifyReasoningEnded: () => void } } = {};
+    globalThis.fetch = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1],
+    ) => {
+      if (String(input).includes('/slots')) {
+        return Response.json([{ id: 0, n_prompt_tokens: 8000 }]);
+      }
+      holder.session?.notifyReasoningEnded();
+      await new Promise<void>((resolve, reject) => {
+        const waited = setTimeout(resolve, 200);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(waited);
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+      return sseResponse([
+        { choices: [{ delta: { content: 'Done.' }, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://llama.test',
+      postReasoningWatchdogMs: 40,
+      streamingIdleMs: 60_000,
+      preFirstByteIdleMs: 60_000,
+    });
+    const session = await provider.createSession({ systemMessage: 'sys' });
+    holder.session = session as unknown as { notifyReasoningEnded: () => void };
+
+    await expect(session.sendAndWait('hi')).resolves.toBe('Done.');
   });
 
   it('survives a tool-call JSON parse 500 with a warning instead of killing the session', async () => {
@@ -10572,6 +10748,11 @@ describe('constrained-turn reasoning allowance', () => {
   it('gives Inkling the engine-budgeted allowance: even reasoning_effort=none writes analysis before a hard repair', () => {
     expect(constrainedToolReasoningCharLimitForModel('inkling2-mini-26b-nvfp4')).toBe(6_144);
     expect(constrainedToolNoSignalMsForModel('inkling2-mini-26b-nvfp4')).toBe(90_000);
+  });
+
+  it('gives Mistral 5 the engine-budgeted allowance: it always thinks, and repairs ran past the strict limit', () => {
+    expect(constrainedToolReasoningCharLimitForModel('mistral-5-nano-95b-a7b-mxfp4')).toBe(6_144);
+    expect(constrainedToolNoSignalMsForModel('mistral-5-nano-95b-a7b-mxfp4')).toBe(90_000);
   });
 
   it('gives Muse Glimmer the expanded allowance — its template has no no-think mode, so even reasoning_strength=low overruns the strict budget on whole-file deliverables', () => {

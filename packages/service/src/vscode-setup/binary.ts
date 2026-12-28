@@ -14,23 +14,18 @@ const NOT_FOUND =
   'VS Code was not found on PATH. Install it or add its command-line launcher to PATH, then re-check this card.';
 
 export async function detectVSCodeBinary(opts: {
-  override?: string;
-  product?: VSCodeProduct;
   env?: NodeJS.ProcessEnv;
 }): Promise<VSCodeBinaryDetection> {
   const env = opts.env ?? process.env;
-  const overrideProduct = opts.product ?? productForPath(opts.override);
-  const candidates: Array<{ path: string | null; product: VSCodeProduct }> = opts.override
-    ? [{ path: opts.override, product: overrideProduct }]
-    : [
-        { path: which('code', env.PATH ?? '', env.PATHEXT), product: 'code' },
-        {
-          path: which('code-insiders', env.PATH ?? '', env.PATHEXT),
-          product: 'code-insiders',
-        },
-      ];
+  const candidates: Array<{ path: string | null; product: VSCodeProduct }> = [
+    { path: which('code', env.PATH ?? '', env.PATHEXT), product: 'code' },
+    {
+      path: which('code-insiders', env.PATH ?? '', env.PATHEXT),
+      product: 'code-insiders',
+    },
+  ];
   const candidate = candidates.find((entry) => entry.path);
-  if (!candidate?.path) return { installed: false, product: overrideProduct, error: NOT_FOUND };
+  if (!candidate?.path) return { installed: false, product: 'code', error: NOT_FOUND };
   try {
     return {
       installed: true,
@@ -48,8 +43,4 @@ export async function detectVSCodeBinary(opts: {
       }`,
     };
   }
-}
-
-function productForPath(path?: string): VSCodeProduct {
-  return path?.toLowerCase().includes('insider') ? 'code-insiders' : 'code';
 }

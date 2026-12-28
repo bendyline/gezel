@@ -82,12 +82,9 @@ function fileSignal(type: ProjectType, profile: LanguageProfile | null): number 
  * (highest first, then id-ascending for stability). Zero-score entries are
  * dropped. Pure.
  */
-export function scoreProjectTypes(
-  input: DetectInput,
-  types: ProjectType[] = PROJECT_TYPES,
-): ProjectTypeScore[] {
+export function scoreProjectTypes(input: DetectInput): ProjectTypeScore[] {
   const haystack = input.aboutText.toLowerCase();
-  const scored = types.map((t) => {
+  const scored = PROJECT_TYPES.map((t) => {
     const file = fileSignal(t, input.profile);
     const keyword = clamp01(countKeywordHits(t.detect.keywords, haystack) / KEYWORD_SATURATION);
     return { id: t.id, score: W_FILE * file + W_KEYWORD * keyword };

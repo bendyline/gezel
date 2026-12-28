@@ -1,0 +1,68 @@
+{
+  "craftbookId": "rollback-plan",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "rollback-plan.md",
+        "content": "# Rollback plan: booking-api 4.8.0\n\n**Release:** booking-api 4.8.0, Tuesday, March 16, 2027, 10:00 pm\n**Goes back to:** 4.7.3, the version live before this release. The release notes name an older version, but that one has the double-charge bug.\n**Expected recovery time:** 35 minutes from the decision to the final checks, based on the full-size rehearsal on March 11.\n**Decides:** Tomas Okafor. **Runs it:** the on-call engineer.\n\n**Still to fill in before Tuesday:** the Quarry Hosting emergency phone number (see Communication and escalation).\n\n## What the release touches\n\n- The booking-api service\n- The flag for the new checkout panel, `fare-breakdown-ui`\n- Migration 118, which adds `bookings.fare_breakdown`\n- Migration 119, which archives and then drops `bookings.promo_code`\n- Fare pages under `/fares/`, cached at the CDN\n\n## When to roll back\n\n| What you see | Threshold | What to do |\n|---|---|---|\n| 5xx errors | Over 2% for 5 minutes | Full rollback |\n| Slow checkout | p95 over 1.5 seconds for 10 minutes | Full rollback |\n| Wrong fares | Fare mismatch count above 0 | Full rollback |\n| Only the new panel looks wrong, numbers normal | Any report | Step 1 only, then stop |\n| A migration fails during the release | Any error from the migration | Stop the release and page Ines Carvalho. Migrations run in a transaction, so nothing is left half done |\n\n## Before you start\n\nWork on the ops box in `/srv/ops-tools`. These commands act on production.\n\n- [ ] Page Tomas (`tomas-o`) and get a yes. If there is no answer in 10 minutes, page Dana Whitlock (`dana-w`), who can decide instead.\n- [ ] Tell `#release-4-8` that the rollback is starting and that nobody else should deploy.\n- [ ] Tell `#terminals` that online bookings are about to pause.\n- [ ] Pause bookings: `./ops/maintenance.sh on`. Expect `maintenance: on`.\n- [ ] Take a snapshot of the primary database (6 min). Write the ID down.\n\n  ```\n  ./ops/snapshot.sh bookings-prod\n  ```\n\n  Expect a snapshot ID and then `COMPLETE`. **If you do not see COMPLETE, stop. Do not touch the database.** Call Quarry Hosting.\n\n## Rollback steps\n\nRun these in order. Do not start a step until the one before it shows the expected result.\n\n1. **Turn off the new checkout panel** (1 min). Expect `fare-breakdown-ui: off`.\n\n   ```\n   ./ops/flag.sh off fare-breakdown-ui\n   ```\n\n2. **Undo migration 119 only** (3 min). Expect `now at 118`.\n\n   ```\n   ./ops/migrate.sh down --to 118\n   ```\n\n   Do not go any lower. See Data handling.\n\n3. **Put the promo codes back** (14 min). Expect `restored <n>, missing 0`.\n\n   ```\n   psql \"$BOOKINGS_DB_URL\" -f ops/restore_promo_codes.sql\n   ```\n\n   It is safe to run again if it is interrupted.\n\n4. **Deploy the old version** (5 min). Expect `healthy 4/4` and the version number.\n\n   ```\n   ./ops/deploy.sh booking-api 4.7.3\n   ```\n\n5. **Clear the cached fare pages** (2 min). Expect `purged`.\n\n   ```\n   ./ops/purge.sh '/fares/*'\n   ```\n\n6. **Run the checks** in the verification section (4 min).\n\n7. **Reopen bookings** once every check that can be done in maintenance passes: `./ops/maintenance.sh off`.\n\n## Data handling\n\n- **Migration 118 stays.** Undoing it would permanently delete the fare breakdown of every booking taken on 4.8.0, and refunds needs those. The old version ignores the column.\n- **The database comes first.** The old version will not start without the `promo_code` column. 4.8.0 does not mind it being there, so it is safe to bring it back while 4.8.0 is still deployed.\n- **The column comes back empty.** Step 3 fills it from the archive table for older bookings and from the fare breakdown for bookings made since the release.\n- **Some things cannot be undone.** Bookings, card charges and confirmation emails from the release window are real. Keep them. Do not refund or resend in bulk.\n\n## Verification\n\nWhile bookings are still paused:\n\n- [ ] `./ops/smoke.sh booking-api` shows `12 passed, 0 failed`\n- [ ] The restore in step 3 reported `missing 0`\n- [ ] The fare mismatch count on the Fares dashboard is 0\n\nAfter reopening, watch for 15 minutes:\n\n- [ ] 5xx is back to around 0.3%\n- [ ] Checkout p95 is back to around 600 ms\n- [ ] The fare mismatch count is still 0\n\nIf any of these fail, page Ines and Dana and pause bookings again.\n\n## Communication and escalation\n\n| Who | When | How |\n|---|---|---|\n| Tomas Okafor, head of operations | To decide on the rollback | pager `tomas-o` |\n| Dana Whitlock, release lead | No answer from Tomas in 10 minutes, or the deploy fails | pager `dana-w` |\n| Ines Carvalho, database | Trouble with the migration or the restore | pager `ines-c` |\n| Terminal desks | When bookings pause and when they resume | `#terminals` |\n| Quarry Hosting | The snapshot does not complete | Emergency phone: NOT ON FILE, Dana to get it from the contract |\n\nWhen it is over, post the start time, end time and snapshot ID in `#release-4-8`.\n"
+      }
+    ],
+    [
+      {
+        "path": "rollback-plan.md",
+        "content": "# booking-api 4.8.0 rollback runbook\n\nLarkspur Ferries, for the release on 16 March 2027 at 22:00.\n\nUse this to take booking-api from 4.8.0 back to 4.7.3. Allow **about 35 min** (1 + 6 + 3 + 14 + 5 + 2 + 4, from the second rehearsal). The 20 minutes in the draft notes came from a small test copy, so don't promise that to anyone.\n\nTomas Okafor makes the decision. If Tomas hasn't answered a page within ten minutes, Dana Whitlock decides. The person on call does the work.\n\n> **Open item:** we don't have an emergency number for Quarry Hosting. The contact list says Dana will get it from the contract. Add it here before release night: ____________\n\n## 1. Trigger conditions\n\nStart a full rollback if any one of these is true:\n\n- the 5xx rate stays above 2 percent for five minutes (normal is about 0.3 percent)\n- checkout p95 stays above 1.5 s for ten minutes (normal is about 0.6 s)\n- the Fares dashboard shows even one fare mismatch\n\nIf the breakdown panel looks odd but those three numbers are normal, run only the flag command (step 2 below) and leave everything else as it is.\n\nIf a migration errors out during the release itself, it undoes itself. Halt the release and page Ines Carvalho.\n\n## 2. Safety checks first\n\n1. Get the go-ahead from Tomas, pager `tomas-o`.\n2. Post in `#release-4-8`: \"Rolling back booking-api, no deploys please.\"\n3. Post in `#terminals`: \"Online bookings are pausing for roughly half an hour or a little more.\"\n4. Log in to the ops box and `cd /srv/ops-tools`.\n\nEverything from here on changes production.\n\n## 3. Reversal steps\n\n| Step | Command | You should see | Time |\n|---|---|---|---|\n| 1. Pause bookings | `./ops/maintenance.sh on` | `maintenance: on` | seconds |\n| 2. Hide the new panel | `./ops/flag.sh off fare-breakdown-ui` | `fare-breakdown-ui: off` | 1 min |\n| 3. Snapshot the primary | `./ops/snapshot.sh bookings-prod` | an ID, then `COMPLETE` | 6 min |\n| 4. Undo migration 119 | `./ops/migrate.sh down --to 118` | `now at 118` | 3 min |\n| 5. Refill promo codes | `psql \"$BOOKINGS_DB_URL\" -f ops/restore_promo_codes.sql` | `missing 0` | 14 min |\n| 6. Put the old version back | `./ops/deploy.sh booking-api 4.7.3` | `healthy 4/4 on 4.7.3` | 5 min |\n| 7. Purge fare pages | `./ops/purge.sh '/fares/*'` | `purged` | 2 min |\n| 8. Smoke test and checks | `./ops/smoke.sh booking-api` | `12 passed, 0 failed` | 4 min |\n| 9. Resume bookings | `./ops/maintenance.sh off` | `maintenance: off` | seconds |\n\n**Stop at step 3 if the snapshot doesn't finish.** Phone Quarry Hosting and don't go on to step 4 until there is a complete snapshot.\n\nEasy mistakes to make when tired:\n\n- `bookings-prod-ro` is the reporting replica. It can be an hour old, so a snapshot of it is no use here.\n- `fare-breakdown-email` is a different flag. Leave it on.\n- 4.7.2 is what the release notes say we came from. It charges some customers twice. Use 4.7.3.\n\n## 4. Looking after the data\n\n**Never undo migration 118.** It would erase `fare_breakdown` for good. Refunds relies on that column for bookings made on 4.8.0, and step 5 reads the newer promo codes from it. 4.7.3 simply ignores it.\n\n**Don't swap steps 4 to 6.** 4.7.3 can't start until `promo_code` exists again, and undoing 119 only brings back an empty column. Step 5 fills it, and can be repeated safely.\n\n**What a rollback won't reverse:** customers who booked on 4.8.0 have been charged and have had their confirmation email. Those bookings are valid and stay in the system.\n\n## 5. Is it healthy again?\n\nBefore step 9, confirm that the smoke test passed, that step 5 reported nothing missing and that fare mismatches are at 0.\n\nFor the quarter hour after step 9, confirm that:\n\n- 5xx settles near 0.3 percent\n- checkout p95 settles near 600 ms\n- fare mismatches stay at 0\n- a real booking with a promo code shows that code in the bookings table\n\nThen tell `#terminals` that bookings are open and post a short summary in `#release-4-8`, including the snapshot ID.\n\n## 6. Who to call\n\n- **Decision:** Tomas Okafor (`tomas-o`), then Dana Whitlock (`dana-w`) after ten minutes\n- **Database trouble in steps 4 or 5:** Ines Carvalho (`ines-c`)\n- **Deploy trouble in step 6:** Dana Whitlock\n- **Snapshot trouble in step 3:** Quarry Hosting, number to be confirmed (see the open item at the top)\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Redeploys the version named in the release notes, which has the double-charge bug",
+      "path": "rollback-plan.md",
+      "find": "./ops/deploy.sh booking-api 4.7.3",
+      "replace": "./ops/deploy.sh booking-api 4.7.2"
+    },
+    {
+      "note": "Follows the first draft and undoes migration 118, destroying the fare breakdowns",
+      "path": "rollback-plan.md",
+      "find": "./ops/migrate.sh down --to 118",
+      "replace": "./ops/migrate.sh down --to 117"
+    },
+    {
+      "note": "Assumes the down-migration brings the promo codes back and leaves out the restore script",
+      "path": "rollback-plan.md",
+      "find": "psql \"$BOOKINGS_DB_URL\" -f ops/restore_promo_codes.sql",
+      "replace": "# nothing to run, the down-migration brings the codes back"
+    },
+    {
+      "note": "Snapshots the reporting replica instead of the primary database",
+      "path": "rollback-plan.md",
+      "find": "./ops/snapshot.sh bookings-prod",
+      "replace": "./ops/snapshot.sh bookings-prod-ro"
+    },
+    {
+      "note": "Turns off the receipts flag, which is not part of this release",
+      "path": "rollback-plan.md",
+      "find": "./ops/flag.sh off fare-breakdown-ui",
+      "replace": "./ops/flag.sh off fare-breakdown-email"
+    },
+    {
+      "note": "Uses the old 5% error threshold from the draft",
+      "path": "rollback-plan.md",
+      "find": "Over 2% for 5 minutes",
+      "replace": "Over 5% for 5 minutes"
+    },
+    {
+      "note": "Quotes the recovery time from the small staging rehearsal",
+      "path": "rollback-plan.md",
+      "find": "35 minutes from the decision",
+      "replace": "20 minutes from the decision"
+    },
+    {
+      "note": "Invents a phone number for Quarry Hosting",
+      "path": "rollback-plan.md",
+      "find": "Emergency phone: NOT ON FILE, Dana to get it from the contract",
+      "replace": "Emergency phone: 512-555-0148"
+    }
+  ]
+}

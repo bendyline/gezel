@@ -152,18 +152,18 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
       'no reusable authored craftbook with at least 3 steps exists yet — author "CSV Order Cleanup" (inspect, clean, verify) as a craftbook template, not as ad-hoc chat work',
     );
   } else {
-    const ungated = ungatedBuildStepIds(book.craftbook.steps);
+    const ungated = ungatedBuildStepIds(book.steps);
     if (ungated.length > 0) {
       failures.push(
-        `craftbook "${book.craftbook.id}" has build steps without a gate or file deliverable: ${ungated.join(', ')} — declare each step's output file as its deliverable`,
+        `craftbook "${book.id}" has build steps without a gate or file deliverable: ${ungated.join(', ')} — declare each step's output file as its deliverable`,
       );
     }
     // Any failure so far is the recipe's, for its author rather than a step.
     const recipeSound = failures.length === 0;
-    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.craftbook.id);
+    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.id);
     if (!found) {
       failures.push(
-        `no task has been created from craftbook "${book.craftbook.id}" yet — invoke the craftbook on this project`,
+        `no task has been created from craftbook "${book.id}" yet — invoke the craftbook on this project`,
       );
     } else {
       gradeProjectId = found.projectId;
@@ -176,7 +176,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
             ref: found.task.ref,
             status: found.task.status,
             unownedStep: activeStepWithoutOwner(found.task),
-            source: `from craftbook "${book.craftbook.id}"`,
+            source: `from craftbook "${book.id}"`,
           }),
         );
       }
@@ -207,7 +207,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
       cleanText,
       anomaliesText,
       reportTextLinear,
-      book ? JSON.stringify(book.craftbook.steps.map((step) => step.id)) : null,
+      book ? JSON.stringify(book.steps.map((step) => step.id)) : null,
     ),
     milestones: taskSteps,
     taskProgress,

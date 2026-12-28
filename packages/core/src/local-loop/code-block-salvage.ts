@@ -133,7 +133,6 @@ export function salvageCodeBlocks(text: string): SalvagedCodeBlock[] {
   // OR end-of-string (unterminated block).
   const fenceRe = /(?:^|\n)([`~]{3,})([a-zA-Z0-9_+-]+)?[ \t]*\n([\s\S]*?)(?:\n\1[ \t]*(?=\n|$)|$)/g;
   const blocks: SalvagedCodeBlock[] = [];
-  let lastIdx = 0;
   let m: RegExpExecArray | null = fenceRe.exec(text);
   while (m !== null) {
     const lang = (m[2] ?? '').trim();
@@ -164,10 +163,8 @@ export function salvageCodeBlocks(text: string): SalvagedCodeBlock[] {
         blocks.push({ filename, lang, content });
       }
     }
-    lastIdx = m.index + m[0].length;
     m = fenceRe.exec(text);
   }
-  void lastIdx;
   // Overwriting a `.html` target needs a COMPLETE document. A bare
   // fragment — a `<script>` body, a JS snippet, a partial markup chunk —
   // is rejected by the source-write-guard ("Refusing to replace … with a
@@ -320,17 +317,18 @@ export function inlineCompanionAssets(blocks: SalvagedCodeBlock[]): SalvagedCode
 
 function inlineScriptBlock(html: string, filename: string, script: string): string {
   const escaped = escapeRegExp(filename);
+  const inlined = `<script>\n${script.trim()}\n</script>`;
   const srcTag = new RegExp(
     `<script\\b([^>]*)\\bsrc=["'](?:\\.\\/)?${escaped}["']([^>]*)>\\s*<\\/script>`,
     'i',
   );
   if (srcTag.test(html)) {
-    return html.replace(srcTag, `<script>\n${script.trim()}\n</script>`);
+    return html.replace(srcTag, () => inlined);
   }
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `<script>\n${script.trim()}\n</script>\n</body>`);
+    return html.replace(/<\/body>/i, () => `${inlined}\n</body>`);
   }
-  return `${html.trim()}\n<script>\n${script.trim()}\n</script>`;
+  return `${html.trim()}\n${inlined}`;
 }
 
 function escapeRegExp(value: string): string {

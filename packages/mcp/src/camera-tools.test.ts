@@ -119,6 +119,7 @@ describe('registerCameraTools', () => {
           condition: { kind: 'subject', subjects: ['person', 'dog'] },
           actions: [{ kind: 'sound', clip: 'chime' }, { kind: 'push' }],
         }),
+        lookout({ id: 'd', condition: { kind: 'opportunities' } }),
       ],
     }));
     const { call } = setup({ listLookouts });
@@ -127,8 +128,8 @@ describe('registerCameraTools', () => {
 
     expect(listLookouts).toHaveBeenCalledWith('p1');
     expect(result.structuredContent).toMatchObject({
-      summary: '3 lookouts (all paused by the person).',
-      count: 3,
+      summary: '4 lookouts (all paused by the person).',
+      count: 4,
       items: [
         {
           id: 'a',
@@ -139,6 +140,7 @@ describe('registerCameraTools', () => {
         },
         { id: 'b', status: 'off', watchesFor: 'anything moving' },
         { id: 'c', status: 'proposed', watchesFor: 'person, dog', actions: ['sound', 'push'] },
+        { id: 'd', watchesFor: 'new discussions worth reviewing' },
       ],
     });
   });

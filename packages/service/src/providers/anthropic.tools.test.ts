@@ -570,6 +570,47 @@ describe('Anthropic checkpoint and loop budgets', () => {
     expect(count).toBe(15);
   });
 
+  it('answers a call the output limit cut off, so the next message is accepted', async () => {
+    const requests: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    const cutOff = toolUseStream('toolu_cut', 'write_file', { path: 'a.html' })
+      .filter((event) => (event as { type: string }).type !== 'content_block_stop')
+      .map((event) =>
+        (event as { type: string }).type === 'message_delta'
+          ? { type: 'message_delta', delta: { stop_reason: 'max_tokens' } }
+          : event,
+      );
+    const session = await makeSession([], {
+      anthropic: stubAnthropicTurns([cutOff, textStream('Shorter now.')], (req) =>
+        requests.push(structuredClone(req) as (typeof requests)[number]),
+      ),
+    });
+
+    await session.sendAndWait('Write the page');
+    await expect(session.sendAndWait('Go on')).resolves.toBe('Shorter now.');
+
+    expect(requests[1]!.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'user',
+    ]);
+    expect(requests[1]!.messages[2]!.content).toEqual([
+      expect.objectContaining({ type: 'tool_result', tool_use_id: 'toolu_cut', is_error: true }),
+    ]);
+  });
+
+  it('leaves an empty reply out of the transcript, since the API refuses empty text', async () => {
+    const requests: Array<{ messages: Array<{ role: string }> }> = [];
+    const session = await makeSession([], {
+      anthropic: stubAnthropicTurns([textStream(''), textStream('Here.')], (req) =>
+        requests.push(structuredClone(req) as (typeof requests)[number]),
+      ),
+    });
+    await session.sendAndWait('Hello');
+    await expect(session.sendAndWait('Are you there?')).resolves.toBe('Here.');
+    expect(requests[1]!.messages.map((message) => message.role)).toEqual(['user', 'user']);
+  });
+
   it('still stops at the absolute round limit', async () => {
     const { CLOUD_TOOL_ROUND_LIMIT } = await import('./cloud-tool-limits.js');
     const bridges = await emptyBridge();

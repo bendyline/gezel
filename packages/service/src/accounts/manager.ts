@@ -132,7 +132,7 @@ export class AccountManager {
   private readonly scrypt: ScryptParams;
   private readonly accountsPath: string;
   private readonly sessionsPath: string;
-  private setupCode: { normalized: string; display: string; expiresAt: number } | null = null;
+  private setupCode: { normalized: string; expiresAt: number } | null = null;
   private readonly failureLoggedAt = new Map<string, number>();
   private chain: Promise<void> = Promise.resolve();
   private flushTimer: NodeJS.Timeout | null = null;
@@ -243,7 +243,6 @@ export class AccountManager {
     const display = newSetupCode();
     this.setupCode = {
       normalized: normalizeSetupCode(display),
-      display,
       expiresAt: this.now() + SETUP_CODE_TTL_MS,
     };
     return display;

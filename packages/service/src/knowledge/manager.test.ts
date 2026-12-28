@@ -465,24 +465,19 @@ describe('KnowledgeManager — per-profile query embedding', () => {
     }
 
     /** Search 'Shellac' with the vector arm steered at dovetails, under a given floor. */
-    async function steeredSearch(floor: number | null | 'default') {
+    async function steeredSearch(floor: number | null) {
       const input = await dovetailsEmbedInput();
-      const manager =
-        floor === 'default'
-          ? profileManager
-          : new KnowledgeManager({
-              home: profileHome,
-              host: await createInProcessCatalogHost(),
-              embedQueryForProfile: async () => testHashVector(input),
-              vectorFloors: { floorFor: () => floor },
-            });
-      if (manager !== profileManager) await manager.start();
-      embedOverride = () => testHashVector(input);
+      const manager = new KnowledgeManager({
+        home: profileHome,
+        host: await createInProcessCatalogHost(),
+        embedQueryForProfile: async () => testHashVector(input),
+        vectorFloors: { floorFor: () => floor },
+      });
+      await manager.start();
       try {
         return await manager.searchUnified('Shellac', { vector: null, maxResults: 5 });
       } finally {
-        embedOverride = null;
-        if (manager !== profileManager) await manager.stop();
+        await manager.stop();
       }
     }
 

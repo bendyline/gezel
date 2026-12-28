@@ -1,6 +1,7 @@
 import { appendFile, copyFile, mkdir, readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import {
   type ExternalFolders,
   gezelMemoriesDir,
@@ -78,8 +79,10 @@ export class MemoryStore {
   }
 
   async readMemoryDay(scope: MemoryScope, id: string, day: string): Promise<string> {
+    const file = safeJoin(this.memoryDir(scope, id), `${day}.md`);
+    if (!file) return '';
     try {
-      return await readFile(join(this.memoryDir(scope, id), `${day}.md`), 'utf8');
+      return await readFile(file, 'utf8');
     } catch {
       return '';
     }

@@ -172,6 +172,7 @@ const ARTIFACT_SURFACE_TOOLS = new Set([
   'read_artifacts',
   'grep_artifact',
   'write_artifact',
+  'replace_in_artifact',
   'copy_artifact_to_workspace',
 ]);
 
@@ -209,6 +210,7 @@ function renderWorkspaceArtifactGuidance(
   if (names.has('read_artifact')) artifactOps.push('`read_artifact`');
   if (names.has('read_artifacts')) artifactOps.push('`read_artifacts`');
   if (names.has('write_artifact')) artifactOps.push('`write_artifact`');
+  if (names.has('replace_in_artifact')) artifactOps.push('`replace_in_artifact`');
   if (names.has('grep_artifact')) artifactOps.push('`grep_artifact`');
   const artifactPhrase = artifactOps.length > 0 ? artifactOps.join(' / ') : 'artifact tools';
   const writeArtifactWarning = names.has('write_artifact')

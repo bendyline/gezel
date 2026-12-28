@@ -1,4 +1,11 @@
-import type { CraftbookContract, TaskCraftbook } from '@bendyline/gezel';
+import {
+  type CraftbookContract,
+  type TaskCraftbook,
+  getLogLevel,
+  getLogSink,
+  setLogLevel,
+  setLogSink,
+} from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
 import { type ExecutionModeResolution, applyExecutionMode } from './execution-mode.js';
 
@@ -274,5 +281,35 @@ describe('applyExecutionMode under Efficiency mode', () => {
     );
     expect(fallback.strategy).toBe('stepwise');
     expect(fallback.modelRoute).toBeUndefined();
+  });
+
+  it('warns about a contract that cannot be used, not about a plan that never had one', async () => {
+    const levels: string[] = [];
+    const previous = getLogSink();
+    const previousLevel = getLogLevel();
+    // CI runs at `warn`, which would drop the info line before the sink.
+    setLogLevel('info');
+    setLogSink((record) => {
+      if (record.line.includes(' runs stepwise: ')) levels.push(record.level);
+    });
+    const run = (contract: CraftbookContract | undefined) =>
+      applyExecutionMode(
+        resolveTo({ mode: 'generalist', strategy: 'outcome', fallback: 'stepwise' }),
+        {
+          projectId: 'p',
+          ref: 'p/1',
+          craftbook: book({ contract }),
+          requested: 'auto',
+          now: NOW,
+        },
+      );
+    try {
+      await run(undefined);
+      await run({ ...CONTRACT, criteria: [] });
+    } finally {
+      setLogSink(previous);
+      setLogLevel(previousLevel);
+    }
+    expect(levels).toEqual(['info', 'warn']);
   });
 });

@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { Task } from '@bendyline/gezel';
 import { CodeReviewManifestSchema } from '@bendyline/gezel';
 import { projectCodeReviewsFile } from '@bendyline/gezel/paths';
@@ -9,6 +9,19 @@ import { Store } from '../fs/store.js';
 import type { GitManager, GitReviewSnapshot } from './manager.js';
 import { CodeReviewManager, ReviewInProgressError } from './reviews.js';
 
+const { busy } = vi.hoisted(() => ({ busy: { path: '' } }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readFile: async (...args: Parameters<typeof fs.readFile>) => {
+      if (busy.path && args[0] === busy.path) {
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      }
+      return fs.readFile(...args);
+    },
+  };
+});
 vi.mock('./review-task.js', () => ({
   createReviewTask: vi.fn(),
 }));
@@ -136,6 +149,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  busy.path = '';
   await rm(home, { recursive: true, force: true });
 });
 
@@ -213,6 +227,41 @@ describe('CodeReviewManager settle + cancel', () => {
   });
 });
 
+describe('CodeReviewManager and a file it cannot read', () => {
+  const file = () => projectCodeReviewsFile(home, projectId);
+
+  it('starts no review over a list another program has open', async () => {
+    const first = await manager.start(await project(), 'commit');
+    const before = await readFile(file(), 'utf8');
+
+    busy.path = file();
+    await expect(manager.start(await project(), 'pr')).rejects.toThrow(/could not open/);
+    busy.path = '';
+
+    expect(await readFile(file(), 'utf8')).toBe(before);
+    expect((await manager.list(projectId)).map((r) => r.id)).toEqual([first.id]);
+  });
+
+  it('keeps a damaged list beside the new one', async () => {
+    await writeFile(file(), '{"version":1,"reviews":[{"id"');
+    const record = await manager.start(await project(), 'commit');
+    expect((await manager.list(projectId)).map((r) => r.id)).toEqual([record.id]);
+
+    const dir = dirname(file());
+    const kept = (await readdir(dir)).filter((name) => name.includes('.corrupt-'));
+    expect(kept).toHaveLength(1);
+    expect(await readFile(join(dir, kept[0]!), 'utf8')).toBe('{"version":1,"reviews":[{"id"');
+  });
+
+  it('saves back a review it does not understand', async () => {
+    const later = { id: 'later', kind: 'a-kind-added-later' };
+    await writeFile(file(), JSON.stringify({ version: 1, reviews: [later] }));
+    const record = await manager.start(await project(), 'commit');
+    expect((await manager.list(projectId)).map((r) => r.id)).toEqual([record.id]);
+    expect(JSON.parse(await readFile(file(), 'utf8')).reviews).toContainEqual(later);
+  });
+});
+
 describe('CodeReviewManager reconcile', () => {
   it('marks a running record whose task vanished as error', async () => {
     const record = await manager.start(await project(), 'commit');
@@ -220,6 +269,13 @@ describe('CodeReviewManager reconcile', () => {
     const all = await manager.list(projectId);
     expect(all[0]?.status).toBe('error');
     expect(all[0]?.error).toContain('deleted');
+  });
+
+  it('leaves a running record alone while its task would not open', async () => {
+    await manager.start(await project(), 'commit');
+    vi.mocked(tasks.getByRef).mockRejectedValueOnce(new Error('EBUSY: resource busy or locked'));
+    expect((await manager.list(projectId))[0]?.status).toBe('running');
+    expect((await manager.list(projectId))[0]?.error).toBeUndefined();
   });
 
   it('settles a running record whose task finished while we were down', async () => {

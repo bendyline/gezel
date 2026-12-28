@@ -393,6 +393,36 @@ describe('SourceWriteGuard', () => {
     expect(verdict).toEqual({ kind: 'allow' });
   });
 
+  it('allows a module shell that also carries an import map', async () => {
+    const existing = `<!doctype html><html><body><script>${'const filler = 1;\n'.repeat(500)}</script></body></html>`;
+    const content = [
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Game</title>',
+      '<script type="importmap">',
+      '{ "imports": { "three": "https://unpkg.com/three/build/three.module.js" } }',
+      '</script></head><body><div id="app"></div>',
+      '<script type="module" src="./src/main.js"></script></body></html>',
+    ].join('\n');
+    const verdict = await SourceWriteGuard.preProcess?.(
+      'write_file',
+      { path: 'index.html', content },
+      ctx(existing),
+    );
+
+    expect(verdict).toEqual({ kind: 'allow' });
+  });
+
+  it('never puts a JavaScript fragment inside an import map', async () => {
+    const existing =
+      '<!doctype html><html><head><script type="importmap">{ "imports": {} }</script></head><body></body></html>';
+    const verdict = await SourceWriteGuard.preProcess?.(
+      'write_file',
+      { path: 'index.html', content: 'const app = document.querySelector("#app");' },
+      ctx(existing),
+    );
+
+    expect(verdict?.kind).toBe('reject');
+  });
+
   it('allows substantial concise rewrites of bloated HTML apps', async () => {
     const existing = `<!doctype html><html><body><main><h1>Launch Board</h1></main><script>${Array.from(
       { length: 800 },
@@ -516,6 +546,46 @@ export interface CreateUserInput {
         content: '<!doctype html><html><body><script>function play() { }</script></body></html>',
       },
     });
+  });
+
+  it('releases closing braces from a final comment in a module script', async () => {
+    const page = (end: string) =>
+      `<!doctype html><html><body><script type="module">import { go } from './go.js'; export function play() { go(); ${end}</script></body></html>`;
+    const verdict = await SourceWriteGuard.preProcess?.(
+      'write_file',
+      { path: 'index.html', content: page('// TODO fill this in }') },
+      ctx(),
+    );
+
+    expect(verdict).toMatchObject({ kind: 'allow', args: { content: page('}') } });
+  });
+
+  it.each([
+    [
+      'an import map',
+      '<script type="importmap">{"imports":{"three":"https://unpkg.com/three/build/three.module.js"}}</script>',
+    ],
+    [
+      'a JSON block',
+      '<script type="application/ld+json">{"@context":"https://schema.org"}</script>',
+    ],
+    [
+      'a script that parses',
+      '<script>fetch("https://api.example.com/x").then((d) => { show(d) })</script>',
+    ],
+    [
+      'a module that parses',
+      '<script type="module">import * as T from "https://esm.sh/three"; load("https://example.com/a", { ok: [1] })</script>',
+    ],
+  ])('keeps the web address on the last line of %s', async (_name, script) => {
+    const content = `<!doctype html><html><body>${script}</body></html>`;
+    const verdict = await SourceWriteGuard.preProcess?.(
+      'write_file',
+      { path: 'index.html', content },
+      ctx(),
+    );
+
+    expect(verdict).toEqual({ kind: 'allow' });
   });
 
   it('normalizes an incomplete final html closing tag', async () => {

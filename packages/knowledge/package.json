@@ -51,8 +51,7 @@
     "@bendyline/gezk": "workspace:*",
     "yaml": "^2.9.0",
     "yauzl": "^3.4.0",
-    "yazl": "^3.3.1",
-    "zod": "4.6.7"
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "@huggingface/transformers": "^4.3.1",

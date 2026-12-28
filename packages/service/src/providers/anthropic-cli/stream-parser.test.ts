@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStreamLine, parseStreamLines } from './stream-parser.js';
+import { parseStreamLine } from './stream-parser.js';
 
 describe('parseStreamLine — system init', () => {
   it('captures session id and model', () => {
@@ -268,21 +268,6 @@ describe('parseStreamLine — robustness', () => {
   it('returns unknown for events with new types', () => {
     const ev = parseStreamLine(JSON.stringify({ type: 'partial_assistant', foo: 'bar' }));
     expect(ev).toEqual({ kind: 'unknown', type: 'partial_assistant' });
-  });
-
-  it('parseStreamLines drops nulls and preserves order', () => {
-    const lines = [
-      JSON.stringify({ type: 'system', subtype: 'init', session_id: 'sid' }),
-      '',
-      JSON.stringify({
-        type: 'assistant',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
-      }),
-    ];
-    const events = parseStreamLines(lines);
-    expect(events).toHaveLength(2);
-    expect(events[0]?.kind).toBe('session-init');
-    expect(events[1]?.kind).toBe('text-delta');
   });
 });
 

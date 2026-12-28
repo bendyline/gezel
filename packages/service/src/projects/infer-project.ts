@@ -18,7 +18,6 @@ import {
   type InferProjectForPathRequest,
   type InferProjectForPathResponse,
   type InferencePlatform,
-  type InferencePolicy,
   KeyedLock,
   type Project,
   type ProjectDetail,
@@ -86,12 +85,10 @@ export interface InferProjectDeps {
   history?: HistoryManager;
   // Test seams. Production passes none of these; the daemon's own view of
   // the machine is the only authority, never a client-supplied home.
-  platform?: NodeJS.Platform;
   homedir?: string;
   env?: NodeJS.ProcessEnv;
   tmpdir?: string;
   tempRoots?: string[];
-  policy?: Partial<InferencePolicy>;
 }
 
 /** One creation at a time per folder, so two documents opened together share a project. */
@@ -147,7 +144,7 @@ interface MachineView {
 }
 
 async function machineView(deps: InferProjectDeps): Promise<MachineView> {
-  const platform = toInferencePlatform(deps.platform ?? process.platform);
+  const platform = toInferencePlatform(process.platform);
   const env = deps.env ?? process.env;
   const home = await realpathOrSelf(deps.homedir ?? osHomedir());
   let userDirs: string | null = null;
@@ -318,7 +315,6 @@ export async function inferProjectForPath(
       ctx: view.ctx,
       wellKnown: await existingWellKnownFolders(view),
       existing,
-      policy: deps.policy,
     },
     realFsProbe(),
   );

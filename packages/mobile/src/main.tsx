@@ -3,6 +3,7 @@ import { Capacitor, SystemBarType, SystemBars, SystemBarsStyle } from '@capacito
 import { version } from '../../core/package.json';
 import { ProductModelSettings } from './ProductModelSettings.js';
 import { createBrowserHost } from './browser-host.js';
+import { createMobileCompute } from './compute.js';
 import { createOfflineHtmlPreview } from './html-preview.js';
 import { createNativeHost, isNativeHost } from './native.js';
 import { createNativeNotifications } from './notifications.js';
@@ -65,6 +66,7 @@ async function boot() {
   );
   const service = new PortableProductService(store, host.inference, token, {
     documents: { run: (...args) => documents().then((host) => host.run(...args)) },
+    compute: createMobileCompute(),
     htmlPreview,
     pageLibraries: await pageLibraryLinesLoad.catch(() => []),
     speech: host.speech,

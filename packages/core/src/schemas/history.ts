@@ -371,10 +371,10 @@ const HistoryEventKinds = [
   'copilot.builtin.denied',
   /**
    * A named credential (e.g. `github.token`) was resolved by the
-   * CredentialRegistry for a script run or MCP tool invocation. Emit
+   * CredentialRegistry for a script run. Emit
    * enough detail for "what has this token been used for?" audits —
    * the credential name, the project that requested it, and the
-   * triggering script/session. Never the value.
+   * triggering script. Never the value.
    */
   'credential.used',
   /**

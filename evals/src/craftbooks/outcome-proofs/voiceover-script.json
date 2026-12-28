@@ -1,0 +1,68 @@
+{
+  "craftbookId": "voiceover-script",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "voiceover-script.md",
+        "content": "# Loughran Tool Library: Opening Video Voiceover\n\n**For:** renters and first-time homeowners, in their seats before the movie\n**Voice:** a friendly neighbor with a dry sense of humor. Relaxed, never salesy.\n**Pace:** about 150 words per minute\n\n**How to read it:** [beat] is a quick breath. [pause] is a full second. Lean on words in *asterisks*. Anything in (parentheses) shows how to say the word before it, so don't read it aloud.\n\n---\n\n## [0:00-0:08] HOOK\n\n_Tone: deadpan, like you're admitting something._\n\nYou need a drill. [beat]\n\nFor *one* shelf. On *one* afternoon.\n\nSo why buy it, [beat] when you can *borrow* it?\n\n_Words: 19. Running count: 19._\n\n## [0:08-0:21] MEET THE LIBRARY\n\n_Tone: warm and easy. Let the short lines bounce._\n\nMeet the Loughran (LOCK-ran) Tool Library. [pause]\n\nIt works like any library.\n\nYou pick a tool. You take it home. You bring it back. [beat]\n\nNo shed. No clutter. No *big bill* at the hardware store.\n\n_Words: 33. Running count: 52._\n\n## [0:21-0:34] ON THE SHELVES\n\n_Tone: a little proud. Give each tool its own moment._\n\nOn day one, you can choose from *two hundred fourteen* tools. [pause]\n\nDrills. Saws. Sanders. Ladders.\n\nRakes for the yard. Wrenches for the sink. [beat]\n\nAnd a volunteer to show you how they work.\n\n_Words: 32. Running count: 84._\n\n## [0:34-0:41] THE PRICE\n\n_Tone: matter-of-fact. The number does the work._\n\nAnd the price? [beat]\n\n*Three dollars* a month. [pause]\n\nThat's it. Borrow as often as you like.\n\n_Words: 15. Running count: 99._\n\n## [0:41-1:00] CALL TO ACTION\n\n_Tone: clear and unhurried on the details, then a smile at the end._\n\nWe open Saturday, *March twentieth*, at nine in the morning.\n\nFind us in the old fire station on Mercer *Lane*. [beat]\n\nAfter that, we're here every Saturday, nine to one.\n\nSo before you buy it, [pause] *borrow* it.\n\nCome see us on opening day, and bring your project list.\n\n_Words: 47. Running count: 146._\n\n---\n\n**Total word count:** 146\n**Estimated runtime:** 58 seconds\n\n## Notes for Priya\n\n- The tool count covers only the items marked ready on Theo's list. It skips everything in repair or on hold.\n- For the price, I took the new yearly fee and divided it by twelve.\n- Sunday hours: Theo's email says you'll open Sundays but gives no times, so Walt doesn't mention them. Send me the times and I'll work in a line.\n"
+      }
+    ],
+    [
+      {
+        "path": "voiceover-script.md",
+        "content": "# \"Borrow It\" (cinema spot, 60 seconds)\n\nRead by Walt. Think of someone leaning on the fence, chatting to the new people next door.\n\n| Mark | What it means |\n|---|---|\n| [beat] | short breath |\n| [pause] | one full second |\n| CAPS | press on this word |\n\n| Name | Say it like this |\n|---|---|\n| Loughran | **LOCK**-run (starts like \"lock\", never \"law\") |\n| Pellam | PELL-um |\n\n### 1. Hook — 7 seconds\n\n*Tone: sympathetic, slightly amused*\n\n> There's a hole in your wall. [beat]\n> There's a shelf on your floor. [beat]\n> And you don't own a DRILL.\n\n18 words (18 so far)\n\n### 2. The idea — 12 seconds\n\n*Tone: brighter, good news coming*\n\n> Good news, Pellam Falls. [pause]\n> You don't HAVE to.\n> The Loughran Tool Library lends tools the way a library lends books.\n> Take one home. Fix the thing. Bring it back.\n\n29 words (47 so far)\n\n### 3. The tools — 11 seconds\n\n*Tone: reassuring*\n\n> We've got two hundred and FOURTEEN tools ready to go. [beat]\n> Saws. Sanders. Ladders. Garden gear.\n> Never used one before? [beat] That's fine.\n> Our volunteers will show you how.\n\n27 words (74 so far)\n\n### 4. The cost — 6 seconds\n\n*Tone: as if you can't quite believe it yourself*\n\n> Membership works out to THREE dollars a month. [pause]\n> Three.\n> Borrow as often as you need.\n\n15 words (89 so far)\n\n### 5. When and where — 14 seconds\n\n*Tone: slow down, people are remembering this*\n\n> Our doors open at nine a.m. on Saturday, the twentieth of March. [beat]\n> You'll find us at the old fire station. [beat]\n> That's on Mercer LANE.\n> From then on, we're open Saturdays, from nine until one.\n\n34 words (123 so far)\n\n### 6. Call to action — 9 seconds\n\n*Tone: warm, finish on a smile*\n\n> So leave the drill at the store. [pause]\n> Keep the money in your pocket.\n> Come down on opening day, and BORROW your first tool.\n\n23 words (146 in all)\n\n### Totals\n\n| | |\n|---|---|\n| Word count | 146 |\n| Estimated runtime | 59 seconds |\n\n### Still need from you\n\n1. **What are the Sunday times?** Theo is short of volunteers and hasn't set them. The script sticks to Saturday for now, and there's only room for a few extra words.\n\n### Where the numbers come from\n\n- Opening day is 3/20/27, from your February 2 email. The brief's March 13 is out of date.\n- $36 a year ÷ 12 = $3.00 a month. The brief had the old $48 fee.\n- 38 + 27 + 64 + 52 + 9 + 24 = 214 tools marked \"ready\". The other 22 won't be fixed or checked in time.\n- The brief said Mercer Street, but you corrected that to Mercer Lane.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the opening date from the January brief",
+      "path": "voiceover-script.md",
+      "find": "We open Saturday, *March twentieth*, at nine in the morning.",
+      "replace": "We open Saturday, *March thirteenth*, at nine in the morning."
+    },
+    {
+      "note": "Works out the monthly price from the old $48 fee",
+      "path": "voiceover-script.md",
+      "find": "*Three dollars* a month. [pause]",
+      "replace": "*Four dollars* a month. [pause]"
+    },
+    {
+      "note": "Adds up every row, including tools in repair and on hold",
+      "path": "voiceover-script.md",
+      "find": "*two hundred fourteen* tools",
+      "replace": "*two hundred thirty-six* tools"
+    },
+    {
+      "note": "Sends people to the board's hall on Mercer Street",
+      "path": "voiceover-script.md",
+      "find": "the old fire station on Mercer *Lane*.",
+      "replace": "the old fire station on Mercer *Street*."
+    },
+    {
+      "note": "Keeps the pronunciation the family says is wrong",
+      "path": "voiceover-script.md",
+      "find": "Loughran (LOCK-ran) Tool Library",
+      "replace": "Loughran (LAW-ran) Tool Library"
+    },
+    {
+      "note": "Invents Sunday hours instead of flagging the gap",
+      "path": "voiceover-script.md",
+      "find": "- Sunday hours: Theo's email says you'll open Sundays but gives no times, so Walt doesn't mention them. Send me the times and I'll work in a line.",
+      "replace": "- Sunday hours: you'll be open ten to two on Sundays, which can go on the end card."
+    },
+    {
+      "note": "Stretches the script to the old 90-second length",
+      "path": "voiceover-script.md",
+      "find": "## [0:41-1:00] CALL TO ACTION",
+      "replace": "## [1:11-1:30] CALL TO ACTION"
+    },
+    {
+      "note": "Gives the wrong Saturday hours",
+      "path": "voiceover-script.md",
+      "find": "we're here every Saturday, nine to one.",
+      "replace": "we're here every Saturday, ten to two."
+    }
+  ]
+}

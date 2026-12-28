@@ -436,6 +436,37 @@ describe('LookoutManager: pull requests', () => {
     } as Partial<Project>);
   }
 
+  it('allows only a local digest, once per social pass, with no source material', async () => {
+    const f = fixture({
+      project: repoProject({
+        projectType: {
+          id: 'social-participation',
+          version: '1.0.0',
+          source: 'bundled',
+          appliedAt: new Date().toISOString(),
+        },
+        connectors: [{ id: 'feed', type: 'bluesky-posts', config: {} }],
+      }),
+    });
+    const watch = {
+      name: 'Review',
+      source: { kind: 'social' as const, bindingId: 'feed' },
+      condition: { kind: 'opportunities' as const },
+      actions: [{ kind: 'notify' as const }],
+      limits: { cooldownMinutes: 0, maxPerDay: 1 },
+    };
+    await expect(
+      f.manager.create('home', { ...watch, actions: [{ kind: 'push' }] }),
+    ).rejects.toThrow('only notify');
+    await f.manager.create('home', watch);
+    for (const passId of ['one', 'one', 'two']) {
+      f.manager.acceptSocial({ projectId: 'home', bindingId: 'feed', passId, count: 2 });
+      await f.manager.whenIdle();
+    }
+    expect(f.state().firings).toHaveLength(1);
+    expect(f.state().firings[0]?.summary).toBe('2 discussions to review.');
+  });
+
   /** Newest activity first, as GitHub lists them. */
   function open(
     ...pulls: Array<{ number: number; head: string; title?: string; draft?: boolean }>

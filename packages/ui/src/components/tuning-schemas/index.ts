@@ -5,8 +5,6 @@ import { MLX_TUNING_SCHEMA } from './mlx.js';
 import { OLLAMA_TUNING_SCHEMA } from './ollama.js';
 import type { LocalSquisqSchema as SquisqAnnotatedSchema } from './types.js';
 
-export { CLOUD_TUNING_SCHEMA, LLAMA_CPP_TUNING_SCHEMA, MLX_TUNING_SCHEMA, OLLAMA_TUNING_SCHEMA };
-
 /**
  * Pick the right Squisq JSON Schema for a gezel's effective provider.
  * Cloud schemas serve OpenAI, Anthropic, Anthropic CLI, Codex CLI,

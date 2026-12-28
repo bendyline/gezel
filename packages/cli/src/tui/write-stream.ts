@@ -13,6 +13,7 @@ const WRITE_PAYLOAD_FIELDS = {
   apply_patch: 'diff',
   insert_at_marker: 'content',
   write_artifact: 'content',
+  replace_in_artifact: 'replace',
   write_document: 'content',
   write_task_note: 'text',
 } as const;

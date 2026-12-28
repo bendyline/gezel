@@ -4,13 +4,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Poppetje as PoppetjeFigure } from '../poppetje/index.js';
 import { poppetjeMediaPath } from './media.js';
 
-/** The crops a movie references; `icon` is too small a crop for a scene. */
-type MovieFigureVariant = 'headshot' | 'full';
-
 /**
  * Pre-render a gezel's poppetje as a standalone SVG document for the
  * movie pipeline. The mapper itself stays React-free (it only emits
- * `media/poppetje/<id>.<variant>.svg` refs); this is the one place the
+ * `media/poppetje/<id>.headshot.svg` refs); this is the one place the
  * real figure renderer meets the recording, so the eval movie tooling
  * and the site export can drop the files beside a transcript.
  *
@@ -27,7 +24,6 @@ export function renderPoppetjeSvg(
   gezelId: string,
   name: string,
   poppetje: Poppetje,
-  variant: MovieFigureVariant = 'headshot',
 ): RenderedPoppetje {
   // `svgId` must be unique per figure: renderToStaticMarkup restarts
   // React's useId counter every call, so without it every figure's
@@ -35,14 +31,14 @@ export function renderPoppetjeSvg(
   const markup = renderToStaticMarkup(
     createElement(PoppetjeFigure, {
       poppetje,
-      variant,
+      variant: 'headshot',
       size: 240,
-      svgId: `mv-${gezelId}-${variant}`,
+      svgId: `mv-${gezelId}`,
       title: name,
     }),
   );
   // React omits xmlns (inline SVG doesn't need it), but a standalone SVG
   // file needs the namespace or an <img> renders it 0×0.
   const svg = markup.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ');
-  return { path: poppetjeMediaPath(gezelId, variant), svg };
+  return { path: poppetjeMediaPath(gezelId), svg };
 }

@@ -7,6 +7,7 @@
  */
 import { type Task, parseTaskRef, withEffectiveTaskStatuses } from '@bendyline/gezel';
 import type { Store } from '../fs/store.js';
+import type { ReadTaskOptions } from '../fs/task-files-store.js';
 
 type TaskReader = Pick<Store, 'readTask'>;
 
@@ -14,8 +15,9 @@ export async function readTaskWithEffectiveStatus(
   store: TaskReader,
   projectId: string,
   num: number,
+  opts?: ReadTaskOptions,
 ): Promise<Task | null> {
-  const task = await store.readTask(projectId, num);
+  const task = await store.readTask(projectId, num, opts);
   if (!task) return null;
   const lineage = [task];
   const seen = new Set([task.ref]);
@@ -24,7 +26,7 @@ export async function readTaskWithEffectiveStatus(
     seen.add(parentRef);
     const parsed = parseTaskRef(parentRef);
     if (!parsed) break;
-    const parent = await store.readTask(parsed.projectId, parsed.num);
+    const parent = await store.readTask(parsed.projectId, parsed.num, opts);
     if (!parent) break;
     lineage.push(parent);
     parentRef = parent.parentTaskRef;

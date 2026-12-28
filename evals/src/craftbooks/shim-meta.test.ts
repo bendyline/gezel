@@ -34,10 +34,10 @@ describe('craftbook test.json cli shims', () => {
         }
       }
     }
-    // Proves the loader found the shims at all. Six books moved from a mock
-    // service and CLI probe to seeded offline data (gilde 2026-10-22, first
-    // served by 0.3.2), which took the count from 21 to 15.
-    expect(shims).toBeGreaterThan(10);
+    // Proves the loader found the shims at all. Tests keep moving from mock
+    // services and CLI probes to files whose content is graded, so the count
+    // falls: 21, 15 with gilde 0.3.2, 6 once every book had a contract.
+    expect(shims).toBeGreaterThan(0);
     expect(failures, failures.join('\n')).toEqual([]);
   });
 });

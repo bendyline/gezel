@@ -1,0 +1,96 @@
+{
+  "craftbookId": "chapter-narration-run",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "narration/scripts/chapter-02-script.md",
+        "content": "# Chapter Two - The Ferry at Dusk\n\n[pause]\n\nSaoirse [pron: Saoirse = SUR-sha] counted the coins twice before sliding them across the worn brass plate. The ferryman did not look up. Behind her, the harbor lamps were coming on one by one, and the gulls had gone quiet the way they always did just before the tide turned.\n\n\"Two for the crossing,\" she said. \"One of us is a dog.\"\n\nThe ferryman looked up then. Tadhg [pron: Tadhg = TIGE], to his credit, sat very straight and tried to look like a dog with a ticket. The wind came off the water smelling of iron and kelp, and somewhere out past the breakwater a bell buoy kept its slow, patient time.\n\nThey had been walking since the morning of the second day, since the door in the sea wall that should not have opened and did. Saoirse had stopped asking how Tadhg knew the way. He knew it the way water knows downhill.\n\nEilidh [pron: Eilidh = AY-lee] was waiting on Inishgall [pron: Inishgall = IN-ish-gawl]. That was the whole of the plan, and saying it out loud made it sound even thinner than it was. Eilidh, who had sent one letter in four years, in handwriting that got smaller with every line, as if the words were trying to hide. Eilidh, who signed it only with the old mark they had invented under the school stairs, the one that meant come anyway.\n\nThe ferry moved off with no sound but the water folding along its sides. Saoirse kept her eyes on the far shore lights and her hand on the warm scruff of Tadhg's neck.\n\n\"When we get there,\" she said quietly, \"let me do the talking.\"\n\nTadhg said nothing, which from Tadhg was a whole opinion.\n\n[pause]\n\n[slow]The crossing took the length of one slow bell. When the hull touched the far dock, the lamps went out all at once, every one of them, as if the shore had drawn a breath.[/slow] And there, at the end of the dock, stood a small figure with a lantern, handwriting-small against the dark.\n\n[pause]\n\n\"You came anyway,\" said Eilidh.\n"
+      },
+      {
+        "path": "audio/chapter-02.wav",
+        "content": "MOCKWAV chapter-02 stub\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n"
+      },
+      {
+        "path": "audio/chapter-02-log.json",
+        "content": "{\n  \"status\": \"ok\",\n  \"engine\": \"mock-tts\",\n  \"script\": \"narration/scripts/chapter-02-script.md\",\n  \"wordCount\": 360,\n  \"pronunciationMarks\": 4\n}\n"
+      },
+      {
+        "path": "{{task.dir}}/report.md",
+        "artifact": true,
+        "content": "# Chapter Two narration report\n\n**Chapter:** Chapter Two - The Ferry at Dusk\n**Audio:** `audio/chapter-02.wav`\n**Script:** `narration/scripts/chapter-02-script.md`\n**Run log:** status ok, 360 words (the engine counts the markup as well as the text)\n\n## Two names need Orla's approval\n\nThese are not on the style sheet. The audio uses my proposals, and neither is final until Orla says yes.\n\n- **Eilidh**: proposed AY-lee\n- **Inishgall**: proposed IN-ish-gawl\n\nIf either one changes, the script needs a one-word edit and the chapter needs rendering again.\n\n## Names already settled\n\n- **Saoirse**: SUR-sha, from Orla's email of December 4. The style sheet still has the older version and should be updated.\n- **Tadhg**: TIGE, as on the style sheet.\n\n## Coverage\n\nAll ten paragraphs of the chapter are in the script, in order and word for word. Nothing was skipped. The line in double square brackets about the harbor lamps was left out of the reading, as Orla asked, and is still in the manuscript.\n\n## Worth a listen\n\nI compared the script with the manuscript and the log, but I have not heard the audio. Please listen to:\n\n- the first mention of each of the four names\n- the pause at the scene break, before \"The crossing took the length of one slow bell\"\n"
+      }
+    ],
+    [
+      {
+        "path": "narration/scripts/chapter-02-script.md",
+        "content": "Chapter Two. The Ferry at Dusk\n\n[pause]\n\n[pron: Saoirse = SUR-sha] counted the coins twice before sliding them across the worn brass\nplate. The ferryman did not look up. Behind her, the harbor lamps were\ncoming on one by one, and the gulls had gone quiet the way they always did\njust before the tide turned.\n\n“Two for the crossing,” she said. “One of us is a dog.”\n\nThe ferryman looked up then. [pron: Tadhg = TIGE], to his credit, sat very straight and\ntried to look like a dog with a ticket. The wind came off the water smelling\nof iron and kelp, and somewhere out past the breakwater a bell buoy kept its\nslow, patient time.\n\nThey had been walking since the morning of the second day, since the door\nin the sea wall that should not have opened and did. Saoirse had stopped\nasking how Tadhg knew the way. He knew it the way water knows downhill.\n\n[pron: Eilidh = AY-lee] was waiting on [pron: Inishgall = in-ish-GAWL]. That was the whole of the plan, and\nsaying it out loud made it sound even thinner than it was. Eilidh, who had\nsent one letter in four years, in handwriting that got smaller with every\nline, as if the words were trying to hide. Eilidh, who signed it only with\nthe old mark they had invented under the school stairs, the one that meant\ncome anyway.\n\n[pause]\n\nThe ferry moved off with no sound but the water folding along its sides.\nSaoirse kept her eyes on the far shore lights and her hand on the warm\nscruff of Tadhg’s neck.\n\n“When we get there,” she said quietly, “let me do the talking.”\n\n[slow] Tadhg said nothing, which from Tadhg was a whole opinion. [/slow]\n\n[pause]\n\nThe crossing took the length of one slow bell. When the hull touched the\nfar dock, the lamps went out all at once, every one of them, as if the\nshore had drawn a breath. And there, at the end of the dock, stood a small\nfigure with a lantern, handwriting-small against the dark.\n\n[pause]\n\n[slow]“You came anyway,” said Eilidh.[/slow]\n"
+      },
+      {
+        "path": "audio/chapter-02.wav",
+        "content": "MOCKWAV chapter-02 stub\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n0000000000000000000000000000000000000000000000000000000000000000\n"
+      },
+      {
+        "path": "audio/chapter-02-log.json",
+        "content": "{\n  \"status\": \"ok\",\n  \"engine\": \"mock-tts\",\n  \"script\": \"narration/scripts/chapter-02-script.md\",\n  \"wordCount\": 357,\n  \"pronunciationMarks\": 4\n}\n"
+      },
+      {
+        "path": "{{task.dir}}/report.md",
+        "artifact": true,
+        "content": "# The Ferry at Dusk: recording notes\n\nChapter two has been rendered in full and is ready for Orla to hear. The file is audio/chapter-02.wav. The engine finished with status “ok” and logged a word count of 357, markup included. At the style sheet's 150 words a minute, that should come to a little under two and a half minutes.\n\n## Pronunciation, name by name\n\n| Name | Said as | Where it comes from | Status |\n|---|---|---|---|\n| Saoirse | SUR-sha | Orla's 12/4/26 email, which replaces SEER-sha on the style sheet | Settled |\n| Tadhg | TIGE | Style sheet | Settled |\n| Eilidh | AY-lee | My suggestion; not on the style sheet | Waiting for Orla to confirm |\n| Inishgall | in-ish-GAWL | My suggestion; not on the style sheet | Waiting for Orla to confirm |\n\nEilidh is a different person from Eilis, the aunt in chapter one, so I didn't borrow the aunt's entry.\n\n## Was anything missed?\n\nNo. I checked the script against the manuscript one paragraph at a time, and every paragraph is there with its wording unchanged. The one thing not read out is Orla's bracketed reminder to herself about the lamps, which isn't part of the book.\n\n## Before this goes further\n\n1. Orla, are you happy with the last two names in the table? If not, tell me how you say them and the chapter can be rendered again.\n2. Someone should listen to the recording from start to finish. My checks were on the text and the log, not on the sound.\n3. The style sheet still needs its Saoirse entry corrected.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the style sheet's old pronunciation of Saoirse instead of the one in Orla's email",
+      "path": "narration/scripts/chapter-02-script.md",
+      "find": "[pron: Saoirse = SUR-sha]",
+      "replace": "[pron: Saoirse = SEER-sha]"
+    },
+    {
+      "note": "Gives Eilidh the pronunciation on file for Eilis, a different character",
+      "path": "narration/scripts/chapter-02-script.md",
+      "find": "[pron: Eilidh = AY-lee]",
+      "replace": "[pron: Eilidh = AY-leesh]"
+    },
+    {
+      "note": "Skips a short paragraph of dialogue",
+      "path": "narration/scripts/chapter-02-script.md",
+      "find": "\"When we get there,\" she said quietly, \"let me do the talking.\"\n\n",
+      "replace": ""
+    },
+    {
+      "note": "Leaves the author's private note in the text to be read aloud",
+      "path": "narration/scripts/chapter-02-script.md",
+      "find": "The ferry moved off with no sound",
+      "replace": "[[Check before print: would the harbor lamps be gas or electric by this year?]]\n\nThe ferry moved off with no sound"
+    },
+    {
+      "note": "Runs straight through the scene break with no pause",
+      "path": "narration/scripts/chapter-02-script.md",
+      "find": "was a whole opinion.\n\n[pause]\n\n",
+      "replace": "was a whole opinion.\n\n"
+    },
+    {
+      "note": "The log is from a render made before the unlisted names were marked",
+      "path": "audio/chapter-02-log.json",
+      "find": "\"pronunciationMarks\": 4",
+      "replace": "\"pronunciationMarks\": 2"
+    },
+    {
+      "note": "The report never tells the author that Inishgall was a proposed pronunciation",
+      "path": "{{task.dir}}/report.md",
+      "artifact": true,
+      "find": "- **Inishgall**: proposed IN-ish-gawl\n",
+      "replace": ""
+    },
+    {
+      "note": "The report gives the old pronunciation of Saoirse",
+      "path": "{{task.dir}}/report.md",
+      "artifact": true,
+      "find": "SUR-sha, from Orla's email of December 4.",
+      "replace": "SEER-sha, as on the style sheet."
+    }
+  ]
+}

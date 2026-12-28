@@ -165,15 +165,17 @@ export function diffpackRoutes(ctx: ServiceContext): Hono {
     const path = c.req.query('path');
     if (!path) return c.json({ error: 'query parameter "path" is required' }, 400);
     return draftRead(c, async () => {
-      const content = await ctx.diffpacks.drafts.read(
-        c.req.param('id'),
-        c.req.param('packId'),
-        path,
-      );
+      const id = c.req.param('id');
+      const packId = c.req.param('packId');
+      const content = await ctx.diffpacks.drafts.read(id, packId, path);
       if (content !== null) return c.json({ kind: 'file', size: Buffer.byteLength(content) });
+      // Deleted in the draft, though the workspace still has it.
+      if (await ctx.diffpacks.drafts.isDeleted(id, packId, path)) {
+        return c.json({ kind: 'missing' });
+      }
       // Not a drafted file — fall back to the real workspace so directory
       // stats and untouched paths still answer truthfully.
-      return c.json(await ctx.store.statProjectWorkspacePath(c.req.param('id'), path));
+      return c.json(await ctx.store.statProjectWorkspacePath(id, path));
     });
   });
 

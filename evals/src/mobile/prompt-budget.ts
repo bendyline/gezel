@@ -250,8 +250,6 @@ export async function auditMobilePromptBudgets() {
 
 interface TypedCase {
   id: string;
-  typeId: string;
-  params?: Record<string, unknown>;
   prompt: string;
 }
 
@@ -279,10 +277,10 @@ export async function auditProjectTypePromptBudgets(windows: readonly number[] =
   const content = parse(await plugin.load('\0virtual:gezel-portable-content')) as PortableContent;
   const types = parse(await plugin.load('\0virtual:gezel-portable-project-types')) as unknown[];
   const cases: TypedCase[] = [
-    { id: 'checkers', typeId: 'checkers', prompt: 'It is your move.' },
-    { id: 'language-trainer', typeId: 'language-trainer', prompt: 'Hola, quiero practicar hoy.' },
-    { id: 'fitness-coach', typeId: 'fitness-coach', prompt: 'I ran 5 km in 28 minutes today.' },
-    { id: 'just-chat', typeId: 'just-chat', prompt: 'Hi! Long day today.' },
+    { id: 'checkers', prompt: 'It is your move.' },
+    { id: 'language-trainer', prompt: 'Hola, quiero practicar hoy.' },
+    { id: 'fitness-coach', prompt: 'I ran 5 km in 28 minutes today.' },
+    { id: 'just-chat', prompt: 'Hi! Long day today.' },
   ];
   const providers = [
     { id: 'llama-cpp' as const, structuredChat: true },
@@ -382,7 +380,7 @@ export async function auditProjectTypePromptBudgets(windows: readonly number[] =
         };
         const created = (await call('projects/typed', {
           name: `Audit ${entry.id}`,
-          projectType: { typeId: entry.typeId, ...(entry.params ? { params: entry.params } : {}) },
+          projectType: { typeId: entry.id },
         })) as { project?: { id: string; voormanGezelId?: string; gezelIds?: string[] } };
         const project = created.project;
         if (!project)

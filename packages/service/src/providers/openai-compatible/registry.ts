@@ -36,7 +36,6 @@ import {
   splitModelServerModelId,
 } from '@bendyline/gezel';
 import { buildModelServerConnection } from '@bendyline/gezel-inference/internal/providers/openai-compatible/build-provider';
-import type { ServerCertificateInfo } from '@bendyline/gezel-inference/internal/providers/openai-compatible/certificate';
 import type {
   ModelServerConnection,
   OpenAICompatibleProvider,
@@ -86,9 +85,7 @@ export interface ModelServerDeps {
   store: Pick<Store, 'readConfig' | 'writeConfig' | 'historyManager'>;
   secrets: SecretStore;
   home: string;
-  /** Test seams. */
-  baseFetch?: typeof fetch;
-  readCertificate?: (baseUrl: string) => Promise<ServerCertificateInfo | null>;
+  /** Test seam. */
   resolveHost?: (host: string) => Promise<string[]>;
 }
 
@@ -200,7 +197,6 @@ export class ModelServerRegistry {
           log.warn(`${server.id}: could not save the context window of ${modelId}: ${String(err)}`),
         );
       },
-      ...(this.deps.baseFetch ? { baseFetch: this.deps.baseFetch } : {}),
     });
     this.connections.set(server.id, { fingerprint, connection });
     return connection;
@@ -211,7 +207,6 @@ export class ModelServerRegistry {
     return buildModelServerConnection({
       server,
       apiKey,
-      ...(this.deps.baseFetch ? { baseFetch: this.deps.baseFetch } : {}),
     });
   }
 
@@ -500,11 +495,10 @@ export class ModelServerRegistry {
   }
 
   private async confirmedCertificate(baseUrl: string, fingerprint256: string) {
-    const read =
-      this.deps.readCertificate ??
-      (await import('@bendyline/gezel-inference/internal/providers/openai-compatible/certificate'))
-        .readServerCertificate;
-    const certificate = await read(baseUrl).catch((err: unknown) => {
+    const { readServerCertificate } = await import(
+      '@bendyline/gezel-inference/internal/providers/openai-compatible/certificate'
+    );
+    const certificate = await readServerCertificate(baseUrl).catch((err: unknown) => {
       throw new ModelServerConfigError(
         `Could not read the server's certificate again: ${err instanceof Error ? err.message : String(err)}`,
       );

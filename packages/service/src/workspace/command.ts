@@ -37,8 +37,6 @@ export interface RunWorkspaceCommandOptions {
   bin: string;
   args: string[];
   cwd: string;
-  /** Extra env vars layered on top of the scrubbed base. */
-  extraEnv?: Record<string, string>;
   timeoutMs?: number;
 }
 
@@ -66,7 +64,6 @@ export async function runWorkspaceCommand(
     GEZEL_SANDBOX: '1',
     ...(process.env.GEZEL_PNPM_PATH ? { GEZEL_PNPM_PATH: process.env.GEZEL_PNPM_PATH } : {}),
     ...(process.env.GEZEL_NODE_PATH ? { GEZEL_NODE_PATH: process.env.GEZEL_NODE_PATH } : {}),
-    ...(opts.extraEnv ?? {}),
   };
 
   const { command, args } = await wrapForPlatform(opts.bin, opts.args, {

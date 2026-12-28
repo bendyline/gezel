@@ -313,7 +313,7 @@ function drawRoofPlan(
 ): void {
   const { r } = v;
   if (style.roof === 'sawtooth' && roofH >= 12) {
-    drawIndustrialRoof(ctx, s, v, roofH, colors.facade, colors.edge);
+    drawIndustrialRoof(ctx, v, roofH, colors.facade, colors.edge);
     return;
   }
   if (r.w < 14 || roofH < 10) return;
@@ -538,7 +538,6 @@ function drawRoofPlan(
 /** Sawtooth strips + vent stacks: the big-machinery look for huge files. */
 function drawIndustrialRoof(
   ctx: CanvasRenderingContext2D,
-  _s: RenderState,
   v: VisibleBlock,
   roofH: number,
   facade: string,

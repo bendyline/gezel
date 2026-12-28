@@ -116,8 +116,8 @@ export interface Ds4ExpertCachePlanOptions {
   catalogResidentBytes?: number;
   totalRamBytes?: number;
   /**
-   * A measured streamed footprint at the launch window, sidecars included
-   * ({@link ds4StreamingFixedBytes}). With {@link budgetBytes} it replaces the
+   * A measured streamed footprint at the launch window, sidecars included.
+   * With {@link budgetBytes} it replaces the
    * catalog subtraction and the generic 24 GiB headroom.
    */
   measuredFixedBytes?: number;
@@ -212,15 +212,6 @@ function streamingLine(source: Ds4MemorySource | undefined): Ds4MeasuredLine | u
   return m
     ? { bytes: m.fixedBytes, ctxTokens: m.ctxTokens, bytesPerToken: m.bytesPerToken }
     : undefined;
-}
-
-/** Measured streamed footprint without the expert cache, at a window; undefined when unmeasured. */
-export function ds4StreamingFixedBytes(
-  source: Ds4MemorySource | undefined,
-  ctxTokens: number,
-): number | undefined {
-  const line = streamingLine(source);
-  return line ? ds4MeasuredBytesAt(line, ctxTokens) : undefined;
 }
 
 export interface Ds4MeasuredLaunchOptions {

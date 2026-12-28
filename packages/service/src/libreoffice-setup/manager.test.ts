@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFirstPartyAppTokens } from '../grants/first-party-apps.js';
 import { createTokenStore } from '../http/token-store.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 import { createLibreOfficeSetupManager } from './manager.js';
 
 let home: string;
@@ -82,6 +83,32 @@ describe('libreoffice setup manager', () => {
     await expect(noOxt.configure()).rejects.toMatchObject({
       code: 'libreoffice_extension_missing',
     });
+  });
+
+  it('will not set up again over a record it cannot use', async () => {
+    const m = createLibreOfficeSetupManager({ home, oxtPath: () => oxt, detect: installed });
+    await m.configure();
+    const record = join(home, 'integrations', 'libreoffice', 'setup.json');
+    const saved = await readFile(record, 'utf8');
+    const refused = (message: RegExp) => ({
+      code: 'libreoffice_record_unusable',
+      message: expect.stringMatching(message),
+    });
+
+    await whileFileWontOpen(record, async () => {
+      expect((await m.status()).reasons[0]).toMatch(/could not open/);
+      await expect(m.configure()).rejects.toMatchObject(refused(/could not open/));
+      await expect(m.recordHostReport({ installed: true })).rejects.toMatchObject(
+        refused(/could not open/),
+      );
+    });
+    expect(await readFile(record, 'utf8')).toBe(saved);
+
+    await writeFile(record, '{"version": 99}');
+    await writeFile(`${record}.bak`, '{"version": 99}');
+    expect((await m.status()).reasons[0]).toMatch(/damaged/);
+    await expect(m.configure()).rejects.toMatchObject(refused(/damaged/));
+    expect(await readFile(record, 'utf8')).toBe('{"version": 99}');
   });
 
   it('removes its record', async () => {

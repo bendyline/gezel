@@ -29,7 +29,6 @@ interface TrialRow {
   genTps: number | null;
   promptTps: number | null;
   peakRssMb: number | null;
-  peakGpuUtil: number | null;
   inputTokens: number | null;
   outputTokens: number | null;
 }
@@ -89,7 +88,6 @@ function collect(runsDir: string): TrialRow[] {
         promptTokensPerSec?: number | null;
         meanTokensPerSec?: number | null;
         peakRssMb?: number | null;
-        peakGpuUtilPercent?: number | null;
       };
       usage?: { totalInputTokens?: number; totalOutputTokens?: number };
     }>(join(dir, 'metrics.json'));
@@ -107,7 +105,6 @@ function collect(runsDir: string): TrialRow[] {
       genTps: d.genTokensPerSec ?? d.meanTokensPerSec ?? null,
       promptTps: d.promptTokensPerSec ?? null,
       peakRssMb: d.peakRssMb ?? null,
-      peakGpuUtil: d.peakGpuUtilPercent ?? null,
       inputTokens: metrics?.usage?.totalInputTokens ?? null,
       outputTokens: metrics?.usage?.totalOutputTokens ?? null,
     });

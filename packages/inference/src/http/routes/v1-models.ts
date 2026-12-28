@@ -540,7 +540,6 @@ function origin(
 
 /** What is known of an installed model beyond what its engine lists. */
 function installedFacts(
-  id: string,
   manifest: ChatModelManifest | undefined,
   onDisk: ModelOnDisk | undefined,
   memory: MemoryProfile | null,
@@ -677,7 +676,6 @@ async function buildModelEntries(
           ...origin(provider, m.id, config),
           ...(isCatalogBackend(provider)
             ? installedFacts(
-                `${provider}:${m.id}`,
                 manifests.get(m.id),
                 files.get(`${provider}:${m.id}`),
                 memory,

@@ -23,6 +23,7 @@ import {
   projectBoekwachterVerdictsFile,
 } from '@bendyline/gezel/paths';
 import { matchEarlierLead } from '../issue-triage/echo.js';
+import { readJsonToUpdate } from './state-file.js';
 
 /** One verdict to apply, with the file's live hash read by the caller outside the lock. */
 export interface IssueVerdictApplication {
@@ -70,6 +71,8 @@ interface ProjectBoekwachterIssuesFile {
   version: 1;
   nextNumber: number;
   issues: Record<string, ProjectBoekwachterIssueRecord>;
+  /** Rows this version cannot read; every save writes them back as they were. */
+  unread: Record<string, unknown>;
 }
 
 export interface BoekwachterReviewObservation {
@@ -211,11 +214,6 @@ export class BoekwachterIssueStore {
             const entry = verdictEntry(record, { kind: 'recurred', by: { kind: 'system' }, at });
             record.latestVerdict = summarize(entry);
             systemEntries.push(entry);
-            changed = true;
-          }
-          if (record.lastCheckedContentHash !== observation.contentHash) {
-            record.lastCheckedContentHash = observation.contentHash;
-            record.lastCheckedAt = at;
             changed = true;
           }
         }
@@ -542,93 +540,104 @@ export class BoekwachterIssueStore {
     });
   }
 
+  /**
+   * Throws when the file is there but cannot be read: starting from no issues
+   * would hand the next leads numbers that are already in use.
+   */
   private async readProjectBoekwachterIssuesFile(
     id: string,
   ): Promise<ProjectBoekwachterIssuesFile> {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await readFile(projectBoekwachterIssuesFile(this.home, id), 'utf8'));
-    } catch {
-      return { version: 1, nextNumber: 1, issues: {} };
-    }
-    const root = parsed as { nextNumber?: unknown; issues?: unknown } | null;
-    const raw = root?.issues;
-    const issues: Record<string, ProjectBoekwachterIssueRecord> = {};
-    let maxNumber = 0;
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      for (const [id, value] of Object.entries(raw)) {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
-        const row = value as Record<string, unknown>;
-        if (
-          typeof row.ref !== 'string' ||
-          !/^BW-[1-9]\d*$/.test(row.ref) ||
-          typeof row.fingerprint !== 'string' ||
-          typeof row.path !== 'string' ||
-          typeof row.category !== 'string' ||
-          typeof row.message !== 'string' ||
-          (row.severity !== 'info' && row.severity !== 'minor' && row.severity !== 'major') ||
-          (row.status !== 'open' &&
-            row.status !== 'in_progress' &&
-            row.status !== 'resolved' &&
-            row.status !== 'dismissed') ||
-          typeof row.createdAt !== 'string' ||
-          typeof row.lastSeenAt !== 'string' ||
-          typeof row.lastSeenContentHash !== 'string'
-        ) {
-          continue;
-        }
-        const stableId = typeof row.id === 'string' && row.id ? row.id : id;
-        issues[stableId] = {
-          id: stableId,
-          ref: row.ref,
-          fingerprint: row.fingerprint,
-          path: row.path,
-          severity: row.severity,
-          category: row.category,
-          message: row.message,
-          ...(typeof row.line === 'number' && row.line >= 1 ? { line: Math.round(row.line) } : {}),
-          status: row.status,
-          ...(typeof row.taskRef === 'string' ? { taskRef: row.taskRef } : {}),
-          ...(row.dismissalReason === 'not_an_issue' ||
-          row.dismissalReason === 'duplicate' ||
-          row.dismissalReason === 'wont_fix'
-            ? { dismissalReason: row.dismissalReason }
-            : {}),
-          createdAt: row.createdAt,
-          lastSeenAt: row.lastSeenAt,
-          lastSeenContentHash: row.lastSeenContentHash,
-          ...(typeof row.lastCheckedAt === 'string' ? { lastCheckedAt: row.lastCheckedAt } : {}),
-          ...(typeof row.lastCheckedContentHash === 'string'
-            ? { lastCheckedContentHash: row.lastCheckedContentHash }
-            : {}),
-          ...(typeof row.seenAt === 'string' ? { seenAt: row.seenAt } : {}),
-          ...(typeof row.resolvedAt === 'string' ? { resolvedAt: row.resolvedAt } : {}),
-          ...(typeof row.dismissedAt === 'string' ? { dismissedAt: row.dismissedAt } : {}),
-          ...readTriageFields(row),
-        };
-        maxNumber = Math.max(maxNumber, Number(row.ref.slice(3)) || 0);
+    const file = projectBoekwachterIssuesFile(this.home, id);
+    return (
+      (await readJsonToUpdate(file, issuesFileFrom)) ?? {
+        version: 1,
+        nextNumber: 1,
+        issues: {},
+        unread: {},
       }
-    }
-    const requestedNext =
-      typeof root?.nextNumber === 'number' && Number.isInteger(root.nextNumber)
-        ? root.nextNumber
-        : 1;
-    return { version: 1, nextNumber: Math.max(maxNumber + 1, requestedNext, 1), issues };
+    );
   }
 
   private async writeProjectBoekwachterIssuesFile(
     id: string,
-    state: ProjectBoekwachterIssuesFile,
+    { unread, ...state }: ProjectBoekwachterIssuesFile,
   ): Promise<void> {
+    const body = { ...state, issues: { ...unread, ...state.issues } };
     await writeFileAtomic(
       projectBoekwachterIssuesFile(this.home, id),
-      `${JSON.stringify(state, null, 2)}\n`,
+      `${JSON.stringify(body, null, 2)}\n`,
     );
   }
 
   private async withBoekwachterIssueLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
     return this.locks.run(id, fn);
   }
+}
+
+function issuesFileFrom(value: unknown): ProjectBoekwachterIssuesFile {
+  const root = value as { nextNumber?: unknown; issues?: unknown } | null;
+  const raw = root?.issues;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('expected a map of issues');
+  }
+  const issues: Record<string, ProjectBoekwachterIssueRecord> = {};
+  const unread: Record<string, unknown> = {};
+  let maxNumber = 0;
+  for (const [id, entry] of Object.entries(raw)) {
+    const row = (entry ?? {}) as Record<string, unknown>;
+    if (
+      typeof row.ref !== 'string' ||
+      !/^BW-[1-9]\d*$/.test(row.ref) ||
+      typeof row.fingerprint !== 'string' ||
+      typeof row.path !== 'string' ||
+      typeof row.category !== 'string' ||
+      typeof row.message !== 'string' ||
+      (row.severity !== 'info' && row.severity !== 'minor' && row.severity !== 'major') ||
+      (row.status !== 'open' &&
+        row.status !== 'in_progress' &&
+        row.status !== 'resolved' &&
+        row.status !== 'dismissed') ||
+      typeof row.createdAt !== 'string' ||
+      typeof row.lastSeenAt !== 'string' ||
+      typeof row.lastSeenContentHash !== 'string'
+    ) {
+      unread[id] = entry;
+      continue;
+    }
+    const stableId = typeof row.id === 'string' && row.id ? row.id : id;
+    issues[stableId] = {
+      id: stableId,
+      ref: row.ref,
+      fingerprint: row.fingerprint,
+      path: row.path,
+      severity: row.severity,
+      category: row.category,
+      message: row.message,
+      ...(typeof row.line === 'number' && row.line >= 1 ? { line: Math.round(row.line) } : {}),
+      status: row.status,
+      ...(typeof row.taskRef === 'string' ? { taskRef: row.taskRef } : {}),
+      ...(row.dismissalReason === 'not_an_issue' ||
+      row.dismissalReason === 'duplicate' ||
+      row.dismissalReason === 'wont_fix'
+        ? { dismissalReason: row.dismissalReason }
+        : {}),
+      createdAt: row.createdAt,
+      lastSeenAt: row.lastSeenAt,
+      lastSeenContentHash: row.lastSeenContentHash,
+      ...(typeof row.lastCheckedAt === 'string' ? { lastCheckedAt: row.lastCheckedAt } : {}),
+      ...(typeof row.lastCheckedContentHash === 'string'
+        ? { lastCheckedContentHash: row.lastCheckedContentHash }
+        : {}),
+      ...(typeof row.seenAt === 'string' ? { seenAt: row.seenAt } : {}),
+      ...(typeof row.resolvedAt === 'string' ? { resolvedAt: row.resolvedAt } : {}),
+      ...(typeof row.dismissedAt === 'string' ? { dismissedAt: row.dismissedAt } : {}),
+      ...readTriageFields(row),
+    };
+    maxNumber = Math.max(maxNumber, Number(row.ref.slice(3)) || 0);
+  }
+  const requestedNext =
+    typeof root?.nextNumber === 'number' && Number.isInteger(root.nextNumber) ? root.nextNumber : 1;
+  return { version: 1, nextNumber: Math.max(maxNumber + 1, requestedNext, 1), issues, unread };
 }
 
 /** At most this many reworded repeats are closed by themselves per file per review. */

@@ -94,22 +94,16 @@ export function installedFaceModels(home: string): FaceModelPaths | null {
  */
 let ensureInflight: Promise<FaceModelPaths | null> | null = null;
 
-export function ensureFaceModels(
-  home: string,
-  fetchImpl: typeof fetch = fetch,
-): Promise<FaceModelPaths | null> {
+export function ensureFaceModels(home: string): Promise<FaceModelPaths | null> {
   if (!ensureInflight) {
-    ensureInflight = ensureFaceModelsInner(home, fetchImpl).finally(() => {
+    ensureInflight = ensureFaceModelsInner(home).finally(() => {
       ensureInflight = null;
     });
   }
   return ensureInflight;
 }
 
-async function ensureFaceModelsInner(
-  home: string,
-  fetchImpl: typeof fetch,
-): Promise<FaceModelPaths | null> {
+async function ensureFaceModelsInner(home: string): Promise<FaceModelPaths | null> {
   const already = installedFaceModels(home);
   if (already) return already;
   let written = 0;
@@ -126,7 +120,7 @@ async function ensureFaceModelsInner(
     log.info(
       `[face] downloading ${spec.id} (${Math.round(spec.approxSizeBytes / 1_000_000)} MB, ${spec.license})`,
     );
-    const download = downloadWithSha256(fetchImpl, {
+    const download = downloadWithSha256(fetch, {
       url: spec.url,
       destPath: dest,
       expectedSha256: spec.sha256,

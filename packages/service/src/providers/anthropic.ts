@@ -678,14 +678,12 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
       // Persist this assistant turn into our running message array. Even if
       // stop_reason is `end_turn`, keeping it here means a subsequent
       // `sendAndWait` call sees a coherent transcript.
+      // A reply with nothing in it is left out: the API refuses an empty block,
+      // and would refuse it again on every later request of this session.
       const assistantBlocks = blocks.filter((b) => b.type !== 'text' || b.text.length > 0);
-      this.messages.push({
-        role: 'assistant',
-        content:
-          assistantBlocks.length > 0
-            ? assistantBlocks
-            : [{ type: 'text', text: turnTextParts.join('') }],
-      });
+      if (assistantBlocks.length > 0) {
+        this.messages.push({ role: 'assistant', content: assistantBlocks });
+      }
       fullText += turnTextParts.join('');
 
       const toolUses = blocks.filter(
@@ -717,6 +715,19 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
       }
 
       if (stopReason !== 'tool_use' || toolUses.length === 0) {
+        // A reply cut off by the output limit can leave a call open. Unanswered,
+        // it makes the API refuse every later request of this session.
+        if (toolUses.length > 0) {
+          this.messages.push({
+            role: 'user',
+            content: toolUses.map((call) => ({
+              type: 'tool_result',
+              tool_use_id: call.id,
+              content: 'Tool was not executed because the model response did not complete.',
+              is_error: true,
+            })),
+          });
+        }
         // Done — emit the aggregated usage for the whole multi-turn exchange
         // (matches OpenAI's behavior: one usage event per `sendAndWait`).
         // `inputTokens` is the total billed input (uncached + cache-read +
@@ -866,7 +877,7 @@ function buildUserMessage(prompt: string, attachments?: ImageAttachment[]): Anth
   if (!attachments || attachments.length === 0) {
     return { role: 'user', content: prompt };
   }
-  const blocks: AnthropicContentBlock[] = [{ type: 'text', text: prompt }];
+  const blocks: AnthropicContentBlock[] = prompt.trim() ? [{ type: 'text', text: prompt }] : [];
   for (const a of attachments) {
     blocks.push({
       type: 'image',

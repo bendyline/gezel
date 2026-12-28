@@ -3,6 +3,10 @@ import { isGezelMcp } from '../gezel-mcp.js';
 import type { McpServerSpec } from '../mcp-spec.js';
 import type { McpToolWrapper } from '../mcp-wrapper-types.js';
 
+/** The refusal's advice for a short file; the cut-off steer takes it back out. */
+export const RESEND_WHOLE_FILE =
+  ' Call `write_file` again with the complete file contents in one tool call.';
+
 const SOURCE_EXT_RE = /\.(?:html?|css|mjs|cjs|js|jsx|ts|tsx|json|md)$/i;
 
 /**
@@ -112,7 +116,7 @@ export const SourceWriteGuard: McpToolWrapper = {
     if (truncatedHtml) {
       return {
         kind: 'reject',
-        error: `ERROR: Refusing to write \`${path}\` because the content looks truncated (${truncatedHtml}). Call \`write_file\` again with the complete file contents in one tool call.`,
+        error: `ERROR: Refusing to write \`${path}\` because the content looks truncated (${truncatedHtml}).${RESEND_WHOLE_FILE}`,
       };
     }
 
@@ -376,11 +380,54 @@ function normalizeHtmlScriptBody(content: string): string {
   );
   return withoutTagOpeners.replace(
     /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,
-    (_match: string, open: string, body: string, close: string) => {
-      const normalizedBody = body.replace(/\/\/[^\n\r<]*?([}\])]+)\s*$/u, '$1');
-      return `${open}${normalizedBody}${close}`;
-    },
+    (_match: string, open: string, body: string, close: string) =>
+      `${open}${releaseClosersFromFinalComment(open, body)}${close}`,
   );
+}
+
+/**
+ * Drop a comment on the script's last line that swallows its closing brackets.
+ * The `//` of a URL looks the same, so the change is kept only when it turns a
+ * script that does not parse into one that does.
+ */
+function releaseClosersFromFinalComment(openTag: string, body: string): string {
+  if (!isJavaScriptTag(openTag)) return body;
+  const repaired = body.replace(/\/\/[^\n\r<]*?([}\])]+)\s*$/u, '$1');
+  if (repaired === body) return body;
+  const parses = isModuleTag(openTag) ? parsesAsModule : parsesAsScript;
+  return !parses(body) && parses(repaired) ? repaired : body;
+}
+
+/** Browsers run these types and no others; an import map or a JSON block is data. */
+function isJavaScriptTag(attrs: string): boolean {
+  const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.toLowerCase().trim();
+  return (
+    type === undefined ||
+    type === 'text/javascript' ||
+    type === 'application/javascript' ||
+    type === 'module'
+  );
+}
+
+function isModuleTag(attrs: string): boolean {
+  return /\btype\s*=\s*["']module["']/i.test(attrs);
+}
+
+function parsesAsScript(body: string): boolean {
+  try {
+    new Function(body);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A function body allows no `import` or `export`, so they are taken off first. */
+function parsesAsModule(body: string): boolean {
+  const statements = body
+    .replace(/(^|;)\s*import\b(?!\s*[.(])[^;\n]*/gm, '$1')
+    .replace(/(^|[;}])\s*export\s+(?:default\b)?/gm, '$1 ');
+  return parsesAsScript(`async () => {${statements}\n}`);
 }
 
 function normalizeMissingHtmlTail(content: string): string {
@@ -424,7 +471,7 @@ function repairHtmlScriptFragmentWrite(content: string, existing: string): strin
   if (scripts.length !== 1) return null;
   const script = scripts[0]!;
   if (/\bsrc\s*=/i.test(script.attrs)) return null;
-  if (/\btype\s*=\s*["']module["']/i.test(script.attrs)) return null;
+  if (!isJavaScriptTag(script.attrs) || isModuleTag(script.attrs)) return null;
 
   const candidate =
     existing.slice(0, script.bodyStart) + fragment.trim() + existing.slice(script.bodyEnd);
@@ -447,7 +494,7 @@ function repairHtmlScriptPatchFragmentWrite(content: string, existing: string): 
   if (scripts.length !== 1) return null;
   const script = scripts[0]!;
   if (/\bsrc\s*=/i.test(script.attrs)) return null;
-  if (/\btype\s*=\s*["']module["']/i.test(script.attrs)) return null;
+  if (!isJavaScriptTag(script.attrs) || isModuleTag(script.attrs)) return null;
 
   const body = existing.slice(script.bodyStart, script.bodyEnd);
   const split = splitLinesWithOffsets(body);
@@ -492,8 +539,7 @@ function looksLikeIntentionalHtmlModuleShell(content: string): boolean {
   if (!looksLikeFullHtml(content)) return false;
   if (!validateHtmlInlineScripts(content)) return false;
   return inlineScriptMatches(content).some(
-    (script) =>
-      /\btype\s*=\s*["']module["']/i.test(script.attrs) && /\bsrc\s*=/i.test(script.attrs),
+    (script) => isModuleTag(script.attrs) && /\bsrc\s*=/i.test(script.attrs),
   );
 }
 
@@ -563,12 +609,8 @@ function validateHtmlInlineScripts(html: string): boolean {
   for (const script of inlineScriptMatches(html)) {
     const body = html.slice(script.bodyStart, script.bodyEnd);
     if (!body.trim()) continue;
-    if (/\btype\s*=\s*["']module["']/i.test(script.attrs)) continue;
-    try {
-      new Function(body);
-    } catch {
-      return false;
-    }
+    if (!isJavaScriptTag(script.attrs) || isModuleTag(script.attrs)) continue;
+    if (!parsesAsScript(body)) return false;
   }
   return true;
 }

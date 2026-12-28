@@ -152,6 +152,22 @@ const RESTART_PATTERN =
   'restart|play\\s*again|try\\s*again|new\\s+game|press\\s+\\S+\\s+to\\s+(?:restart|play|start)';
 const MARKDOWN_HEADERS = '(?:^|\\n)#{1,3}\\s+\\S';
 
+const NODE_SOURCE = /\.[cm]?[jt]sx?$/i;
+
+/**
+ * The parse checks for a code file, for the languages the gate can parse.
+ * Python, shell and SQL are `code-module` deliverables too, and read as
+ * TypeScript every one of them is a syntax error, so a correct script could
+ * never finish its step.
+ */
+function parseChecks(path: string): GateCheck[] {
+  if (!NODE_SOURCE.test(path) && !/\.(?:ya?ml|html?)$/i.test(path)) return [];
+  return [
+    { kind: 'esmImports', file: path },
+    { kind: 'sourceParses', file: path },
+  ];
+}
+
 /**
  * The CHEAP declarative floor for a produced artifact: evaluated
  * in-process by the gate engine with zero sandbox spawns, so trivially
@@ -193,19 +209,9 @@ function gateChecksFloor(kind: DeliverableKind, path: string, minBytes?: number)
       // / require()-in-.mjs class of load-time break. sourceParses is the
       // structural floor that closes the truncated-file hole a byte count
       // waves through: the deliverable must actually parse as source.
-      return [
-        mb(200),
-        { kind: 'sniff', file: path, sniff: 'nonempty' },
-        { kind: 'esmImports', file: path },
-        { kind: 'sourceParses', file: path },
-      ];
+      return [mb(200), { kind: 'sniff', file: path, sniff: 'nonempty' }, ...parseChecks(path)];
     case 'code-with-tests':
-      return [
-        mb(300),
-        { kind: 'sniff', file: path, sniff: 'nonempty' },
-        { kind: 'esmImports', file: path },
-        { kind: 'sourceParses', file: path },
-      ];
+      return [mb(300), { kind: 'sniff', file: path, sniff: 'nonempty' }, ...parseChecks(path)];
     case 'security-report':
       // The prose floor; the real judgment (findings cite real files, systemic
       // themes, verdict consistency) is the checkSecurityReport gate script.
@@ -386,7 +392,7 @@ export function deliverableStep(opts: {
 }): { advanceWhen?: AdvanceWhen; gate: StepGate } {
   const extraChecks: GateCheck[] = [...(opts.extraChecks ?? [])];
   const isCode = opts.kind === 'code-module' || opts.kind === 'code-with-tests';
-  if (opts.execute && isCode) {
+  if (opts.execute && isCode && NODE_SOURCE.test(opts.path)) {
     extraChecks.push({ kind: 'nodeRuns', file: opts.path });
   }
   const isData = opts.kind === 'data-file' || opts.kind === 'json';

@@ -2,9 +2,8 @@ import type { SecurityPresetLevel } from '@bendyline/gezel';
 
 /**
  * Canonical security-posture presets: the pill label + the scenario copy
- * shown under it. Single source of truth so the first-run onboarding
- * (HomeView) and the Settings → Security & compliance tab
- * (SecurityComplianceSettings) render identical descriptions and never drift.
+ * shown under it in Settings → Security & compliance
+ * (SecurityComplianceSettings).
  *
  * Descriptions render in a `white-space: pre-line` block, so a blank line in
  * the string is a paragraph break on screen.
@@ -13,8 +12,6 @@ export interface SecurityLevelPreset {
   id: SecurityPresetLevel;
   label: string;
   description: string;
-  /** The ★-marked "good default" — highlighted in the first-run picker. */
-  recommended?: boolean;
 }
 
 export const SECURITY_LEVEL_PRESETS: ReadonlyArray<SecurityLevelPreset> = [
@@ -29,7 +26,6 @@ export const SECURITY_LEVEL_PRESETS: ReadonlyArray<SecurityLevelPreset> = [
     label: 'Lockdown',
     description:
       'A posture for trusted work. Edit files directly, run sandboxed scripts, use cloud chat providers, and do GitHub read/write. Package scripts such as npm run test stay off, because they run outside the sandbox with network access. Settings can turn them on by themselves.\n\nCloud chat providers like Claude and ChatGPT are available to use; keep in mind that cloud chat providers are not really constrained in what they can do, if you decide to use them.\n\nConnectors that you can use to pass data locally to Gezel are allowed — they sync when you ask, not on their own. Auto-update is allowed.',
-    recommended: true,
   },
   {
     id: 'connected',

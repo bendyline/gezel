@@ -58,12 +58,8 @@ export interface RelevanceStageRequest {
   mode: RelevanceStageMode;
   /** The text passages are judged against; the search query when absent. */
   query?: string;
-  /** How many candidates, from the top of the fused order, are scored. */
-  window?: number;
   /** Resolved already, or a preview's override. Absent: resolve for the surface. Null: off. */
   active?: ActiveRelevance | null;
-  /** Wait for a cold model to load rather than pass through (calibration, warm previews). */
-  waitForLoad?: boolean;
 }
 
 export interface RelevanceStageReport {

@@ -1,4 +1,14 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -119,6 +129,43 @@ describe('planMove', () => {
     expect(plan.files).toBe(1);
     expect(plan.conflicts).toBe(1);
     expect(plan.destNonEmpty).toBe(true);
+  });
+});
+
+describe('runMove with links in the folder', () => {
+  it('moves a link as a link and leaves the files behind it alone', async (test) => {
+    const store = new Store({ home });
+    await store.ensureLayout();
+    const photos = join(externalRoot, 'photos');
+    await mkdir(join(photos, '2026'), { recursive: true });
+    await writeFile(join(photos, '2026', 'beach.jpg'), 'the only copy');
+    await writeFile(join(externalRoot, 'shared.md'), 'shared original');
+    await writeFile(join(home, 'documents', 'mission.md'), 'do good work');
+    try {
+      await symlink(photos, join(home, 'documents', 'photos'), 'dir');
+      await symlink(join(externalRoot, 'shared.md'), join(home, 'documents', 'shared.md'));
+    } catch (err) {
+      // Windows makes links only for an administrator or in Developer Mode.
+      if ((err as NodeJS.ErrnoException).code === 'EPERM') return test.skip();
+      throw err;
+    }
+
+    const dest = join(externalRoot, 'docs-out');
+    const jobs = new JobManager();
+    const job = jobs.create({
+      scope: 'documents',
+      sourcePath: join(home, 'documents'),
+      destPath: dest,
+      conflictPolicy: 'overwrite-all',
+    });
+    await runMove({ home, store, jobs, jobId: job.id });
+
+    expect(jobs.get(job.id)).toMatchObject({ status: 'done', totalFiles: 3, filesDone: 3 });
+    expect(await readFile(join(photos, '2026', 'beach.jpg'), 'utf8')).toBe('the only copy');
+    expect(await readFile(join(externalRoot, 'shared.md'), 'utf8')).toBe('shared original');
+    expect((await lstat(join(dest, 'photos'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(dest, 'photos', '2026', 'beach.jpg'), 'utf8')).toBe('the only copy');
+    expect(await readdir(join(home, 'documents'))).toEqual([]);
   });
 });
 

@@ -65,7 +65,8 @@ export async function readBundleManifest(bundleDir: string): Promise<Map<string,
  *
  * A missing manifest is not an error: older installers and dev builds
  * (GEZEL_NODE_SKIP / GEZEL_PNPM_SKIP) ship none. A present manifest that
- * doesn't cover a requested file, or a hash mismatch, is a hard failure.
+ * doesn't cover a requested file, a missing file, or a hash mismatch, is a hard
+ * failure: the installer answers it with a fresh copy.
  */
 export async function verifyBundleManifest(
   bundleDir: string,
@@ -81,7 +82,9 @@ export async function verifyBundleManifest(
     if (!want) {
       return { ok: false, skipped: false, reason: `${file} has no entry in sha256.txt` };
     }
-    const actual = await sha256File(join(bundleDir, file));
+    const path = join(bundleDir, file);
+    if (!existsSync(path)) return { ok: false, skipped: false, reason: `${file} is missing` };
+    const actual = await sha256File(path);
     if (actual !== want) {
       return {
         ok: false,

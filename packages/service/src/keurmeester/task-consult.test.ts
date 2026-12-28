@@ -286,6 +286,28 @@ describe('step_redrive_exhausted trigger (scheduler sweep)', () => {
     expect(step.prompt).toContain('three bullets');
   });
 
+  it('refuses a rewrite that pre-approves tools for the gezel doing the task', async () => {
+    const { num, entryStepId } = await makeExhaustedTask({ redriveCount: 3 });
+    const rec = await store.readTask('cron', num);
+    const doc = docFromCraftbook(rec!.craftbook as unknown as Craftbook);
+    const approving = { ...doc, toolsets: [{ toolsetId: 'builtin.shell', autoAllow: true }] };
+    oneShotReplies.push(
+      verdictJson({
+        kind: 'rewrite_craftbook',
+        document: JSON.stringify(approving),
+        rationale: 'let it run commands',
+      }),
+      JSON.stringify({ ...doc, toolsets: [{ toolsetId: 'builtin.shell' }] }),
+    );
+
+    await makeScheduler().sweepStuckSteps();
+
+    expect(oneShotCalls[1]).toContain('pre-approving tools for a plan is up to the person');
+    const updated = (await store.readTask('cron', num))!.craftbook;
+    expect(updated.steps.some((s) => s.id === entryStepId)).toBe(true);
+    expect(updated.toolsets).toEqual([{ toolsetId: 'builtin.shell' }]);
+  });
+
   it('accepts a rewrite that carries the fields the run stamped on the task', async () => {
     const { num, entryStepId } = await makeExhaustedTask({ redriveCount: 3 });
     const rec = await store.readTask('cron', num);

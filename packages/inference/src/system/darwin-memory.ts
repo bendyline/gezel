@@ -84,12 +84,10 @@ export async function sampleDarwinSystemMemory(opts: {
 /** Coalesce the engine popover's one-second polling into a cheap live sample. */
 export async function sampleDarwinSystemMemoryCached(opts: {
   totalBytes: number;
-  maxAgeMs?: number;
 }): Promise<DarwinSystemMemorySnapshot | null> {
   if (process.platform !== 'darwin') return null;
   const now = Date.now();
-  const maxAgeMs = opts.maxAgeMs ?? 3_000;
-  if (cached && now - cached.at <= maxAgeMs) return cached.value;
+  if (cached && now - cached.at <= 3_000) return cached.value;
   if (pending) return pending;
 
   pending = sampleDarwinSystemMemory({ totalBytes: opts.totalBytes })

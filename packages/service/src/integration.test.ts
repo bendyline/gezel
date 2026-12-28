@@ -1089,6 +1089,24 @@ describe('memory API', () => {
 });
 
 describe('config API', () => {
+  // Settings takes each of these answers as the whole config and later saves
+  // nested settings from it, so one that left some out lost them for good.
+  it('answers a new role gezel with the same config GET returns', async () => {
+    const nightShift = { enabled: true, window: { startHour: 1, endHour: 5 } };
+    expect((await api('PUT', '/api/config', { nightShift })).status).toBe(200);
+    for (const role of ['meester', 'klerk', 'boekwachter', 'keurmeester']) {
+      const res = await api('POST', `/api/config/${role}`, {});
+      expect(res.status, role).toBe(201);
+      const { gezel, config } = (await res.json()) as {
+        gezel: { id: string };
+        config: Record<string, unknown>;
+      };
+      expect(config[`${role}GezelId`], role).toBe(gezel.id);
+      expect(config.nightShift, role).toMatchObject(nightShift);
+      expect(config, role).toEqual(await (await api('GET', '/api/config')).json());
+    }
+  });
+
   it('gets and sets config', async () => {
     const getRes = await api('GET', '/api/config');
     const initial = (await getRes.json()) as { hasGithubToken: boolean };

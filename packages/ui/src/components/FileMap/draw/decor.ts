@@ -1,6 +1,5 @@
 import { rectInView, worldToScreenX, worldToScreenY } from '../camera.js';
 import { decorForModel } from '../decor.js';
-import type { SpriteAtlas } from '../sprites.js';
 import type { RenderState } from './state.js';
 
 /** Per-frame blit budget — decor is garnish, never the frame's main cost. */
@@ -11,15 +10,12 @@ const DENSE_CITY_BLOCKS = 6000;
 const MIN_BLOCK_PX_DISTRICT = 14;
 
 /**
- * Blit the yard decorations (trees, shrubs, weeds, rubble patches). Skipped
+ * Blit the yard decorations (trees, shrubs, weeds). Skipped
  * entirely at city zoom, without an atlas (jsdom), or under the age lens —
  * the lens tells one story and decor would muddy it.
  */
-export function drawDecor(
-  ctx: CanvasRenderingContext2D,
-  s: RenderState,
-  atlas: SpriteAtlas | null | undefined,
-): void {
+export function drawDecor(ctx: CanvasRenderingContext2D, s: RenderState): void {
+  const { atlas } = s;
   if (!atlas || s.tier === 'city' || s.ageLens) return;
   if (s.tier === 'district' && s.model.blocks.length > DENSE_CITY_BLOCKS) return;
   const decor = decorForModel(s.model);

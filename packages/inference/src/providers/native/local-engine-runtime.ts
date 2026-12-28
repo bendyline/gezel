@@ -383,8 +383,6 @@ export class LocalEngineRuntime {
         : {}),
       allowRamSpillover: config.allowRamSpillover ?? null,
     });
-    const pool = new ProviderPool({ broker, builders: {} });
-
     // Builders close over `this` so they can re-read config and use the
     // already-resolved model managers / runtimes. Each replica goes
     // through the same factories as the singleton path, with
@@ -492,8 +490,7 @@ export class LocalEngineRuntime {
     // ds4 in the UI on unsupported platforms.
     builders.ds4 = ds4Builder;
 
-    // Replace the empty pool with one that holds the actual builders.
-    const realPool = new ProviderPool({
+    const pool = new ProviderPool({
       broker,
       builders,
       gpuPanicGuard,
@@ -506,7 +503,7 @@ export class LocalEngineRuntime {
     });
     return new EngineRouter({
       broker,
-      pool: realPool,
+      pool,
       builders,
       resolveResidentBytes: (provider, modelId) => {
         // Synchronous lookup; we cache the catalog read inside
@@ -1892,11 +1889,6 @@ export class LocalEngineRuntime {
         contextSizing: config.llamaCppContextSizing ?? 'adaptive',
       });
       let grantedCtx = requirement.requestedPerTurnCtxTokens;
-      let kv = resolveLlamaCppKvCacheType({
-        architecture: installed.architecture,
-        modelId,
-        override: config.llamaCppKvCacheType,
-      });
       // Per-pass exact KV at this pass's requested window — the auto pass
       // may request a different window than the primary one, and a slot
       // ceiling fed with the other pass's bytes skews the marker.
@@ -2022,7 +2014,7 @@ export class LocalEngineRuntime {
         ...(planFitsGpu ? { fitsGpu: planFitsGpu } : {}),
         maxSlots: defaultLocalEngineSlots(fastBudgetBytes),
       });
-      kv = kvPlan.kvCacheType;
+      const kv = kvPlan.kvCacheType;
       const draftFits = planFitsAt(kv, kvPlan.ctxCapTokens ?? grantedCtx, 1);
       // Mirror the launch: the f16-by-context-cap trade shrinks the granted
       // window here too, so the settings preview shows what will really run.

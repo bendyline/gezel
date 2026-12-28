@@ -294,14 +294,6 @@ describe('sweepReparsePoints', () => {
         expect(exists(join(root, 'b'))).toBe(false);
         expect(exists(join(root, 'c'))).toBe(false);
       }
-      // Re-plant for the second mode.
-      if (mode === 'check') {
-        /* nothing removed */
-      } else {
-        linkDir(outside, join(root, 'c'));
-        linkDir(join(root, 'c'), join(root, 'b'));
-        linkDir(join(root, 'b'), join(root, 'a'));
-      }
     }
   });
 

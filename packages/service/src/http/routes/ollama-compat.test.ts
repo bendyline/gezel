@@ -321,6 +321,33 @@ describe('POST /ollama/v1/chat — options + format overlay, done_reason', () =>
     expect(tuning?.sampling).toMatchObject({ temperature: 0.3, topK: 40, maxTokens: 1 });
     expect(tuning?.output.responseFormat).toBe('json_object');
   });
+
+  it.each([true, false])(
+    'believes the engine about why the reply ended (stream: %s)',
+    async (stream) => {
+      const create = mockCopilot.createSession.bind(mockCopilot);
+      const spy = vi.spyOn(mockCopilot, 'createSession').mockImplementation(async (opts) =>
+        Object.assign(await create(opts), {
+          lastTurnFinish: { reason: 'stop' as const, maxTokens: 1 },
+        }),
+      );
+      try {
+        const res = await call('POST', '/ollama/v1/chat', {
+          body: {
+            model: 'copilot:mock-fast',
+            messages: [{ role: 'user', content: 'talk' }],
+            options: { num_predict: 1 },
+            stream,
+          },
+          token: rootToken,
+        });
+        const last = (await res.text()).trim().split('\n').at(-1) ?? '';
+        expect(JSON.parse(last)).toMatchObject({ done: true, done_reason: 'stop' });
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
 });
 
 describe('POST /ollama/v1/generate — single-turn completion', () => {

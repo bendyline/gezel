@@ -162,14 +162,11 @@ function writableRoot(listed: CallToolResult): string | null {
     .filter((c) => c.type === 'text')
     .map((c) => (c as { text: string }).text)
     .join('');
-  const structured = listed.structuredContent as { roots?: unknown } | undefined;
-  let roots: unknown = structured?.roots;
-  if (!Array.isArray(roots)) {
-    try {
-      roots = (JSON.parse(text) as { roots?: unknown }).roots;
-    } catch {
-      return null;
-    }
+  let roots: unknown;
+  try {
+    roots = (JSON.parse(text) as { roots?: unknown }).roots;
+  } catch {
+    return null;
   }
   if (!Array.isArray(roots)) return null;
   const root = (roots as Array<{ id?: unknown; write?: unknown }>).find((r) => r.write === true);

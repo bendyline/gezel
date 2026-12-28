@@ -32,7 +32,6 @@ export async function seedRetrievalCorpus(
   projectId: string,
   corpus: BenchCorpus,
   log: (line: string) => void,
-  opts: { deadlineMs?: number } = {},
 ): Promise<SeedReport> {
   const started = Date.now();
   const { embedModel } = await compileAndInstallCatalog(
@@ -57,7 +56,7 @@ export async function seedRetrievalCorpus(
   );
 
   const sharedId = await sharedLibraryProjectId(client);
-  const deadline = started + (opts.deadlineMs ?? 20 * 60_000);
+  const deadline = started + 20 * 60_000;
   const pending = { project: 0, shared: 0 };
   for (const [label, id] of [
     ['project', projectId],

@@ -21,13 +21,12 @@ const cache = new Map<string, { at: number; census: FolderCensus }>();
  */
 export async function censusFolder(
   dir: string,
-  opts: { maxFiles?: number; budgetMs?: number; now?: () => number } = {},
+  opts: { maxFiles?: number; budgetMs?: number } = {},
 ): Promise<FolderCensus> {
-  const now = opts.now ?? Date.now;
   const hit = cache.get(dir);
-  if (hit && now() - hit.at < CENSUS_TTL_MS) return hit.census;
+  if (hit && Date.now() - hit.at < CENSUS_TTL_MS) return hit.census;
   const maxFiles = opts.maxFiles ?? CENSUS_MAX_FILES;
-  const deadline = now() + (opts.budgetMs ?? CENSUS_BUDGET_MS);
+  const deadline = Date.now() + (opts.budgetMs ?? CENSUS_BUDGET_MS);
   const census: FolderCensus = {
     files: 0,
     images: 0,
@@ -39,7 +38,7 @@ export async function censusFolder(
   let newest = 0;
   const stack = [dir];
   while (stack.length > 0) {
-    if (census.files >= maxFiles || now() > deadline) {
+    if (census.files >= maxFiles || Date.now() > deadline) {
       census.complete = false;
       break;
     }
@@ -78,7 +77,7 @@ export async function censusFolder(
     }
   }
   if (newest > 0) census.newestMtime = new Date(newest).toISOString();
-  cache.set(dir, { at: now(), census });
+  cache.set(dir, { at: Date.now(), census });
   return census;
 }
 

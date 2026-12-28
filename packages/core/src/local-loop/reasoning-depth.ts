@@ -59,11 +59,16 @@ export const CONSTRAINED_TURN_REASONING_DEPTH = 'low';
  *    settings" when the depth disagrees with it: `enable_thinking=false`
  *    renders only beside `reasoning_effort` `off` or no effort at all. Its
  *    levels are xhigh, high, low and off, and any other value raises too.
+ *  - Mistral 5 always thinks: its levels are low, high and max. Its template
+ *    reads `enable_thinking=false` as `low`, but only when no
+ *    `reasoning_effort` came with it, so a turn with thinking off beside the
+ *    catalog's `high` would think at `high`.
  */
 const REASONING_OFF_DEPTH_BY_MODEL_PREFIX: ReadonlyArray<readonly [prefix: string, depth: string]> =
   [
     ['inkling', 'minimal'],
     ['qwen4-', 'off'],
+    ['mistral-5-', 'low'],
   ];
 
 /** This model's least-thinking depth value, when its template has one. */

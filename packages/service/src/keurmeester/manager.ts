@@ -27,6 +27,7 @@ import { classifyModelTier } from '@bendyline/gezel-inference/internal/chat/loca
 import { profileHasBehavior } from '@bendyline/gezel-inference/internal/model-profile/runtime';
 import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/model-profile/types';
 import type { ChatEventBus } from '../chat/events.js';
+import { addedPreApprovalErrors } from '../craftbook/auto-allow.js';
 import type { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
@@ -1125,6 +1126,8 @@ export class KeurmeesterManager {
         now: new Date().toISOString(),
       });
       if (!built.ok) return { errors: formatCraftbookDocErrors(built.errors) };
+      const refused = addedPreApprovalErrors(task.craftbook.toolsets, built.craftbook.toolsets);
+      if (refused.length > 0) return { errors: formatCraftbookDocErrors(refused) };
       return built.craftbook;
     };
 

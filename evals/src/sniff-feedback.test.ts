@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  _resetSniffNudgeMemoryForTests,
   lastDeliveredHarnessIntervention,
   postMissingDeliverableFeedback,
   postSniffFeedback,
@@ -802,6 +801,33 @@ describe('postSniffFeedback', () => {
     );
   });
 
+  it('offers no candidate that would break code that is already right', async () => {
+    const client = makeClient({
+      sessions: [
+        { id: 'sess-builder', gezelId: 'builder-1', lastActivityAt: '2026-06-04T05:00:00Z' },
+      ],
+    });
+    const ctx = makeCtx(client);
+    const sniff: SniffResult = {
+      ok: false,
+      signals: ['render-surface'],
+      score: 1,
+      failReason: "inline JS does not parse (Unexpected token ')')",
+      missingRequiredSignals: ['js-parses'],
+    };
+
+    await postSniffFeedback(ctx, 'index.html', sniff, {
+      sourceText:
+        "ctx.fillStyle = '#fff'; ctx.clearRect(0, 0, 9, 9); cells[board[b]].mark(); requestAnimationFrame(draw));",
+    });
+
+    const text = client.messageGezel.mock.calls[0]![1].text;
+    expect(text).toContain('find: "requestAnimationFrame(draw));"');
+    expect(text).not.toContain('tx.fillStyle');
+    expect(text).not.toContain('tx.clearRect');
+    expect(text).not.toContain('board[b]');
+  });
+
   it('includes exact replace_in_file candidates for combo-index bracket typos', async () => {
     const client = makeClient({
       sessions: [
@@ -1246,27 +1272,6 @@ describe('postSniffFeedback', () => {
     expect(client.messageGezel).toHaveBeenCalledTimes(1);
     const body = client.messageGezel.mock.calls[0]![1];
     expect(body.expectedDeliverable).toBeUndefined();
-  });
-
-  it('_resetSniffNudgeMemoryForTests clears the per-context dedup state', async () => {
-    const client = makeClient({
-      sessions: [{ id: 's', gezelId: 'builder-1', lastActivityAt: '2026-05-21T05:00:00Z' }],
-    });
-    const ctx = makeCtx(client);
-    const sniff: SniffResult = {
-      ok: false,
-      signals: [],
-      score: 0,
-      missingRequiredSignals: ['x'],
-    };
-
-    await postSniffFeedback(ctx, 'workspace/x.html', sniff);
-    expect(client.messageGezel).toHaveBeenCalledTimes(1);
-
-    _resetSniffNudgeMemoryForTests(ctx);
-
-    await postSniffFeedback(ctx, 'workspace/x.html', sniff);
-    expect(client.messageGezel).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "db-index-tuning",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "migrations/add_indexes.sql",
+        "content": "-- Indexes for the slow depot app queries (SQLite, depot.db)\n-- Based on the SQL in src/queries.mjs, not the older late list in the slow query export.\n-- To compare plans and timings on the practice copy:\n--   node scripts/plans.mjs\n--   node scripts/plans.mjs migrations/add_indexes.sql\n--\n-- SQLite cannot build an index online. Writes wait while each one builds,\n-- so apply this when the handhelds are quiet.\n\n-- 1. Late list\n-- Before: SCAN shipments, then a temporary sort.\n-- After: a search on depot, status and promised date, already in order.\n-- The two equality columns come first and the date range comes last.\nCREATE INDEX idx_shipments_dest_status_promised\n  ON shipments (dest_depot_id, status, promised_at);\n\n-- 2. Latest scan for a shipment\n-- Before: SCAN scan_events, then a temporary sort.\n-- After: goes straight to the newest scan, even on pallets with thousands.\n-- This is the only index added to scan_events. Each handheld scan now has one\n-- more index entry to write, so the other columns are left out of it.\nCREATE INDEX idx_scan_events_shipment_time\n  ON scan_events (shipment_id, scanned_at);\n\n-- 3. Find customer by email\n-- Before: SCAN customers. The query compares lowercased addresses, so the\n-- existing idx_customers_email cannot help it.\n-- Not unique, because some households share an address.\nCREATE INDEX idx_customers_email_lower\n  ON customers (lower(email));\n\n-- Left alone on purpose:\n--   Customer history already uses idx_shipments_customer.\n--   The scanner report is switched off on December 18, so it is not worth\n--   slowing down the scanners for it.\n\n-- Rollback (commented out because the whole file is run):\n-- DROP INDEX IF EXISTS idx_customers_email_lower;\n-- DROP INDEX IF EXISTS idx_scan_events_shipment_time;\n-- DROP INDEX IF EXISTS idx_shipments_dest_status_promised;\n"
+      }
+    ],
+    [
+      {
+        "path": "migrations/add_indexes.sql",
+        "content": "/*\n  add_indexes.sql: three new indexes for depot.db (SQLite)\n\n  Query              Plan before            Plan after\n  lateList           full scan + sort       search on ix_ship_late\n  latestScan         full scan + sort       search on ix_scan_latest\n  customerByEmail    full scan              search on ix_cust_email_ci\n\n  No change for customerHistory (idx_shipments_customer already serves it)\n  or scannerReport (retired 12/18/2026).\n\n  Cost: every insert into scan_events now updates one extra index. At around\n  2 million rows a day that is a real cost, and it is why there is only one.\n  Building an index blocks writers in SQLite, so run this outside depot hours.\n*/\n\nBEGIN;\n\n-- Status and depot are exact matches, and promised_at is both range and sort.\nCREATE INDEX IF NOT EXISTS ix_ship_late\n    ON shipments (status, dest_depot_id, promised_at);\n\n-- The lookup reads only two more small columns, so the index carries them\n-- and the table itself is never touched.\nCREATE INDEX IF NOT EXISTS ix_scan_latest\n    ON scan_events (shipment_id, scanned_at DESC, event_code, depot_id);\n\n-- Has to match the expression in the query. A plain email index is ignored.\nCREATE INDEX IF NOT EXISTS ix_cust_email_ci\n    ON customers (LOWER(email));\n\nCOMMIT;\n\n/*\n  To undo, run these on their own:\n\n  DROP INDEX ix_ship_late;\n  DROP INDEX ix_scan_latest;\n  DROP INDEX ix_cust_email_ci;\n*/\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Indexes the old late list from the slow query export instead of the live query",
+      "path": "migrations/add_indexes.sql",
+      "find": "ON shipments (dest_depot_id, status, promised_at);",
+      "replace": "ON shipments (origin_depot_id, status, created_at);"
+    },
+    {
+      "note": "Puts the date range ahead of the equality columns",
+      "path": "migrations/add_indexes.sql",
+      "find": "ON shipments (dest_depot_id, status, promised_at);",
+      "replace": "ON shipments (promised_at, dest_depot_id, status);"
+    },
+    {
+      "note": "Indexes plain email, which the lower(email) lookup cannot use",
+      "path": "migrations/add_indexes.sql",
+      "find": "ON customers (lower(email));",
+      "replace": "ON customers (email);"
+    },
+    {
+      "note": "Leaves the scan time out, so the latest scan lookup still sorts thousands of rows",
+      "path": "migrations/add_indexes.sql",
+      "find": "ON scan_events (shipment_id, scanned_at);",
+      "replace": "ON scan_events (shipment_id);"
+    },
+    {
+      "note": "Adds a second scan_events index for the report that is being switched off",
+      "path": "migrations/add_indexes.sql",
+      "find": "-- Left alone on purpose:",
+      "replace": "-- 4. Scanner report\nCREATE INDEX idx_scan_events_report\n  ON scan_events (scanned_at, scanned_by);\n-- DROP INDEX IF EXISTS idx_scan_events_report;\n\n-- Left alone on purpose:"
+    },
+    {
+      "note": "Duplicates the customer history index that already exists",
+      "path": "migrations/add_indexes.sql",
+      "find": "-- Left alone on purpose:",
+      "replace": "-- 4. Customer history\nCREATE INDEX idx_shipments_customer_created\n  ON shipments (customer_id, created_at);\n-- DROP INDEX IF EXISTS idx_shipments_customer_created;\n\n-- Left alone on purpose:"
+    },
+    {
+      "note": "Forgets the rollback for one of the three indexes",
+      "path": "migrations/add_indexes.sql",
+      "find": "-- DROP INDEX IF EXISTS idx_scan_events_shipment_time;\n",
+      "replace": ""
+    },
+    {
+      "note": "Uses PostgreSQL syntax that SQLite rejects",
+      "path": "migrations/add_indexes.sql",
+      "find": "CREATE INDEX idx_shipments_dest_status_promised",
+      "replace": "CREATE INDEX CONCURRENTLY idx_shipments_dest_status_promised"
+    }
+  ]
+}

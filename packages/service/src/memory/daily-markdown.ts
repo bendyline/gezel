@@ -1,9 +1,6 @@
 /** One source format for daily memory files across desktop and portable hosts. */
 export {
   DEFAULT_MEMORY_KIND,
-  MEMORY_HEADING_RE,
-  MEMORY_KINDS,
-  MEMORY_SCOPES,
   USER_MEMORY_ID,
   formatMemoryBlock,
   isMemoryKind,
@@ -20,5 +17,4 @@ export {
   type MemoryKind,
   type MemoryScope,
   type MemorySource,
-  type ParsedMemoryBlock,
 } from '@bendyline/gezel/runtime';

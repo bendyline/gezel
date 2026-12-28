@@ -41,8 +41,7 @@
   color: inherit;
 }
 
-.handboek-toc-loading,
-.handboek-loading {
+.handboek-toc-loading {
   color: var(--text-muted);
   font-size: var(--text-sm);
   padding: 0.5rem 0.35rem;

@@ -125,7 +125,7 @@ export function createPiSetupManager(opts: CreatePiSetupManagerOptions): PiSetup
   const now = opts.now ?? (() => new Date());
   const ownerId = managedFileOwnerId(opts.home);
 
-  const detect = opts.detectPi ?? (() => detectPiBinary({ env }));
+  const detect = opts.detectPi ?? (() => detectPiBinary(env));
   const agentDir = (): PiAgentDir =>
     resolvePiAgentDir({ env, ...(opts.piAgentDir ? { override: opts.piAgentDir } : {}) });
 

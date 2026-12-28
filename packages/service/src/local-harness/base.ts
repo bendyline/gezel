@@ -6,6 +6,7 @@ import {
   type ProviderName,
   externalGezelModelId,
 } from '@bendyline/gezel';
+import { SecurityStateCorruptionError } from '@bendyline/gezel-inference/internal/fs/security-json';
 import type { ModelInfo } from '@bendyline/gezel-inference/internal/providers/types';
 import type { LocalBridgeController } from '../http/local-bridge.js';
 import type { TokenRecord, TokenStore } from '../http/token-store.js';
@@ -46,6 +47,16 @@ export class HarnessSetupError extends Error {
     super(message);
     this.name = 'HarnessSetupError';
   }
+}
+
+/**
+ * Whether reading a setup record failed because the file would not open,
+ * rather than because of what is in it. Then nothing is known to be wrong
+ * with the setup, and the person should try again instead of removing it.
+ */
+export function setupRecordDidNotOpen(err: unknown): boolean {
+  if (!(err instanceof SecurityStateCorruptionError)) return false;
+  return typeof (err.cause as NodeJS.ErrnoException | undefined)?.code === 'string';
 }
 
 /**

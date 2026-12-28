@@ -340,10 +340,7 @@ export function NewProjectDialog({
     };
   }, [open, githubIdentity]);
 
-  // Attaching a folder is an action-oriented workbench: start it with one
-  // Builder instead of a coordination-only Voorman, regardless of which
-  // create button opened the dialog.
-  const isSolo = mode === 'solo' || kind === 'folder';
+  const isSolo = mode === 'solo';
   const titleText = isSolo ? 'New job' : 'New project';
   const aboutPlaceholder = isSolo
     ? "Describe the job. What do you want done? What's in scope, what's out? The Builder lands on this with no other context."
@@ -351,10 +348,6 @@ export function NewProjectDialog({
   const missionPlaceholder = isSolo
     ? 'Concrete success criteria. What does the finished job look like?'
     : 'Concrete success criteria, usually a bullet list. What does "done" look like?';
-  // Folder projects lean on the folder's own files for context, so About is
-  // optional here — auto-filled from an AGENTS.md/CLAUDE.md when the folder has one.
-  const folderAboutPlaceholder =
-    "Optional. Auto-filled from the folder's AGENTS.md or CLAUDE.md if it has one — or add your own notes about what's here.";
   // Show a native-looking example path so Windows users don't assume forward
   // slashes are required — backslash / drive-letter paths work end-to-end.
   const folderPathPlaceholder =
@@ -782,7 +775,7 @@ export function NewProjectDialog({
         return;
       }
 
-      // GENERAL / GITHUB / FOLDER: name + About/Mission required.
+      // GENERAL / GITHUB: name + About/Mission required.
       const n = name.trim();
       const a =
         about.trim() ||
@@ -793,26 +786,17 @@ export function NewProjectDialog({
         setError('Name is required.');
         return;
       }
-      // The "from folder" flow draws its context from the folder's files (an
-      // AGENTS.md/CLAUDE.md is auto-read into About), so the About/Mission
-      // richness minimums that the blank/GitHub flows enforce are skipped here.
-      if (kind !== 'folder') {
-        if (!a) {
-          setError(
-            isSolo
-              ? 'Job description is required — what you want done, what is in scope, what is out.'
-              : "About is required — who this project is for, what's in scope, what's out.",
-          );
-          return;
-        }
+      if (!a) {
+        setError(
+          isSolo
+            ? 'Job description is required — what you want done, what is in scope, what is out.'
+            : "About is required — who this project is for, what's in scope, what's out.",
+        );
+        return;
       }
       const wantsGitHub = kind === 'github';
       if (wantsGitHub && repo && !isLikelyGitHubPath(repo)) {
         setError("GitHub repo doesn't look right — leave it blank or use owner/repo.");
-        return;
-      }
-      if (kind === 'folder' && !folderPath.trim()) {
-        setError('Choose a folder for this project.');
         return;
       }
       setBusy(true);
@@ -821,10 +805,9 @@ export function NewProjectDialog({
           name: n,
           about: a,
           missionObjectives: m,
-          // A folder is worked by one Builder. Anything else takes the shape
-          // the default model works best in: a crew, or one crew member alone.
+          // A job is worked by one Builder. A project takes the shape the
+          // default model works best in: a crew, or one crew member alone.
           ...(isSolo ? { mode: 'solo' as const } : { autoMode: true }),
-          ...(kind === 'folder' ? { workingDir: folderPath.trim() } : {}),
           ...(wantsGitHub && repo ? { github: { url: toGitHubUrl(repo) } } : {}),
         });
         await onCreated(created);
@@ -1094,39 +1077,36 @@ export function NewProjectDialog({
                         </div>
                       )}
                       {/* Folder sits above Name: picking the folder is the first move,
-                and it suggests the Name (and drafts About) from what it finds. */}
-                      {(kind === 'folder' ||
-                        (selectedType?.manifest.kind === 'project-type' &&
-                          hostCaps.externalFolders &&
-                          !selectedType.manifest.workspaceSeed?.length)) && (
-                        <label>
-                          {selectedType ? 'Folder (optional)' : 'Folder'}
-                          <div className="gz-folder-row">
-                            <input
-                              value={folderPath}
-                              onChange={(e) => setFolderPath(e.target.value)}
-                              onBlur={() => void applyFolderPath(folderPath)}
-                              placeholder={folderPathPlaceholder}
-                            />
-                            {window.__GEZEL__?.selectDirectory && (
-                              <button
-                                type="button"
-                                className="gz-folder-browse"
-                                onClick={() => void pickFolder()}
-                              >
-                                Browse…
-                              </button>
-                            )}
-                          </div>
-                          <small className="muted">
-                            {selectedType
-                              ? 'Choose an existing folder to browse its files in place. Leave blank to use a new project workspace. '
-                              : ''}
-                            Gezel changes nothing in this folder unless you allow it in the
-                            project's settings.
-                          </small>
-                        </label>
-                      )}
+                and it suggests the Name from what it finds. */}
+                      {selectedType?.manifest.kind === 'project-type' &&
+                        hostCaps.externalFolders &&
+                        !selectedType.manifest.workspaceSeed?.length && (
+                          <label>
+                            Folder (optional)
+                            <div className="gz-folder-row">
+                              <input
+                                value={folderPath}
+                                onChange={(e) => setFolderPath(e.target.value)}
+                                onBlur={() => void applyFolderPath(folderPath)}
+                                placeholder={folderPathPlaceholder}
+                              />
+                              {window.__GEZEL__?.selectDirectory && (
+                                <button
+                                  type="button"
+                                  className="gz-folder-browse"
+                                  onClick={() => void pickFolder()}
+                                >
+                                  Browse…
+                                </button>
+                              )}
+                            </div>
+                            <small className="muted">
+                              Choose an existing folder to browse its files in place. Leave blank to
+                              use a new project workspace. Gezel changes nothing in this folder
+                              unless you allow it in the project's settings.
+                            </small>
+                          </label>
+                        )}
                       {kind === 'email' ? (
                         <label>
                           Email address
@@ -1155,11 +1135,6 @@ export function NewProjectDialog({
                           {selectedType && name && !nameManuallyEdited && (
                             <small className="muted">
                               Suggested from your choices — edit it anytime.
-                            </small>
-                          )}
-                          {kind === 'folder' && name && !nameManuallyEdited && (
-                            <small className="muted">
-                              Suggested from the folder — edit it anytime.
                             </small>
                           )}
                         </label>
@@ -1248,17 +1223,14 @@ export function NewProjectDialog({
                       {kind !== 'email' && !selectedTypeId && (
                         <>
                           <label>
-                            {kind === 'general' ? 'Purpose' : isSolo ? 'Job description' : 'About'}{' '}
-                            <span className="muted">{kind === 'folder' ? '(optional)' : ''}</span>
+                            {kind === 'general' ? 'Purpose' : isSolo ? 'Job description' : 'About'}
                             <textarea
                               value={about}
                               onChange={(e) => setAbout(e.target.value)}
                               placeholder={
                                 kind === 'general' && name.trim()
                                   ? `Keep notes, requests and results for ${name.trim()} together.`
-                                  : kind === 'folder'
-                                    ? folderAboutPlaceholder
-                                    : aboutPlaceholder
+                                  : aboutPlaceholder
                               }
                               rows={4}
                             />

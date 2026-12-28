@@ -75,7 +75,6 @@ function isSameOrInside(child: string, parent: string): boolean {
 }
 
 export class HarnessSession {
-  readonly client: HarnessClientId;
   private readonly opts: HarnessOptions;
   private local: LocalGezel | null = null;
   private connecting: Promise<LocalGezel> | null = null;
@@ -87,7 +86,6 @@ export class HarnessSession {
 
   constructor(opts: HarnessOptions) {
     this.opts = opts;
-    this.client = opts.client;
   }
 
   /** How the session asks the MCP client for its workspace folders. */

@@ -21,16 +21,6 @@ function load(): Promise<number | null> {
 }
 
 /**
- * Test seam. Physical RAM can't change while the app runs, so nothing in the
- * product needs this — but a test that mocks a differently-sized machine has
- * to clear what an earlier render cached, or it inherits the wrong device.
- */
-export function resetTotalRamBytesCache(): void {
-  cache = null;
-  inFlight = null;
-}
-
-/**
  * Total system RAM in bytes, for the gates that hide engines a machine is too
  * small to run.
  *

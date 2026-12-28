@@ -5,7 +5,7 @@ import { createLogger, nowIso } from '@bendyline/gezel/base';
 import { PROJECT_SHADOW_DIR_NAME, projectLocalIndexDbFile } from '@bendyline/gezel/paths';
 import { isLibraryInternalPath } from '../fs/sync-junk.js';
 import { indexFileSecurity } from '../security/extract.js';
-import { discoverWorkspaceFiles } from '../workspace/file-walk.js';
+import { discoverWorkspaceFiles, isUnderUnread } from '../workspace/file-walk.js';
 import { repairWipedAiShadows } from './ai-shadow.js';
 import { classifyFile, isDenseBlob } from './classify.js';
 import {
@@ -153,7 +153,11 @@ export async function indexWorkspaceContent(
   );
 
   const maxFiles = opts.maxFiles ?? MAX_FILES;
-  const { files: walkedFiles, capped } = await discoverWorkspaceFiles(workspaceDir, {
+  const {
+    files: walkedFiles,
+    capped,
+    unread,
+  } = await discoverWorkspaceFiles(workspaceDir, {
     maxFiles,
     // The shared document library is a user folder, not a source tree: it
     // holds outside-in companion twins (a derived markdown view of a
@@ -620,8 +624,13 @@ export async function indexWorkspaceContent(
       `workspace walk hit the ${maxFiles}-file cap under ${workspaceDir}; later files are not indexed this pass and the removal/shadow sweeps are skipped`,
     );
   } else {
+    if (unread.length > 0) {
+      log.warn(
+        `workspace walk could not read ${unread.length} path(s) under ${workspaceDir}, first "${unread[0]}"; what is indexed below them is kept`,
+      );
+    }
     for (const f of store.allFiles()) {
-      if (!seen.has(f.path)) {
+      if (!seen.has(f.path) && !isUnderUnread(f.path, unread)) {
         store.deleteFile(f.path);
         stats.removed++;
         if (isConvertibleDoc(extname(f.path))) {
@@ -630,24 +639,26 @@ export async function indexWorkspaceContent(
         }
       }
     }
-    await sweepShadowOrphans(artifactsDir, seen);
+    await sweepShadowOrphans(artifactsDir, seen, unread);
   }
 
   await repairWipedAiShadowsOnce(store, artifactsDir);
 
   // Resolve the import rows into the stored graph. A capped walk still
   // resolves what it saw, flagged partial.
-  await refreshFileEdges(store, workspaceDir, { partial: capped });
+  const partial = capped || unread.length > 0;
+  await refreshFileEdges(store, workspaceDir, { partial });
 
-  // Stamp only after a complete walk: rows past a cap may hold old-version
-  // extractions. Files this redo already covered are skipped meanwhile.
-  if (codeRedoSince !== null && !capped) {
+  // Stamp only after a complete walk: rows the walk did not reach may hold
+  // old-version extractions. Files this redo already covered are skipped
+  // meanwhile.
+  if (codeRedoSince !== null && !partial) {
     finishRedo(store, 'extractor_version', EXTRACTOR_VERSION);
   }
-  if (imageRedoSince !== null && !capped) {
+  if (imageRedoSince !== null && !partial) {
     finishRedo(store, 'image_meta_version', IMAGE_META_VERSION);
   }
-  if (linkRedoSince !== null && !capped) {
+  if (linkRedoSince !== null && !partial) {
     finishRedo(store, 'link_extractor_version', LINK_EXTRACTOR_VERSION);
   }
 
@@ -725,13 +736,18 @@ const SHADOW_SWEEP_MAX_DIRS = 50_000;
  * crash between DB prune and dir delete. Only ever called off a COMPLETE walk:
  * `seen` is this pass's live source set, and on a capped walk it
  * under-represents the tree, so sweeping would delete sidecars of live files
- * past the cap (the caller skips both sweeps in that case). A companion dir's
+ * past the cap (the caller skips both sweeps in that case), and what lies below
+ * an `unread` path is kept. A companion dir's
  * name IS its source basename plus `_files`, so the reverse map is lossless.
  * Own walk, no depth cap (GC must reach what the budgeted listing walker never
  * shows), and Dirents never follow symlinks so a planted link cannot recurse
  * the sweep outside the shadow root.
  */
-async function sweepShadowOrphans(artifactsDir: string, seen: ReadonlySet<string>): Promise<void> {
+async function sweepShadowOrphans(
+  artifactsDir: string,
+  seen: ReadonlySet<string>,
+  unread: readonly string[],
+): Promise<void> {
   const shadowRoot = join(artifactsDir, PROJECT_SHADOW_DIR_NAME);
   const queue: string[] = [''];
   let visited = 0;
@@ -749,7 +765,7 @@ async function sweepShadowOrphans(artifactsDir: string, seen: ReadonlySet<string
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (e.name.endsWith('_files')) {
         const sourceRel = childRel.slice(0, -'_files'.length);
-        if (!seen.has(sourceRel)) {
+        if (!seen.has(sourceRel) && !isUnderUnread(sourceRel, unread)) {
           await rm(join(shadowRoot, childRel), { recursive: true, force: true }).catch(() => {});
         }
       } else {

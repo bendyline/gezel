@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { projectFindingLifecycleFile } from '@bendyline/gezel/paths';
+import { UnreadableFileError } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import type { IndexStore } from './index-store.js';
 
@@ -11,19 +12,26 @@ type LifecycleStore = Pick<
 /**
  * Mirror a project's finding lifecycle (open, in progress, resolved) into
  * its index. With `reconcile`, after a scan, drop lifecycle rows for
- * findings the scan no longer reports.
+ * findings the scan no longer reports. Returns false when the lifecycle file
+ * could not be read, and the index then keeps the states it has.
  */
 export async function syncFindingLifecycle(
   store: LifecycleStore,
   projectId: string,
   index: IndexStore,
   reconcile: boolean,
-): Promise<void> {
-  if (typeof store.readProjectFindingLifecycle !== 'function') return;
-  if (reconcile && typeof store.reconcileProjectFindingLifecycle === 'function') {
-    await store.reconcileProjectFindingLifecycle(projectId, index.securityFindingFingerprints());
+): Promise<boolean> {
+  if (typeof store.readProjectFindingLifecycle !== 'function') return true;
+  try {
+    if (reconcile && typeof store.reconcileProjectFindingLifecycle === 'function') {
+      await store.reconcileProjectFindingLifecycle(projectId, index.securityFindingFingerprints());
+    }
+    index.syncSecurityFindingLifecycle(await store.readProjectFindingLifecycle(projectId));
+    return true;
+  } catch (err) {
+    if (err instanceof UnreadableFileError) return false;
+    throw err;
   }
-  index.syncSecurityFindingLifecycle(await store.readProjectFindingLifecycle(projectId));
 }
 
 /** Syncs made on open, by database path: the file identities they were made against. */
@@ -44,8 +52,8 @@ export async function syncFindingLifecycleOnOpen(
 ): Promise<void> {
   const key = await lifecycleSyncKey(home, projectId, dbPath);
   if (key !== null && syncedOnOpen.get(dbPath) === key) return;
-  await syncFindingLifecycle(store, projectId, index, false);
-  if (key !== null) syncedOnOpen.set(dbPath, key);
+  const synced = await syncFindingLifecycle(store, projectId, index, false);
+  if (synced && key !== null) syncedOnOpen.set(dbPath, key);
 }
 
 /**

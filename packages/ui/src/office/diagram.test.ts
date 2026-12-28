@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_DIAGRAM_WIDTH_PT, pageSize, svgSize, withIntrinsicSize } from './diagram.js';
+import {
+  DIAGRAM_CONFIG,
+  MAX_DIAGRAM_WIDTH_PT,
+  pageSize,
+  svgSize,
+  withIntrinsicSize,
+} from './diagram.js';
 
 const MERMAID_ROOT =
   '<svg id="gezel-diagram-1" width="100%" xmlns="http://www.w3.org/2000/svg" class="flowchart" style="max-width: 523.5px;" viewBox="-8 -8 523.5 278" role="graphics-document document"><g/></svg>';
+
+describe('diagram settings', () => {
+  it('keeps the drawing Mermaid 11 made, with labels a canvas can export', () => {
+    expect(DIAGRAM_CONFIG.layout).toBe('dagre');
+    expect(DIAGRAM_CONFIG.look).toBe('classic');
+    expect(DIAGRAM_CONFIG.mindmap.layout).toBe('cose-bilkent');
+    expect(DIAGRAM_CONFIG.htmlLabels).toBe(false);
+  });
+});
 
 describe('diagram sizing', () => {
   it('reads the natural size from the root viewBox', () => {

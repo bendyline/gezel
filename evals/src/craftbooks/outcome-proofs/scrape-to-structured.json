@@ -1,0 +1,68 @@
+{
+  "craftbookId": "scrape-to-structured",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "data.json",
+        "content": "[\n  {\"sku\": \"AP-101\", \"name\": \"Honeycrisp Apple, Dwarf\", \"price_usd\": 39, \"pot_gallons\": 5, \"in_stock\": true, \"ships_from\": \"2027-03-08\", \"url\": \"https://www.fernhollow.example.com/trees/ap-101\"},\n  {\"sku\": \"AP-102\", \"name\": \"Honeycrisp Apple, Semi-Dwarf\", \"price_usd\": 42, \"pot_gallons\": 7, \"in_stock\": true, \"ships_from\": \"2027-03-08\", \"url\": \"https://www.fernhollow.example.com/trees/ap-102\"},\n  {\"sku\": \"AP-107\", \"name\": \"Liberty Apple\", \"price_usd\": 36, \"pot_gallons\": 5, \"in_stock\": true, \"ships_from\": \"2027-03-15\", \"url\": \"https://www.fernhollow.example.com/trees/ap-107\"},\n  {\"sku\": \"CH-150\", \"name\": \"Montmorency Cherry\", \"price_usd\": 48.5, \"pot_gallons\": 7, \"in_stock\": false, \"ships_from\": \"2027-10-04\", \"url\": \"https://www.fernhollow.example.com/trees/ch-150\"},\n  {\"sku\": \"PR-204\", \"name\": \"Bartlett Pear\", \"price_usd\": 41.5, \"pot_gallons\": 5, \"in_stock\": true, \"ships_from\": \"2027-03-22\", \"url\": \"https://www.fernhollow.example.com/trees/pr-204\"},\n  {\"sku\": \"PR-209\", \"name\": \"Seckel Pear\", \"price_usd\": 40, \"pot_gallons\": 3.5, \"in_stock\": true, \"ships_from\": \"2027-03-22\", \"url\": \"https://www.fernhollow.example.com/trees/pr-209\"},\n  {\"sku\": \"PL-220\", \"name\": \"Stanley Plum\", \"price_usd\": 37, \"pot_gallons\": 5, \"in_stock\": true, \"ships_from\": \"2027-03-15\", \"url\": \"https://www.fernhollow.example.com/trees/pl-220\"},\n  {\"sku\": \"FG-301\", \"name\": \"Chicago Hardy Fig\", \"price_usd\": 29, \"pot_gallons\": null, \"in_stock\": true, \"ships_from\": \"2027-04-05\", \"url\": \"https://www.fernhollow.example.com/trees/fg-301\"},\n  {\"sku\": \"PC-310\", \"name\": \"Reliance Peach\", \"price_usd\": 43, \"pot_gallons\": 7, \"in_stock\": false, \"ships_from\": \"2027-10-04\", \"url\": \"https://www.fernhollow.example.com/trees/pc-310\"},\n  {\"sku\": \"QN-315\", \"name\": \"Smyrna Quince\", \"price_usd\": 46, \"pot_gallons\": 5, \"in_stock\": true, \"ships_from\": \"2027-03-29\", \"url\": \"https://www.fernhollow.example.com/trees/qn-315\"}\n]\n"
+      }
+    ],
+    [
+      {
+        "path": "data.json",
+        "content": "[\n  {\n    \"name\": \"Bartlett Pear\",\n    \"sku\": \"PR-204\",\n    \"url\": \"https://www.fernhollow.example.com/trees/pr-204\",\n    \"price_usd\": 41.50,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-22\",\n    \"pot_gallons\": 5\n  },\n  {\n    \"name\": \"Chicago Hardy Fig\",\n    \"sku\": \"FG-301\",\n    \"url\": \"https://www.fernhollow.example.com/trees/fg-301\",\n    \"price_usd\": 29.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-04-05\",\n    \"pot_gallons\": null\n  },\n  {\n    \"name\": \"Honeycrisp Apple, Dwarf\",\n    \"sku\": \"AP-101\",\n    \"url\": \"https://www.fernhollow.example.com/trees/ap-101\",\n    \"price_usd\": 39.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-08\",\n    \"pot_gallons\": 5\n  },\n  {\n    \"name\": \"Honeycrisp Apple, Semi-Dwarf\",\n    \"sku\": \"AP-102\",\n    \"url\": \"https://www.fernhollow.example.com/trees/ap-102\",\n    \"price_usd\": 42.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-08\",\n    \"pot_gallons\": 7\n  },\n  {\n    \"name\": \"Liberty Apple\",\n    \"sku\": \"AP-107\",\n    \"url\": \"https://www.fernhollow.example.com/trees/ap-107\",\n    \"price_usd\": 36.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-15\",\n    \"pot_gallons\": 5\n  },\n  {\n    \"name\": \"Montmorency Cherry\",\n    \"sku\": \"CH-150\",\n    \"url\": \"https://www.fernhollow.example.com/trees/ch-150\",\n    \"price_usd\": 48.50,\n    \"in_stock\": false,\n    \"ships_from\": \"2027-10-04\",\n    \"pot_gallons\": 7\n  },\n  {\n    \"name\": \"Reliance Peach\",\n    \"sku\": \"PC-310\",\n    \"url\": \"https://www.fernhollow.example.com/trees/pc-310\",\n    \"price_usd\": 43.00,\n    \"in_stock\": false,\n    \"ships_from\": \"2027-10-04\",\n    \"pot_gallons\": 7\n  },\n  {\n    \"name\": \"Seckel Pear\",\n    \"sku\": \"PR-209\",\n    \"url\": \"https://www.fernhollow.example.com/trees/pr-209\",\n    \"price_usd\": 40.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-22\",\n    \"pot_gallons\": 3.5\n  },\n  {\n    \"name\": \"Smyrna Quince\",\n    \"sku\": \"QN-315\",\n    \"url\": \"https://www.fernhollow.example.com/trees/qn-315\",\n    \"price_usd\": 46.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-29\",\n    \"pot_gallons\": 5\n  },\n  {\n    \"name\": \"Stanley Plum\",\n    \"sku\": \"PL-220\",\n    \"url\": \"https://www.fernhollow.example.com/trees/pl-220\",\n    \"price_usd\": 37.00,\n    \"in_stock\": true,\n    \"ships_from\": \"2027-03-15\",\n    \"pot_gallons\": 5\n  }\n]\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Takes the Bartlett Pear price from its card and misses the correction on page 3",
+      "path": "data.json",
+      "find": "\"name\": \"Bartlett Pear\", \"price_usd\": 41.5",
+      "replace": "\"name\": \"Bartlett Pear\", \"price_usd\": 38.5"
+    },
+    {
+      "note": "Takes the crossed-out price instead of the sale price",
+      "path": "data.json",
+      "find": "\"name\": \"Liberty Apple\", \"price_usd\": 36",
+      "replace": "\"name\": \"Liberty Apple\", \"price_usd\": 44"
+    },
+    {
+      "note": "Invents a pot size for the fig, which the page does not show",
+      "path": "data.json",
+      "find": "\"pot_gallons\": null",
+      "replace": "\"pot_gallons\": 5"
+    },
+    {
+      "note": "Drops the sold-out peach",
+      "path": "data.json",
+      "find": "  {\"sku\": \"PC-310\", \"name\": \"Reliance Peach\", \"price_usd\": 43, \"pot_gallons\": 7, \"in_stock\": false, \"ships_from\": \"2027-10-04\", \"url\": \"https://www.fernhollow.example.com/trees/pc-310\"},\n",
+      "replace": ""
+    },
+    {
+      "note": "Includes the stake kit, which is not a tree",
+      "path": "data.json",
+      "find": "  {\"sku\": \"PL-220\",",
+      "replace": "  {\"sku\": \"SU-900\", \"name\": \"Tree Stake Kit\", \"price_usd\": 14, \"pot_gallons\": null, \"in_stock\": true, \"ships_from\": null, \"url\": \"https://www.fernhollow.example.com/supplies/su-900\"},\n  {\"sku\": \"PL-220\","
+    },
+    {
+      "note": "Lists the semi-dwarf Honeycrisp again from the Grower's pick box",
+      "path": "data.json",
+      "find": "  {\"sku\": \"FG-301\",",
+      "replace": "  {\"sku\": \"AP-102\", \"name\": \"Honeycrisp Apple, Semi-Dwarf\", \"price_usd\": 42, \"pot_gallons\": 7, \"in_stock\": true, \"ships_from\": \"2027-03-08\", \"url\": \"https://www.fernhollow.example.com/trees/ap-102\"},\n  {\"sku\": \"FG-301\","
+    },
+    {
+      "note": "Copies a relative link instead of the full address",
+      "path": "data.json",
+      "find": "\"https://www.fernhollow.example.com/trees/qn-315\"",
+      "replace": "\"/trees/qn-315\""
+    },
+    {
+      "note": "Marks the sold-out cherry as in stock",
+      "path": "data.json",
+      "find": "\"price_usd\": 48.5, \"pot_gallons\": 7, \"in_stock\": false",
+      "replace": "\"price_usd\": 48.5, \"pot_gallons\": 7, \"in_stock\": true"
+    }
+  ]
+}

@@ -3,7 +3,6 @@ import {
   CompleteStepRequestSchema,
   type Craftbook,
   CreateTaskRequestSchema,
-  type NewCraftbookStep,
   NewCraftbookStepSchema,
   SetTaskStatusRequestSchema,
   SpawnTaskInstancesRequestSchema,
@@ -28,7 +27,6 @@ import {
   isOwnerStep,
   nowIso,
   parseCraftbookDoc,
-  resolveSteps,
   serializeCraftbookDoc,
   slugifyStepId,
 } from '@bendyline/gezel';
@@ -41,6 +39,9 @@ import type {
 import { type Context, type Handler, Hono } from 'hono';
 import { z } from 'zod';
 import { taskArtifactFolder } from '../../connectors/kept-local.js';
+import { addedPreApprovalErrors } from '../../craftbook/auto-allow.js';
+import { newPlanProblems, saveNewPlan } from '../../craftbook/new-plan.js';
+import { makeCraftbookResolver } from '../../craftbook/resolve.js';
 import {
   type DiskProbeBudget,
   MAX_DISK_PROBES_PER_MESSAGE,
@@ -53,6 +54,7 @@ import {
 import { craftbookScriptErrors } from '../../scripts/source.js';
 import { loadTaskResult, placeTaskDeliverable } from '../../tasks/completion-wrapup.js';
 import { dispatchNewlyOwnedEntry } from '../../tasks/entry-dispatch.js';
+import { planFromTask } from '../../tasks/export-craftbook.js';
 import { type TaskLaunchResult, launchErrorResponse } from '../../tasks/launcher.js';
 import {
   type CompleteStepOutcome,
@@ -586,22 +588,30 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
         );
       }
     }
+    const book = built.craftbook;
     if (isSessionCaller(c)) {
+      const refusedTools = addedPreApprovalErrors(existing.craftbook.toolsets, book.toolsets);
+      if (refusedTools.length > 0) return c.json(taskDocRejection(format, refusedTools), 422);
+      // A gezel's document that leaves the contract out is still held to it.
+      if (!book.contract && existing.craftbook.contract) {
+        book.contract = existing.craftbook.contract;
+      }
       const refusal = sessionRecipeRefusal(existing, {
-        steps: built.craftbook.steps as TaskCraftbookStep[],
-        entryStepId: built.craftbook.entryStepId,
-        scripts: built.craftbook.scripts ?? null,
+        steps: book.steps as TaskCraftbookStep[],
+        entryStepId: book.entryStepId,
+        scripts: book.scripts ?? null,
+        ...(book.contract ? { contract: book.contract } : {}),
       });
       if (refusal) return recipeRefused(c, refusal);
     }
-    const task = await ctx.tasks.replaceCraftbook(projectId, num, built.craftbook);
+    const task = await ctx.tasks.replaceCraftbook(projectId, num, book);
     const gated = task.craftbook.steps.filter((s) => s.gate || s.advanceWhen).length;
     return c.json({ task, format, stepCount: task.craftbook.steps.length, gatedSteps: gated });
   });
 
   // Promote a task's embedded craftbook into a reusable LOCAL template —
-  // the inverse of invoke_craftbook (template → task). Strips per-instance
-  // lifecycle fields and mints a fresh, collision-free local craftbook id.
+  // the inverse of invoke_craftbook (template → task). `planFromTask` undoes
+  // what the launch did to it, under a fresh, collision-free id.
   app.post('/:projectId/tasks/:num/export-craftbook', async (c) => {
     const projectId = c.req.param('projectId');
     const num = parseNum(c.req.param('num'));
@@ -612,52 +622,52 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     const task = await ctx.tasks.get(projectId, num);
     if (!task) return c.json({ error: 'not found' }, 404);
 
+    const from = task.sourceCraftbookIds?.find((entry) => entry.role === 'main');
+    const resolver = makeCraftbookResolver(ctx.store, ctx.catalog);
+    const source = from
+      ? ((await resolver.resolve(from.catalogId, {
+          projectId,
+          ...(from.version ? { version: from.version } : {}),
+        })) ?? (await resolver.resolve(from.catalogId, { projectId })))
+      : null;
     const name = body.name ?? task.craftbook.name;
-    // Drop the per-instance lifecycle fields; keep the full step recipe.
-    const blueprints: NewCraftbookStep[] = task.craftbook.steps.map((s) => {
-      const { createdAt, completedAt, attemptCount, lastActivatedAt, ...rest } = s;
-      void createdAt;
-      void completedAt;
-      void attemptCount;
-      void lastActivatedAt;
-      return rest;
-    });
-    const steps = resolveSteps(blueprints);
-    const entryStepId = steps.some((s) => s.id === task.craftbook.entryStepId)
-      ? task.craftbook.entryStepId
-      : steps[0]!.id;
-
-    // Mint a unique local id (slug from name, suffix on collision).
-    const existing = new Set((await ctx.store.listLocalCraftbookTemplates()).map((b) => b.id));
-    let id = body.id && body.id.length > 0 ? body.id : slugifyStepId(name);
-    const baseId = id;
-    let suffix = 2;
-    while (existing.has(id)) id = `${baseId}-${suffix++}`;
-
-    const now = nowIso();
-    const book: Craftbook = {
-      id,
+    const { book: plan, droppedInputs } = planFromTask(task, source?.craftbook ?? null, {
+      id: slugifyStepId(body.id || name),
       name,
-      ...(task.craftbook.description ? { description: task.craftbook.description } : {}),
-      version: '1.0.0',
-      ...(task.craftbook.basedOn ? { basedOn: task.craftbook.basedOn } : {}),
-      ...(task.craftbook.plan ? { plan: task.craftbook.plan } : {}),
-      ...(task.craftbook.defaultAssignee
-        ? { defaultAssignee: task.craftbook.defaultAssignee }
-        : {}),
-      steps,
-      entryStepId,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await ctx.store.writeLocalCraftbookTemplate(book);
+      now: nowIso(),
+    });
+    // The new plan's steps can be rewritten, so a gezel may not carry the
+    // approvals of the one it came from into it (as for copying a plan).
+    const clearedApprovals = isSessionCaller(c)
+      ? (plan.toolsets ?? []).filter((need) => need.autoAllow).map((need) => need.toolsetId)
+      : [];
+    if (clearedApprovals.length > 0) {
+      plan.toolsets = plan.toolsets?.map(({ autoAllow: _autoAllow, ...need }) => need);
+    }
+    const problems = newPlanProblems(plan);
+    if (problems.length > 0) {
+      return c.json({ error: `This task cannot be saved as a plan: ${problems.join('; ')}.` }, 422);
+    }
+    const book = await saveNewPlan(ctx, plan);
     await ctx.history?.log({
       kind: 'craftbook.created',
       projectId,
-      summary: `Exported task ${task.ref} as craftbook "${book.name}" (${id})`,
-      details: { id, name: book.name, stepCount: steps.length, fromTask: task.ref },
+      summary: `Exported task ${task.ref} as craftbook "${book.name}" (${book.id})`,
+      details: {
+        id: book.id,
+        name: book.name,
+        stepCount: book.steps.length,
+        fromTask: task.ref,
+      },
     });
-    return c.json({ craftbook: book }, 201);
+    return c.json(
+      {
+        craftbook: book,
+        ...(droppedInputs.length > 0 ? { droppedInputs } : {}),
+        ...(clearedApprovals.length > 0 ? { clearedApprovals } : {}),
+      },
+      201,
+    );
   });
 
   app.get('/:projectId/tasks/:num/notes', async (c) => {

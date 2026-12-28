@@ -81,10 +81,6 @@ function uniqueTargetPath(
 function mimeTypeFor(path: string, supplied: string): string {
   if (supplied) return supplied;
   switch (extensionOf(path)) {
-    case 'md':
-    case 'markdown':
-    case 'mdx':
-      return 'text/markdown';
     case 'html':
     case 'htm':
       return 'text/html';
@@ -120,7 +116,7 @@ async function writeOutsideInImport(
   target: DroppedFileTarget,
   file: File,
   targetPath: string,
-): Promise<string[]> {
+): Promise<void> {
   const layout = resolveOutsideInLayout(targetPath);
   if (!layout) throw new Error(`${file.name} is not a supported rendered document.`);
 
@@ -129,12 +125,10 @@ async function writeOutsideInImport(
   // read-only companion for preview. The recovery copy + editable flag are
   // created only after the explicit outside-in editing opt-in.
   await target.writeBinary(layout.targetPath, file, mimeTypeFor(targetPath, file.type));
-  return [];
 }
 
 export interface DroppedDocumentImportResult {
   importedPaths: string[];
-  warnings: string[];
   rejected: Array<{ name: string; reason: string }>;
 }
 
@@ -157,7 +151,6 @@ export async function importDroppedFiles(options: {
   const occupied = new Set(options.existingPaths.map((path) => path.toLocaleLowerCase('en-US')));
   const result: DroppedDocumentImportResult = {
     importedPaths: [],
-    warnings: [],
     rejected: [],
   };
 
@@ -174,7 +167,7 @@ export async function importDroppedFiles(options: {
     const targetPath = uniqueTargetPath(destination, filename, occupied);
     try {
       if (resolveOutsideInLayout(targetPath)) {
-        result.warnings.push(...(await writeOutsideInImport(options.target, file, targetPath)));
+        await writeOutsideInImport(options.target, file, targetPath);
       } else if (TEXT_DOCUMENT_EXTENSIONS.has(extensionOf(filename))) {
         await options.target.writeText(targetPath, await file.text());
       } else {

@@ -173,11 +173,9 @@ function deletePeople(db: SqliteDriver, tables: Set<string>, canonical?: string)
  * wipe newer than the copy's own deletes all of its face data; a forgotten
  * person is matched by cluster id, or by a centroid as close as the merge pass
  * requires, since copies that grew apart give the same person different ids.
- * Returns whether anything changed.
  */
-export function applyFaceErasures(db: SqliteDriver, erasures: FaceErasures): boolean {
+export function applyFaceErasures(db: SqliteDriver, erasures: FaceErasures): void {
   const tables = tableNames(db);
-  let changed = false;
   db.transaction(() => {
     if (erasures.wipedAt) {
       const own = tables.has('meta')
@@ -195,7 +193,6 @@ export function applyFaceErasures(db: SqliteDriver, erasures: FaceErasures): boo
           FACE_WIPED_AT_META_KEY,
           erasures.wipedAt,
         );
-        changed = true;
       }
     }
     if (erasures.forgotten.length === 0 || !tables.has('face_clusters')) return;
@@ -216,10 +213,8 @@ export function applyFaceErasures(db: SqliteDriver, erasures: FaceErasures): boo
       if (!match) continue;
       forget.run(nowIso(), cluster.id);
       deletePeople(db, tables, cluster.id);
-      changed = true;
     }
   });
-  return changed;
 }
 
 /**

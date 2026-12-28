@@ -327,10 +327,9 @@ function summarizeValidity(
 export async function runJudgeValidity(
   rows: readonly StrategyTrialRow[],
   sourcesFor: (craftbookId: string) => readonly string[],
-  opts: { cliPath?: string; log?: (line: string) => void } = {},
+  opts: { log?: (line: string) => void } = {},
 ): Promise<JudgeValidity & { byModel: Record<string, JudgeValidity> }> {
   const log = opts.log ?? (() => {});
-  const cli = opts.cliPath ? { cliPath: opts.cliPath } : {};
   const byModelJudged = new Map<string, Judged[]>();
   for (const row of rows) {
     const report = await readReport<JudgeReport>(join(row.trialDir, 'judge.json'));
@@ -356,7 +355,6 @@ export async function runJudgeValidity(
         second = await judgeTrial(row.trialDir, row.craftbookId, sourcesFor(row.craftbookId), {
           model: SECOND_JUDGE_MODEL,
           file: 'judge-second.json',
-          ...cli,
         }).catch(() => null);
       }
       if (second?.samples?.length) pairs.push({ modelId, first: report, second });
@@ -390,7 +388,7 @@ export async function runJudgeValidity(
         const damaged = plantDefect(bundle, defect);
         if (!damaged) continue;
         log(`[judge-validity] ${defect} in ${modelId}/${row.arm}/${row.craftbookId}`);
-        const scored = judgeBundle(damaged, { samples: 1, ...cli });
+        const scored = judgeBundle(damaged, { samples: 1 });
         const score = scored.samples[0]?.scores[axis] ?? null;
         trialItems.push({
           trialId: row.trialId,

@@ -9,6 +9,8 @@ export interface ChatMessage {
     function: { name: string; arguments: string };
   }>;
   tool_call_id?: string;
+  /** The model's own reasoning, sent back when its tuning sets `reasoning.replayHistory`. */
+  reasoning_content?: string;
   images?: string[];
 }
 
@@ -39,17 +41,4 @@ export interface ChatCompletionChunk {
     /** Prompt tokens actually served from the MLX KV cache. */
     cached_tokens?: number;
   };
-}
-
-export function setChatTemplateKwarg(
-  body: Record<string, unknown>,
-  key: string,
-  value: unknown,
-): void {
-  const existing = body.chat_template_kwargs;
-  if (existing && typeof existing === 'object' && existing !== null) {
-    (existing as Record<string, unknown>)[key] = value;
-    return;
-  }
-  body.chat_template_kwargs = { [key]: value };
 }

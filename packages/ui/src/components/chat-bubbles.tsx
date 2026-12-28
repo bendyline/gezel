@@ -1747,13 +1747,12 @@ export interface StreamingBubbleProps {
   /** See {@link MessageBubbleProps.driftLabel}. */
   driftLabel?: string;
   /**
-   * Which locally-hosted engine backs this session, if any. Drives
-   * the slow-banner's reassurance copy — Ollama sessions get the
-   * probe button, llama-cpp sessions get "first cold-start is slow"
-   * messaging, ds4 sessions get "streams a huge model from disk"
-   * messaging. Unset / cloud providers fall through to generic copy.
+   * Which locally-hosted engine backs this session, where the slow-banner
+   * has words of its own for it: llama-cpp sessions get "first cold-start
+   * is slow", ds4 sessions "streams a huge model from disk". Unset falls
+   * through to generic copy.
    */
-  localEngine?: 'ollama' | 'llama-cpp' | 'ds4';
+  localEngine?: 'llama-cpp' | 'ds4';
   /**
    * Ordered timeline of text + tool segments — rendered inline so
    * the user reads "wrote A · then read B · then continues" instead
@@ -2949,8 +2948,6 @@ function QueuePositionVisual({ ahead }: { ahead: number }) {
 }
 
 export interface GhostQueuedBubbleProps {
-  sessionId: string;
-  queueId: string;
   preview: string;
   enqueuedAt: string;
   /** Resolves pasted attachment refs while the message is still waiting. */

@@ -4,14 +4,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 /**
  * Home Workshop E2E — once a provider is configured (here, the mock
- * provider on a fresh GEZEL_HOME), the Home tab renders the refreshed
- * "workshop": a greeting band and the full-width meester conversation.
+ * provider on a fresh GEZEL_HOME), Home is a row of tabs that opens on the
+ * full-width meester conversation.
  * Captures a full-page screenshot for visual review against the design handoff.
  */
 import { type ElectronApplication, type Page, expect, test } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { waitForAppReady } from './helpers/app-ready.js';
 import { closeApp } from './helpers/close-app.js';
+import { openChatTab, openGreetingTab } from './helpers/greeting.js';
 import { buildLaunchEnv } from './helpers/launch-env.js';
 import { LAYOUT_TOLERANCE_PX, expectLayoutToMatch } from './helpers/layout.js';
 import { captureScreenshot } from './helpers/screenshot.js';
@@ -27,8 +28,7 @@ let page: Page;
 test.beforeAll(async () => {
   test.setTimeout(90_000);
   gezelHome = await mkdtemp(join(tmpdir(), 'gezel-home-e2e-'));
-  // A morning review opens its own tab and expands the band, racing the
-  // introduction's collapse. This spec exercises the ordinary greeting.
+  // A morning review opens its own tab. This spec exercises the ordinary Home.
   await writeFile(
     join(gezelHome, 'config.json'),
     JSON.stringify({ nightShift: { enabled: false } }),
@@ -56,14 +56,12 @@ test('Home renders the workshop once configured', async () => {
   // resolves ok (mock provider) and the meester is auto-provisioned.
   await expect(page.getByTestId('home-workshop')).toBeVisible({ timeout: 20000 });
 
-  // Greeting band (time-of-day greeting, no stored user name). A fresh home's
-  // meester welcome collapses the band, which hides the headline but keeps the
-  // greeting's tab, so assert the tab whichever arrived first.
-  await expect(
-    page
-      .getByTestId('greeting-band')
-      .getByRole('tab', { name: /^Good (morning|afternoon|evening)$/ }),
-  ).toBeVisible();
+  // The greeting (time of day only: there is no stored user name) is the first
+  // tab. Nobody has used this home yet, so it opens on the Meester's welcome.
+  const tabs = page.getByTestId('home-tabs').getByRole('tab');
+  await expect(tabs.first()).toHaveText(/^Good (morning|afternoon|evening)$/);
+  await expect(tabs.nth(1)).toHaveText(/^Chat\b/);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 
   // The meester conversation fills the workshop body; there is no side rail.
   await expect(page.locator('.home-workshop-conversation')).toBeVisible();
@@ -87,43 +85,23 @@ test('Home renders the workshop once configured', async () => {
   });
 });
 
-test('the greeting collapses and the tour tab swaps content', async () => {
-  // A fresh home shows the meester's welcome, which steps the greeting
-  // aside for this visit. Wait for it, so a late introduction cannot collapse
-  // the band under the clicks below; reopening it by hand is authoritative.
+test('each tab takes the page and the conversation keeps its place', async () => {
+  // The empty thread holds the Meester's introduction.
   await expect(
     page.getByTestId('meester-welcome').getByRole('heading', { name: /I run things here/ }),
   ).toBeVisible({ timeout: 20_000 });
-  await page.getByRole('button', { name: 'Expand the greeting' }).click();
-  await expect(page.getByText('Tip of the day')).toBeVisible();
+  const conversation = page.getByTestId('meester-chat');
+  const bounds = await conversation.boundingBox();
+  const editor = conversation.locator('[data-testid="chat-composer"] [contenteditable="true"]');
+  await editor.fill('A half-written thought');
 
-  // Collapse → the tip/figure hide; every intro destination stays available.
-  await page.getByRole('button', { name: 'Collapse the greeting' }).click();
-  await expect(page.getByText('Tip of the day')).toBeHidden();
-  await page.getByRole('tab', { name: /^Good (morning|afternoon|evening)$/ }).click();
+  // A tab covers the conversation completely: no strip of it is left to press.
+  await openGreetingTab(page);
   await expect(page.getByText('Tip of the day')).toBeVisible();
-
-  // The intro covers the conversation without resizing it. Clicking the
-  // exposed strip rolls it up before the underlying chat becomes interactive.
-  const conversation = page.getByRole('region', { name: 'Meester chat' });
-  const conversationBounds = await conversation.boundingBox();
-  await expect
-    .poll(async () => {
-      const sheet = await page.locator('.home-workshop-intro-sheet').boundingBox();
-      return sheet && conversationBounds ? sheet.height / conversationBounds.height : 0;
-    })
-    .toBeCloseTo(0.9, 2);
-  await page.getByRole('button', { name: 'Return to Meester chat' }).click();
-  await expect(page.getByRole('tabpanel')).toBeHidden();
-  // The strip invites writing, so returning puts the caret in the composer.
-  await expect(
-    conversation.locator('[data-testid="chat-composer"] [contenteditable="true"]'),
-  ).toBeFocused();
-  expectLayoutToMatch(await conversation.boundingBox(), conversationBounds);
-  await page.getByRole('tab', { name: /^Good (morning|afternoon|evening)$/ }).click();
+  await expect(conversation).toBeHidden();
+  expectLayoutToMatch(await page.locator('.home-workshop-panel').boundingBox(), bounds);
 
   // The tour tab swaps the greeting + tip for the tour content in place.
-  await page.getByRole('button', { name: 'Collapse the greeting' }).click();
   const tour = page.getByRole('tab', { name: 'Help' });
   await tour.click();
   await expect(tour).toHaveAttribute('aria-selected', 'true');
@@ -132,9 +110,12 @@ test('the greeting collapses and the tour tab swaps content', async () => {
   await expect(page.getByRole('radio', { name: 'Read' })).toBeVisible();
   await expect(page.getByRole('radio', { name: 'Watch' })).toBeVisible();
   await expect(page.getByText(/off-disk/i)).toHaveCount(0);
-
   await captureScreenshot(page, {
     path: join(screenshotDir, 'home-03-workshop-tour.png'),
     fullPage: true,
   });
+
+  await openChatTab(page);
+  expectLayoutToMatch(await conversation.boundingBox(), bounds);
+  await expect(editor).toHaveText('A half-written thought');
 });

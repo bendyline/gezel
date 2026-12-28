@@ -37,6 +37,7 @@
  */
 
 import { isRateLimitStatus } from '@bendyline/gezel';
+import { discover, xSearchUrl } from '../../participation/discovery.js';
 import {
   type OAuthEndpoints,
   type OAuthTokens,
@@ -822,6 +823,17 @@ export class XPostsAdapter implements ConnectorAdapter {
     ) {
       this.self = { userId: profile.id, username: profile.username };
     }
+    // Only a fresh /users/me result proves the account. Never spend a
+    // discovery read on the strength of an old timeline cursor.
+    if (
+      this.deps.participation &&
+      typeof profile.id === 'string' &&
+      typeof profile.username === 'string'
+    ) {
+      await discover(this.deps, this.binding, profile.id, profile.username, now, (rule, limit) =>
+        this.api((token) => this.runtime.getJson(xSearchUrl(rule, limit), token)),
+      );
+    }
     const day = localDay(now);
     return {
       records: [
@@ -1304,7 +1316,9 @@ export function profileToStatsRecord(profile: unknown, day: string): NormalizedR
 
 /** Register the X native adapter; its runtime rides `deps.fetch` when present. */
 export function registerXAdapters(): void {
-  registerNativeAdapter('x-posts', async (binding, deps) =>
-    Promise.resolve(new XPostsAdapter(binding, deps)),
+  registerNativeAdapter(
+    'x-posts',
+    async (binding, deps) => Promise.resolve(new XPostsAdapter(binding, deps)),
+    { personOnlyKeys: ['allowParticipationSearch'] },
   );
 }

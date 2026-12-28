@@ -12,8 +12,3 @@ export async function loadCraftbookTemplates(): Promise<CraftbookTemplateSummary
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 }
-
-export async function loadCraftbookTemplateMap(): Promise<Map<string, CraftbookTemplateSummary>> {
-  const templates = await loadCraftbookTemplates();
-  return new Map(templates.map((template) => [template.id, template]));
-}

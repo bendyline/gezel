@@ -85,8 +85,6 @@ export interface MeesterStatusGeneratorOptions {
   /** Null = unknown (headless) — treated as idle rather than blocking. */
   osIdleSeconds?: () => number | null;
   events?: Pick<ChatEventBus, 'publishGlobalEvent'> & Partial<Pick<ChatEventBus, 'subscribeAll'>>;
-  intervalMs?: number;
-  startupDelayMs?: number;
   now?: () => Date;
 }
 
@@ -101,8 +99,6 @@ export class MeesterStatusGenerator {
   private readonly osIdleSeconds: () => number | null;
   private readonly events?: Pick<ChatEventBus, 'publishGlobalEvent'> &
     Partial<Pick<ChatEventBus, 'subscribeAll'>>;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
   private readonly now: () => Date;
 
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,8 +117,6 @@ export class MeesterStatusGenerator {
     this.isChatActive = opts.isChatActive ?? (() => false);
     this.osIdleSeconds = opts.osIdleSeconds ?? (() => null);
     this.events = opts.events;
-    this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
     this.now = opts.now ?? (() => new Date());
   }
 
@@ -130,11 +124,11 @@ export class MeesterStatusGenerator {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.sweep().catch((err) => log.warn(`startup sweep failed: ${describe(err)}`));
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     this.startupTimer.unref?.();
     this.sweepTimer = setInterval(() => {
       void this.sweep().catch((err) => log.warn(`sweep failed: ${describe(err)}`));
-    }, this.intervalMs);
+    }, SWEEP_INTERVAL_MS);
     this.sweepTimer.unref?.();
     // An answered question can make the report wrong at once; look again soon
     // rather than at the next half-hourly sweep.

@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Craftbook } from '@bendyline/gezel';
+import { type Craftbook, CraftbookSchema } from '@bendyline/gezel';
+import { craftbookTemplateManifestFile, projectLocalCraftbookDir } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store } from './store.js';
 
@@ -41,6 +42,30 @@ const FANOUT_BOOK: Craftbook = {
   scripts: { guard: 'export {};\n' },
   diffpackCapable: true,
   capabilityFloor: 'medium',
+  modelNeed: 'light',
+  basedOn: { name: 'Store walk', url: 'https://example.com/store-walk' },
+  plan: 'Visit every store, then report.',
+  defaultAssignee: { kind: 'user' },
+  commands: [{ scope: 'script', name: 'test' }],
+  contract: {
+    goal: 'Every store has a report.',
+    deliverables: [
+      {
+        id: 'report',
+        path: 'out/index.md',
+        kind: 'markdown-report',
+        description: 'The store report.',
+      },
+    ],
+    criteria: [
+      {
+        id: 'report-exists',
+        kind: 'acceptance',
+        text: 'The report is there.',
+        checks: [{ kind: 'minBytes', file: 'out/index.md', bytes: 10 }],
+      },
+    ],
+  },
   spawn: {
     overFile: 'data/stores.json',
     entryStepId: 'child',
@@ -56,6 +81,12 @@ const FANOUT_BOOK: Craftbook = {
 
 /** Fields whose loss is silent — the write succeeds and the recipe misbehaves later. */
 const PERSISTED_FIELDS = [
+  'basedOn',
+  'plan',
+  'defaultAssignee',
+  'commands',
+  'modelNeed',
+  'contract',
   'triggers',
   'command',
   'toolsets',
@@ -72,7 +103,30 @@ const PERSISTED_FIELDS = [
   'capabilityFloor',
 ] as const;
 
+/** Stored on their own, or left out on purpose (see craftbookVersionManifest). */
+const OTHER_FIELDS = [
+  'id',
+  'name',
+  'description',
+  'version',
+  'steps',
+  'entryStepId',
+  'scripts',
+  'createdAt',
+  'updatedAt',
+  'samples',
+  'cliWorkflow',
+];
+
 describe('craftbook persistence round-trip', () => {
+  // `contract` was added to the schema and to neither list, so a saved book
+  // lost it without a test noticing.
+  it('says for every field of a craftbook whether it is stored', () => {
+    expect([...PERSISTED_FIELDS, ...OTHER_FIELDS].sort()).toEqual(
+      Object.keys(CraftbookSchema.shape).sort(),
+    );
+  });
+
   let home: string;
   let store: Store;
 
@@ -108,6 +162,41 @@ describe('craftbook persistence round-trip', () => {
     // source here surfaces as a bare ENOENT on the gate — checked because a
     // frontier run hit exactly that shape and it had to be ruled out.
     expect(read.scripts).toEqual(FANOUT_BOOK.scripts);
+  });
+
+  it('saves a new name and description, and keeps the rest of the identity', async () => {
+    const project = await store.createProject({ name: 'Rename Project' });
+    const { id } = FANOUT_BOOK;
+    const places = [
+      {
+        identityFile: craftbookTemplateManifestFile(home, id.slice(0, 2), id),
+        write: (book: Craftbook) => store.writeLocalCraftbookTemplate(book),
+        read: () => store.getLocalCraftbookTemplate(id),
+      },
+      {
+        identityFile: join(
+          projectLocalCraftbookDir(await store.projectWorkspaceDir(project.id), id),
+          'manifest.json',
+        ),
+        write: (book: Craftbook) => store.writeProjectCraftbook(project.id, book),
+        read: () => store.getProjectCraftbook(project.id, id),
+      },
+    ];
+    for (const { identityFile, write, read } of places) {
+      await write(FANOUT_BOOK);
+      const identity = JSON.parse(await readFile(identityFile, 'utf8'));
+      await writeFile(identityFile, JSON.stringify({ ...identity, tags: ['stores'] }));
+
+      await write({ ...FANOUT_BOOK, name: 'Store Sweep', description: 'Visits every store.' });
+      expect(await read()).toMatchObject({
+        name: 'Store Sweep',
+        description: 'Visits every store.',
+      });
+
+      await write({ ...FANOUT_BOOK, name: 'Store Sweep', description: undefined });
+      expect((await read())?.description ?? '').toBe('');
+      expect(JSON.parse(await readFile(identityFile, 'utf8')).tags).toEqual(['stores']);
+    }
   });
 
   it('project-local craftbooks keep the same field set', async () => {

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "newsletter-issue",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Got something broken? Bring it in</title>\n</head>\n<body style=\"margin:0;padding:0;background-color:#f3efe6;\">\n<div style=\"display:none;max-height:0;overflow:hidden;font-size:1px;line-height:1px;color:#f3efe6;\">Repair Café slots are open, plus a new planer and a sharpening class.</div>\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#f3efe6;\">\n<tr>\n<td align=\"center\" style=\"padding:24px 12px;\">\n<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:600px;background-color:#ffffff;font-family:Arial,Helvetica,sans-serif;color:#2b2b2b;\">\n<tr>\n<td style=\"padding:28px 32px 12px 32px;border-bottom:3px solid #b5502b;\">\n<h1 style=\"margin:0;font-family:Georgia,serif;font-size:30px;line-height:36px;color:#b5502b;\">The Borrower</h1>\n<p style=\"margin:4px 0 0 0;font-size:14px;line-height:20px;color:#666666;\">Fernhollow Tool Library, February 2027</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:24px 32px 8px 32px;font-size:16px;line-height:25px;\">\n<p style=\"margin:0 0 12px 0;\">Hi neighbor,</p>\n<p style=\"margin:0;\">You know that lamp in the closet, the one you keep meaning to fix? This is its month. We have people to help you mend things, a big new tool to borrow, and a class that will bring your dullest chisel back to life.</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:20px 32px 0 32px;font-size:16px;line-height:24px;\">\n<h2 style=\"margin:0 0 6px 0;font-size:19px;line-height:25px;\"><a href=\"https://fernhollowtools.example.com/tools/planer-13-inch\" style=\"color:#1f5c7a;\">Meet the new 13-inch planer</a></h2>\n<p style=\"margin:0;\">Rough boards in, smooth boards out. It's yours to borrow from today, after a 10-minute orientation at the desk. A big thank-you to Marisol Vega for donating it.</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:20px 32px 0 32px;font-size:16px;line-height:24px;\">\n<h2 style=\"margin:0 0 6px 0;font-size:19px;line-height:25px;\"><a href=\"https://fernhollowtools.example.com/classes/sharpening-march\" style=\"color:#1f5c7a;\">Learn to sharpen (almost) anything</a></h2>\n<p style=\"margin:0;\">Bring chisels, plane irons or kitchen knives on Wednesday, March 10 at 6:30 p.m. There are only eight seats. The materials fee hasn't been set yet.</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:20px 32px 24px 32px;font-size:16px;line-height:24px;\">\n<h2 style=\"margin:0 0 6px 0;font-size:19px;line-height:25px;\"><a href=\"https://fernhollowtools.example.com/news/2026-in-numbers\" style=\"color:#1f5c7a;\">Look what you borrowed in 2026</a></h2>\n<p style=\"margin:0;\">You checked out tools 1,607 times last year. Drills and drivers came out on top. See how your favorite did.</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:0 32px 32px 32px;\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background-color:#fbf3e4;\">\n<tr>\n<td style=\"padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:25px;color:#2b2b2b;\">\n<h2 style=\"margin:0 0 8px 0;font-family:Georgia,serif;font-size:24px;line-height:30px;color:#b5502b;\">Come to the Repair Café</h2>\n<p style=\"margin:0 0 12px 0;\"><strong>Saturday, February 20, 10 a.m. to 1 p.m.</strong><br>In our workshop at 48 Millrace Lane</p>\n<p style=\"margin:0 0 20px 0;\">Bring one broken thing and sit down with a volunteer fixer who will help you mend it. Lamps, toasters, wobbly chairs and torn jackets are all welcome.</p>\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n<tr>\n<td align=\"center\" bgcolor=\"#b5502b\" style=\"background-color:#b5502b;border-radius:4px;\"><a href=\"https://fernhollowtools.example.com/repair-cafe/book\" style=\"display:inline-block;padding:14px 28px;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff;text-decoration:none;\">Book your repair slot</a></td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n<tr>\n<td style=\"padding:0 32px 28px 32px;font-size:16px;line-height:25px;\">\n<p style=\"margin:0;\">See you at the workbench,<br>Priya</p>\n</td>\n</tr>\n<tr>\n<td style=\"padding:18px 32px;background-color:#ece6d8;font-size:13px;line-height:20px;color:#555555;\">\n<p style=\"margin:0;\">Fernhollow Tool Library, 48 Millrace Lane, Fernhollow<br>You get this email because you're a member. <a href=\"https://fernhollowtools.example.com/unsubscribe\" style=\"color:#555555;\">Unsubscribe</a></p>\n</td>\n</tr>\n</table>\n</td>\n</tr>\n</table>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<title>The Borrower: fix it, don’t toss it</title>\n</head>\n<body style=\"margin:0; padding:0; background:#e9eef0;\">\n<span style=\"display:none; font-size:0; line-height:0; max-height:0; overflow:hidden;\">Your wobbly chair has a date with our volunteer fixers.</span>\n<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" role=\"presentation\" style=\"background:#e9eef0;\">\n  <tr>\n    <td align=\"center\">\n      <table width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" role=\"presentation\" style=\"width:600px; max-width:100%; background:#ffffff;\">\n        <tr>\n          <td style=\"background:#22484f; padding:22px 28px; font-family:Verdana, Arial, sans-serif; font-size:22px; color:#ffffff;\">\n            <a href=\"https://fernhollowtools.example.com/\" style=\"color:#ffffff; text-decoration:none;\"><b>The Borrower</b></a>\n            <div style=\"font-size:12px; padding-top:4px;\">News from the Fernhollow Tool Library | Feb 2027</div>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:26px 28px 6px; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:24px; color:#222222;\">\n            Good morning! Before you put that toaster out on the curb, give us a chance to look at it. This month is all about keeping good things going, and you don’t have to be handy to join in.\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:18px 28px 0; font-family:Verdana, Arial, sans-serif; font-size:18px; color:#22484f;\"><b>Three quick things</b></td>\n        </tr>\n        <tr>\n          <td style=\"padding:14px 28px 0; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:23px; color:#222222;\">\n            <b>1. Last year, by the numbers</b><br>\n            Members took home our tools <b>1607</b> times in 2026, and nothing left the shelf more often than drills and drivers.\n            <a href=\"https://fernhollowtools.example.com/news/2026-in-numbers\" style=\"color:#a8431f;\">See the full tally</a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:18px 28px 0; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:23px; color:#222222;\">\n            <b>2. A planer of our own</b><br>\n            Thanks to the generosity of Marisol Vega, you can now borrow a 13″ benchtop thickness planer. Ask at the desk for the ten-minute orientation, then take it home.\n            <a href=\"https://fernhollowtools.example.com/tools/planer-13-inch\" style=\"color:#a8431f;\">Check out the planer</a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:18px 28px 24px; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:23px; color:#222222;\">\n            <b>3. Sharpening class with Marisol Vance</b><br>\n            Wed, 10 March, 6:30 pm. Get a proper edge on your chisels, plane irons and kitchen knives. Room for 8. Cost: TBA, and we’ll post it as soon as we know.\n            <a href=\"https://fernhollowtools.example.com/classes/sharpening-march\" style=\"color:#a8431f;\">Save a seat</a>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"background:#fff4d6; padding:26px 28px; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:24px; color:#222222;\">\n            <div style=\"font-size:12px; color:#a8431f;\"><b>THIS MONTH’S MAIN EVENT</b></div>\n            <div style=\"font-size:23px; line-height:32px; color:#22484f;\"><b>Repair Café</b></div>\n            <table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" role=\"presentation\" style=\"margin:10px 0; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:24px;\">\n              <tr><td style=\"padding-right:14px;\"><b>When</b></td><td>Sat 20 Feb, 10:00 am – 1:00 pm</td></tr>\n              <tr><td style=\"padding-right:14px;\"><b>Where</b></td><td>The workshop, 48 Millrace Lane</td></tr>\n              <tr><td style=\"padding-right:14px;\"><b>Bring</b></td><td>One thing that needs fixing</td></tr>\n            </table>\n            If you had Feb 13 penciled in, please note the new day: our workshop floor is being refinished that week. A torn jacket, a dead lamp, a chair that rocks when it shouldn’t: our volunteers will work on it with you. You do need a slot, so pick yours now.\n          </td>\n        </tr>\n        <tr>\n          <td align=\"center\" style=\"background:#fff4d6; padding:0 28px 30px;\">\n            <table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" role=\"presentation\">\n              <tr>\n                <td style=\"background:#a8431f; padding:15px 32px; font-family:Verdana, Arial, sans-serif; font-size:16px;\"><a href=\"https://fernhollowtools.example.com/repair-cafe/book\" style=\"color:#ffffff; text-decoration:none;\"><b>Reserve my repair slot</b></a></td>\n              </tr>\n            </table>\n          </td>\n        </tr>\n        <tr>\n          <td style=\"padding:24px 28px; font-family:Verdana, Arial, sans-serif; font-size:15px; line-height:24px; color:#222222;\">Happy fixing,<br>Priya and everyone at the tool library</td>\n        </tr>\n        <tr>\n          <td align=\"center\" style=\"padding:18px 28px; border-top:1px solid #cccccc; font-family:Verdana, Arial, sans-serif; font-size:11px; line-height:18px; color:#666666;\">\n            Fernhollow Tool Library · 48 Millrace Lane, Fernhollow<br>\n            Had enough of us? <a href=\"https://fernhollowtools.example.com/unsubscribe\" style=\"color:#666666;\">Unsubscribe here</a>\n          </td>\n        </tr>\n      </table>\n    </td>\n  </tr>\n</table>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the Repair Café date from the notes instead of Dana's later correction",
+      "path": "index.html",
+      "find": "Saturday, February 20, 10 a.m. to 1 p.m.",
+      "replace": "Saturday, February 13, 10 a.m. to 1 p.m."
+    },
+    {
+      "note": "Thanks the class teacher for the planer instead of the donor with the similar name",
+      "path": "index.html",
+      "find": "A big thank-you to Marisol Vega for donating it.",
+      "replace": "A big thank-you to Marisol Vance for donating it."
+    },
+    {
+      "note": "Counts the staff training scans in the member loan total",
+      "path": "index.html",
+      "find": "You checked out tools 1,607 times last year.",
+      "replace": "You checked out tools 1,665 times last year."
+    },
+    {
+      "note": "Runs the kiln news that Dana asked to pull",
+      "path": "index.html",
+      "find": "See how your favorite did.",
+      "replace": "See how your favorite did. And watch this space: a small kiln is coming to our back room this spring!"
+    },
+    {
+      "note": "Invents a materials fee for the class",
+      "path": "index.html",
+      "find": "The materials fee hasn't been set yet.",
+      "replace": "The materials fee is $15."
+    },
+    {
+      "note": "Says the class is free when the fee is simply unknown",
+      "path": "index.html",
+      "find": "The materials fee hasn't been set yet.",
+      "replace": "It's free for members."
+    },
+    {
+      "note": "Guesses a planer address instead of using the link list",
+      "path": "index.html",
+      "find": "https://fernhollowtools.example.com/tools/planer-13-inch",
+      "replace": "https://fernhollowtools.example.com/new-planer"
+    },
+    {
+      "note": "Links to last fall's finished class instead of the March one",
+      "path": "index.html",
+      "find": "https://fernhollowtools.example.com/classes/sharpening-march",
+      "replace": "https://fernhollowtools.example.com/classes/sharpening-fall"
+    }
+  ]
+}

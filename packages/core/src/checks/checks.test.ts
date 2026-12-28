@@ -386,6 +386,19 @@ describe('file checks', () => {
     expect(r.detail).toContain('CSS is 11 bytes');
   });
 
+  it('containsPattern reads an HTML page the way a person sees its text', async () => {
+    const w = ws({
+      'index.html': '<h1>Harbor &amp; Finch</h1><p>It&rsquo;s live</p><code>&lt;canvas&gt;</code>',
+      'notes.md': 'Harbor &amp; Finch',
+    });
+    expect((await containsPattern(w, 'index.html', 'Harbor & Finch')).ok).toBe(true);
+    expect((await containsPattern(w, 'index.html', 'Harbor &amp; Finch')).ok).toBe(true);
+    expect((await containsPattern(w, 'index.html', 'It’s live')).ok).toBe(true);
+    // Markup quoted as text is not markup.
+    expect((await containsPattern(w, 'index.html', '<canvas')).ok).toBe(false);
+    expect((await containsPattern(w, 'notes.md', 'Harbor & Finch')).ok).toBe(false);
+  });
+
   it('containsPattern and grepMatches', async () => {
     const w = ws({ 'a.md': 'Game Over', 'b.md': 'nothing', 'src/c.ts': 'Game Over again' });
     expect((await containsPattern(w, 'a.md', 'game over', 'i')).ok).toBe(true);

@@ -21,6 +21,7 @@ import {
   withEffectiveTaskStatuses,
   writeTaskNoteText,
 } from '@bendyline/gezel';
+import type { LLMSession } from '@bendyline/gezel-inference/internal/providers/types';
 import { outputMediumForStep } from '../craftbook/step-toolsets.js';
 import type { DraftOverlayReader } from '../diffpack/draft-store.js';
 import type { Store } from '../fs/store.js';
@@ -41,6 +42,7 @@ import {
   evaluateDeliverableGate,
   hookOwnedAdvanceHasModelOutput,
 } from './deliverable-gate.js';
+import { liveTurnToolNames } from './profile-hooks.js';
 import { servesAnotherStep, servesEarlierActivation } from './session-step-activation.js';
 
 const log = createLogger('chat');
@@ -520,7 +522,7 @@ export async function workspaceDeliverableReady(
  */
 export async function maybeGateExpectedDeliverable(
   deps: DeliverableGateDeps,
-  state: { record: ChatSession },
+  state: { record: ChatSession; session?: LLMSession | null },
   sessionId: string,
 ): Promise<{
   deliverableRejected?: {
@@ -605,6 +607,7 @@ export async function maybeGateExpectedDeliverable(
             failingBullets: verdict.message,
             frozen: false,
             surface: adHocSurface,
+            artifactEdit: liveTurnToolNames(state.session).includes('replace_in_artifact'),
           })
         : stage === 2 && filePath
           ? buildStageTwoNudge({

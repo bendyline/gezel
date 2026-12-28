@@ -34,7 +34,7 @@
  *   GEZEL_DS4_SERVER_BIN=… GEZEL_DS4_MODEL=… \
  *   pnpm --filter @bendyline/gezel-evals exec tsx src/bin/ab-ds4-warm.ts
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acquireEvalDeviceLock } from '../eval-device-lock.ts';
@@ -51,7 +51,6 @@ interface Measure {
   ctxReused: number | null;
   ctxEnd: number | null;
   prefillTokens: number | null;
-  raw: string[];
 }
 
 /** A long, arm-unique transcript body so each arm's prefix is distinct (no
@@ -122,7 +121,6 @@ async function waitForEngineQuiet(logPath: string, label: string): Promise<void>
 /** Parse the daemon.log text appended since the last snapshot for one turn's
  * TTFT + first prefill sequence. */
 function parseMeasure(newText: string): Measure {
-  const raw = newText.split('\n').filter((l) => /ds4-server: chat ctx=|TTFT \d+ms/.test(l));
   let ttftMs: number | null = null;
   const ttft = newText.match(/TTFT (\d+)ms/);
   if (ttft) ttftMs = Number(ttft[1]);
@@ -137,7 +135,7 @@ function parseMeasure(newText: string): Measure {
   }
   const chunk = newText.match(/prefill chunk 0\/(\d+)\b/);
   if (chunk) prefillTokens = Number(chunk[1]);
-  return { ttftMs, ctxReused, ctxEnd, prefillTokens, raw };
+  return { ttftMs, ctxReused, ctxEnd, prefillTokens };
 }
 
 async function readLog(logPath: string): Promise<string> {
@@ -228,7 +226,7 @@ async function main(): Promise<void> {
     });
     await waitForIdle(client, gezelId, 'prime');
     results.prime = parseMeasure((await readLog(logPath)).slice(off));
-    console.log(`[ab] prime: ${JSON.stringify({ ...results.prime, raw: undefined })}`);
+    console.log(`[ab] prime: ${JSON.stringify(results.prime)}`);
 
     const runArm = async (arm: 'cold' | 'warm'): Promise<void> => {
       const seed = arm === 'cold' ? 'sienna' : 'cobalt';
@@ -303,7 +301,7 @@ async function main(): Promise<void> {
       });
       await waitForIdle(client, gezelId, `${arm}/resume`);
       results[arm] = parseMeasure((await readLog(logPath)).slice(off));
-      console.log(`[ab] ${arm}: ${JSON.stringify({ ...results[arm], raw: undefined })}`);
+      console.log(`[ab] ${arm}: ${JSON.stringify(results[arm])}`);
     };
 
     await runArm('cold');
@@ -333,7 +331,6 @@ async function main(): Promise<void> {
   }
   console.log('====================================================');
   console.log(`[ab] daemon.log retained at ${logPath}`);
-  await rm(join(home, 'artifacts'), { recursive: true, force: true }).catch(() => {});
 }
 
 main().catch((err) => {

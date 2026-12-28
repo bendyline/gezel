@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { SCENARIOS } from './scenarios/index.ts';
-import {
-  ANCHORED_SCENARIOS,
-  DEFAULT_SUITE_ID,
-  SUITES,
-  listSuites,
-  suiteScenarios,
-} from './suites.ts';
+import { ANCHORED_SCENARIOS, SCENARIOS } from './scenarios/index.ts';
+import { DEFAULT_SUITE_ID, SUITES, listSuites, suiteScenarios } from './suites.ts';
 
 const CORE_SCENARIO_IDS = [
   'tictactoe',

@@ -133,6 +133,10 @@ export async function findNightShiftOversightTask(
   store: Pick<Store, 'listProjectTasks'>,
 ): Promise<Task | null> {
   const tasks = await store.listProjectTasks('default').catch(() => []);
+  return oversightTaskIn(tasks);
+}
+
+function oversightTaskIn(tasks: Task[]): Task | null {
   return tasks.find((t) => t.title === OVERSIGHT_TITLE) ?? null;
 }
 
@@ -233,8 +237,7 @@ const UNDATED_ATTACHMENT = `projects/default/artifacts/${OVERSIGHT_REPORT_PATH}`
 async function relinkMorningCards(
   store: Pick<Store, 'listProjectQuestions' | 'writeQuestion'>,
   datedAs: string,
-): Promise<number> {
-  let relinked = 0;
+): Promise<void> {
   for (const question of await store.listProjectQuestions('default')) {
     const intent = question.intent;
     if (question.answer || intent?.kind !== 'night-shift-review') continue;
@@ -253,9 +256,7 @@ async function relinkMorningCards(
         ),
       },
     });
-    relinked++;
   }
-  return relinked;
 }
 
 /** When the window keyed `windowKey` opened, local time; null for a malformed key. */
@@ -288,7 +289,23 @@ export async function ensureNightShiftOversightTask(
   if (!meesterId) return; // no meester yet; ensureDefaultMeester runs first, so rare
 
   const prompt = oversightPrompt(await store.listProjects());
-  const installed = await findNightShiftOversightTask(store);
+  let installed = await findNightShiftOversightTask(store);
+  if (!installed) {
+    // A listing leaves out a task it cannot open. Installing the review again
+    // on the strength of that runs it twice every night from then on, so make
+    // sure it is really missing.
+    try {
+      installed = oversightTaskIn(
+        await store.listProjectTasks('default', { throwIfUnreadable: true }),
+      );
+    } catch (err) {
+      log.warn(
+        '[night-shift] could not tell whether the oversight task is installed; checking again next time:',
+        err instanceof Error ? err.message : err,
+      );
+      return;
+    }
+  }
   if (installed) {
     await migrateOversightTask(store, installed.num, prompt).catch((err) => {
       log.warn(

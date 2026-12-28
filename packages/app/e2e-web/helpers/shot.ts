@@ -21,17 +21,11 @@ export interface ShotOptions {
   description: string;
   /** Element-scoped capture; omit for a full-page shot. */
   clip?: Locator;
-  /** Extra mask selectors, applied on top of the default volatile regions. */
-  mask?: string[];
   theme?: ShotTheme;
   /** Logical viewport name; non-default sizes get distinct gallery paths. */
   viewport?: string;
-  /** Page shots only; defaults to true. */
-  fullPage?: boolean;
   /** Selector string to record for an element clip / stabilization anchor. */
   selector?: string;
-  /** Skip the default volatile masks (rare — e.g. an intentionally full frame). */
-  noDefaultMasks?: boolean;
 }
 
 function currentSpec(): string {
@@ -42,7 +36,7 @@ function currentSpec(): string {
   }
 }
 
-export async function shot(page: Page, name: string, opts: ShotOptions): Promise<string> {
+export async function shot(page: Page, name: string, opts: ShotOptions): Promise<void> {
   const theme: ShotTheme = opts.theme ?? 'light';
   const project = test.info().project.name;
   const regression = test.info().config.metadata.visualRegression === true;
@@ -57,11 +51,7 @@ export async function shot(page: Page, name: string, opts: ShotOptions): Promise
 
   await settle(page, { requireLoadedFonts: regression });
 
-  const maskedSelectors = [
-    ...(opts.noDefaultMasks ? [] : VOLATILE_SELECTORS),
-    ...(opts.mask ?? []),
-  ];
-  const masks: Locator[] = maskedSelectors.map((sel) => page.locator(sel));
+  const masks: Locator[] = VOLATILE_SELECTORS.map((sel) => page.locator(sel));
 
   // Neutral redaction color — Playwright's default mask is alarming magenta.
   const maskColor = '#9aa0a6';
@@ -81,7 +71,7 @@ export async function shot(page: Page, name: string, opts: ShotOptions): Promise
     } else {
       await expect(page).toHaveScreenshot(snapshot, {
         ...options,
-        fullPage: opts.fullPage ?? true,
+        fullPage: true,
       });
     }
   }
@@ -92,7 +82,7 @@ export async function shot(page: Page, name: string, opts: ShotOptions): Promise
   } else {
     await page.screenshot({
       path: absPath,
-      fullPage: opts.fullPage ?? true,
+      fullPage: true,
       mask: masks,
       maskColor,
       animations: 'disabled',
@@ -110,9 +100,8 @@ export async function shot(page: Page, name: string, opts: ShotOptions): Promise
     theme,
     viewport,
     regression,
-    masked: maskedSelectors,
+    masked: VOLATILE_SELECTORS,
     spec: currentSpec(),
   };
   await writePart(entry);
-  return relativePath;
 }

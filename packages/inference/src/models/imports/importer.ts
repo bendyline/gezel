@@ -118,7 +118,6 @@ export interface HuggingFaceModelImporterOptions {
   hasHubToken?: () => boolean;
   /** MLX runs only on Apple silicon. Test seam. */
   appleSilicon?: () => boolean;
-  now?: () => Date;
 }
 
 interface Analysis {
@@ -390,7 +389,7 @@ export class HuggingFaceModelImporter {
           header: facts,
           ...(info.license ? { license: info.license } : {}),
           ...(settings.sampling ? { sampling: settings.sampling } : {}),
-          reviewedAt: (this.opts.now?.() ?? new Date()).toISOString(),
+          reviewedAt: new Date().toISOString(),
         });
       } catch (err) {
         log.warn(
@@ -699,7 +698,7 @@ export class HuggingFaceModelImporter {
           ...(kv?.kvBytesPerTokenF16 && kv.kvFixedBytesF16 !== undefined
             ? { kvFixedBytesF16: kv.kvFixedBytesF16 }
             : {}),
-          reviewedAt: (this.opts.now?.() ?? new Date()).toISOString(),
+          reviewedAt: new Date().toISOString(),
         });
       } catch (err) {
         log.warn(

@@ -372,7 +372,7 @@ export function createVSCodeSetupManager(
             );
           }
           nextContent = upsertGezelProvider(targetOriginal, provider, {
-            replaceConflict: targetInspection.gezelIndexes.length === 1,
+            replaceConflict: targetInspection.gezelIndexes.length > 0,
           });
         } catch (error) {
           if (error instanceof VSCodeSetupError) throw error;

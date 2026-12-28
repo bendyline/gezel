@@ -410,15 +410,10 @@ export function parseJudgeOutput(stdout: string): JudgeSample {
   return { scores, reasons: String(raw.reasons ?? '') };
 }
 
-/** One pinned-judge call through the Claude CLI with a JSON schema; returns its raw stdout. */
-export function callJudgeCli(
-  prompt: string,
-  schema: object,
-  cliPath: string,
-  model: string,
-): string {
+/** One pinned-judge call through the Claude CLI with a JSON schema. */
+function callJudge(prompt: string, model: string): JudgeSample {
   const result = spawnSync(
-    cliPath,
+    'claude',
     [
       '-p',
       prompt,
@@ -429,18 +424,14 @@ export function callJudgeCli(
       '--output-format',
       'json',
       '--json-schema',
-      JSON.stringify(schema),
+      JSON.stringify(JUDGE_SCHEMA),
       '--tools',
       '',
     ],
     { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: JUDGE_TIMEOUT_MS, cwd: tmpdir() },
   );
   if (result.error) throw new Error(`claude CLI failed to start: ${result.error.message}`);
-  return result.stdout ?? '';
-}
-
-function callJudge(prompt: string, cliPath: string, model: string): JudgeSample {
-  return parseJudgeOutput(callJudgeCli(prompt, JUDGE_SCHEMA, cliPath, model));
+  return parseJudgeOutput(result.stdout ?? '');
 }
 
 export function summarizeSamples(
@@ -462,7 +453,6 @@ export function summarizeSamples(
 }
 
 export interface JudgeOptions {
-  cliPath?: string;
   samples?: number;
   model?: string;
 }
@@ -475,7 +465,7 @@ export function judgeBundle(bundle: JudgeBundle, opts: JudgeOptions = {}): Judge
   const errors: string[] = [];
   for (let i = 0; i < (opts.samples ?? JUDGE_SAMPLES); i++) {
     try {
-      samples.push(callJudge(prompt, opts.cliPath ?? 'claude', model));
+      samples.push(callJudge(prompt, model));
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
     }

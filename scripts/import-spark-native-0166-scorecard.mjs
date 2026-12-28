@@ -21,14 +21,12 @@ const novemberDetails =
 const check = process.argv.includes('--check');
 const sha = (value) => createHash('sha256').update(value).digest('hex');
 const sourceHashes = {};
-const bytes = (path, expected) => {
+const bytes = (path) => {
   const value = readFileSync(resolve(root, path));
-  const hash = sha(value);
-  if (expected) assert.equal(hash, expected, `Evidence changed: ${path}`);
-  sourceHashes[path] = hash;
+  sourceHashes[path] = sha(value);
   return value;
 };
-const read = (path, expected) => JSON.parse(bytes(path, expected));
+const read = (path) => JSON.parse(bytes(path));
 const dirs = (path) =>
   readdirSync(resolve(root, path))
     .filter((name) => statSync(resolve(root, path, name)).isDirectory())
@@ -179,7 +177,6 @@ const ARMS = [
       ? MODELS[a.model].name
       : `${MODELS[a.model].name} · ${SPECULATION[a.speculation]}`,
 }));
-const armOf = Object.fromEntries(ARMS.map((a) => [a.arm, a]));
 // Scenarios that declare a judge rubric (`scenario.judge`) at the run's commit.
 const DECLARED_RUBRIC = new Set([
   'meeting-followup',

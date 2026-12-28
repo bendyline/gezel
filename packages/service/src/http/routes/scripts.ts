@@ -3,7 +3,6 @@ import {
   DraftScriptRequestSchema,
   RunScriptRequestSchema,
   SaveScriptSourceRequestSchema,
-  type SaveScriptSourceResponse,
   type ScriptMeta,
   ScriptNameSchema,
   type ScriptRunTrigger,

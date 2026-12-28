@@ -6,9 +6,9 @@
  * (batch pipelines drive thousands a day) filled the user's disk at tens of
  * gigabytes a day.
  *
- * A home survives while it was used within `maxAgeMs` and is one of the
- * `maxHomes` most recently used; a home used within `minAgeMs` always
- * survives, so a sweep never races a batch that is still fanning out.
+ * A home survives while it was used within CODEX_HOME_MAX_AGE_MS and is one of
+ * the `maxHomes` most recently used; a home used within CODEX_HOME_MIN_AGE_MS
+ * always survives, so a sweep never races a batch that is still fanning out.
  * Recency is the home directory's mtime, which session.ts stamps at the start
  * of every turn. Removing a home only costs Codex-side history: the session's
  * next `codex exec resume` fails as a SessionResumeError and ChatManager
@@ -37,9 +37,7 @@ export const RUNTIME_SWEEP_INTERVAL_MS = 6 * HOUR_MS;
 
 export interface CodexHomeSweepOptions {
   runtimeDir: string;
-  maxAgeMs?: number;
   maxHomes?: number;
-  minAgeMs?: number;
   now?: number;
 }
 
@@ -50,9 +48,7 @@ export interface CodexHomeSweepResult {
 
 export async function sweepCodexHomes(opts: CodexHomeSweepOptions): Promise<CodexHomeSweepResult> {
   const now = opts.now ?? Date.now();
-  const maxAgeMs = opts.maxAgeMs ?? CODEX_HOME_MAX_AGE_MS;
   const maxHomes = opts.maxHomes ?? CODEX_HOME_MAX_COUNT;
-  const minAgeMs = opts.minAgeMs ?? CODEX_HOME_MIN_AGE_MS;
 
   const homes: Array<{ path: string; mtimeMs: number }> = [];
   for (const project of await listDirs(opts.runtimeDir)) {
@@ -68,8 +64,8 @@ export async function sweepCodexHomes(opts: CodexHomeSweepOptions): Promise<Code
   let removed = 0;
   for (const [rank, home] of homes.entries()) {
     const age = now - home.mtimeMs;
-    if (age < minAgeMs) continue;
-    if (age <= maxAgeMs && rank < maxHomes) continue;
+    if (age < CODEX_HOME_MIN_AGE_MS) continue;
+    if (age <= CODEX_HOME_MAX_AGE_MS && rank < maxHomes) continue;
     // A turn that started since the scan has stamped the home; leave it.
     if ((await mtimeOf(home.path)) !== home.mtimeMs) continue;
     try {

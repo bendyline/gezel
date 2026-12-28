@@ -36,7 +36,8 @@ export interface FileBrowserSource {
   list(opts: { hidden: boolean }): Promise<{ files: FileEntry[]; truncated?: boolean }>;
   read(path: string): Promise<{ content: string }>;
   fetchBlob(path: string): Promise<Blob>;
-  write(path: string, content: string): Promise<void>;
+  /** `createOnly` fails when something already has this path, instead of replacing it. */
+  write(path: string, content: string, options?: { createOnly?: boolean }): Promise<void>;
   writeBinary(path: string, data: Blob, contentType: string): Promise<void>;
   remove(path: string): Promise<void>;
   mkdir?(path: string): Promise<void>;
@@ -65,8 +66,8 @@ export function documentsFileSource(): FileBrowserSource {
     list: ({ hidden }) => api.listDocuments('', true, { stats: true, hidden }),
     read: (path) => api.readDocument(path),
     fetchBlob: (path) => api.fetchDocumentBlob(path),
-    write: async (path, content) => {
-      await api.writeDocument(path, content);
+    write: async (path, ...rest) => {
+      await api.writeDocument(path, ...rest);
     },
     writeBinary: async (path, data, contentType) => {
       await api.writeDocumentBinary(path, data, contentType);
@@ -126,9 +127,9 @@ export function projectFileSource(
       workspace
         ? api.fetchProjectWorkspaceBlob(projectId, path)
         : api.fetchProjectArtifactBlob(projectId, path),
-    write: async (path, content) => {
-      if (workspace) await api.writeProjectWorkspaceFile(projectId, { path, content });
-      else await api.writeProjectArtifact(projectId, path, content);
+    write: async (path, content, options) => {
+      if (workspace) await api.writeProjectWorkspaceFile(projectId, { path, content, ...options });
+      else await api.writeProjectArtifact(projectId, path, content, options);
     },
     writeBinary: async (path, data, contentType) => {
       if (workspace) await api.writeProjectWorkspaceBinary(projectId, path, data, contentType);

@@ -1,7 +1,11 @@
 import { type GezelConfig, createLogger } from '@bendyline/gezel';
 import type { LlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/models';
 import { checkDiskSpace } from '@bendyline/gezel-inference/internal/utils/disk-space';
-import { type RecognitionCatalogEntry, recommendedRecognitionModel } from './catalog.js';
+import {
+  DEFAULT_RECOGNITION_MODEL_ID,
+  type RecognitionCatalogEntry,
+  findRecognitionCatalogEntry,
+} from './catalog.js';
 import { recognitionModelsRoot } from './factory.js';
 import type { RecognitionManager } from './manager.js';
 
@@ -32,7 +36,6 @@ export interface AutoInstallInput {
   catalogId: string;
   llamaCppModels?: LlamaCppModelManager;
   recognition?: RecognitionManager;
-  totalMemoryBytes?: number;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -65,7 +68,7 @@ export async function decideAutoInstall(
     }
   }
 
-  const entry = recommendedRecognitionModel(input.totalMemoryBytes);
+  const entry = findRecognitionCatalogEntry(DEFAULT_RECOGNITION_MODEL_ID)!;
 
   // Don't wedge the machine. A refused download here is strictly better than
   // filling the disk right after a multi-gigabyte chat-model install.

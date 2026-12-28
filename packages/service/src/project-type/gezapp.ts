@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import {
   CatalogItemIdentitySchema,
   type CraftbookDoc,
@@ -36,6 +36,7 @@ import {
   aiAppsRoot,
 } from '@bendyline/gezel/paths';
 import AdmZip from 'adm-zip';
+import { placeFolder } from '../storage/place.js';
 
 const log = createLogger('gezapp');
 let installQueue: Promise<void> = Promise.resolve();
@@ -221,7 +222,6 @@ export {
   KIND_DIR as GEZAPP_KIND_DIR,
   hashItemFiles as hashGezappItemFiles,
   isSafeArchivePath as isSafeGezappArchivePath,
-  itemPath as gezappItemPath,
 };
 
 export interface GezappDependencyLockInputs {
@@ -1087,6 +1087,81 @@ export async function setGezappEnabled(
     }
     return entry;
   });
+}
+
+/**
+ * Put back the AI apps a backup carries: `carriedRoot` is laid out like the
+ * live folder. Each app passes the same content checks as an import. An app
+ * installed here is left as it is, whatever its version. Returns the ids that
+ * could not be put back.
+ */
+export async function restoreGezapps(home: string, carriedRoot: string): Promise<string[]> {
+  const carried = GezappRegistrySchema.parse(
+    JSON.parse(await readFile(join(carriedRoot, 'registry.json'), 'utf8')),
+  );
+  return withGezappInstallLock(async () => {
+    const failed: string[] = [];
+    for (const entry of carried.apps) {
+      const registry = await readRegistry(home);
+      if (registry.apps.some((app) => app.appId === entry.appId)) continue;
+      try {
+        await restoreGezapp(home, join(carriedRoot, entry.appId, entry.version), entry, registry);
+        log.info(`[restore] put back AI App ${entry.appId}@${entry.version}`);
+      } catch (err) {
+        log.warn(`[restore] could not put back AI App ${entry.appId}: ${errorMessage(err)}`);
+        failed.push(entry.appId);
+      }
+    }
+    return failed;
+  });
+}
+
+async function restoreGezapp(
+  home: string,
+  carried: string,
+  entry: GezappRegistryEntry,
+  registry: GezappRegistry,
+): Promise<void> {
+  const receipt = GezappInstallReceiptSchema.parse(
+    JSON.parse(await readFile(join(carried, 'receipt.json'), 'utf8')),
+  );
+  const { manifest, packageSha256 } = receipt;
+  if (
+    manifest.entry.projectType !== entry.appId ||
+    manifest.entry.version !== entry.version ||
+    packageSha256 !== entry.packageSha256
+  ) {
+    throw new Error('its receipt describes a different app');
+  }
+  const files = new Map<string, Buffer>();
+  const items = await readdir(join(carried, 'items'), { recursive: true, withFileTypes: true });
+  for (const item of items) {
+    if (!item.isFile()) continue;
+    const path = join(item.parentPath, item.name);
+    files.set(relative(carried, path).replaceAll('\\', '/'), await readFile(path));
+  }
+  const verified = verifyGezapp({ manifest, files, packageSha256 });
+  if (!verified.ok) throw new Error(verified.errors.join('; '));
+  await assertNoInstalledItemConflict(home, registry, manifest);
+  await validateStagedCatalog(carried, manifest);
+
+  const target = aiAppVersionDir(home, entry.appId, entry.version);
+  // A version left behind by an uninstall is taken up again when it is the
+  // same package, as an import does.
+  const left = await readReceipt(home, entry.appId, entry.version);
+  if (left && left.packageSha256 !== packageSha256) {
+    throw new Error('a different copy of this version is already here');
+  }
+  if (!left) await placeFolder(carried, target);
+  try {
+    await writeFileAtomic(
+      aiAppsRegistryFile(home),
+      `${JSON.stringify({ schemaVersion: 1, apps: [...registry.apps, entry] }, null, 2)}\n`,
+    );
+  } catch (err) {
+    if (!left) await rm(target, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 export interface RemoveGezappResult {

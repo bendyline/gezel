@@ -7,6 +7,7 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import type { Store } from '../fs/store.js';
 import { readBundledCraftbookScripts } from '../scripts/install.js';
 import type { CraftbookResolver } from '../tasks/manager.js';
+import { PROJECT_PLAN_SOURCE, withConfirmedPreApprovals } from './plan-approvals.js';
 
 /**
  * Map a resolved catalog craftbook-template manifest into the runtime
@@ -87,7 +88,8 @@ export function runtimeCraftbookFromTemplate(
  * `.gezel/craftbooks/`, often auto-imported from a SKILL.md) shadow
  * local templates, which shadow the bundled catalog. Extracted from the
  * service boot wiring so the project-type install path resolves through
- * the exact same chain the TaskManager uses.
+ * the exact same chain the TaskManager uses. A project-local book comes back
+ * pre-approving only the tools the person confirmed for it.
  */
 export function makeCraftbookResolver(store: Store, catalog: CatalogService): CraftbookResolver {
   return {
@@ -98,8 +100,8 @@ export function makeCraftbookResolver(store: Store, catalog: CatalogService): Cr
           .catch(() => null);
         if (project) {
           return {
-            craftbook: project,
-            sourceId: 'project',
+            craftbook: await withConfirmedPreApprovals(store, opts.projectId, project),
+            sourceId: PROJECT_PLAN_SOURCE,
             ...(project.version ? { version: project.version } : {}),
           };
         }

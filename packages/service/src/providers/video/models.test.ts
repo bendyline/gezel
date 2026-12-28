@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,6 +159,36 @@ describe('VideoModelManager sd.cpp store', () => {
 
     await models.delete('wan2.2-ti2v-5b-q4');
     expect(await models.listInstalled()).toEqual([]);
+  });
+
+  it('installs nothing when the download is canceled part way', async () => {
+    const home = await tempHome();
+    const names = ['model-Q4.gguf', 'umt5-Q4.gguf', 'wan2.2_vae.safetensors'];
+    const { catalog } = await sdCppCatalog([
+      { name: names[0]!, body: 'whole file', role: 'diffusion_model' },
+      { name: names[1]!, body: 'whole file', role: 't5xxl' },
+      { name: names[2]!, body: 'whole file', role: 'vae' },
+    ]);
+    // Every file starts, then waits: the state a real cancel finds.
+    const cancel = new AbortController();
+    const fetchImpl = (async (_url: string, init?: RequestInit) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(ctrl) {
+            ctrl.enqueue(new TextEncoder().encode('half'));
+            init?.signal?.addEventListener('abort', () => ctrl.error(init.signal?.reason));
+            setTimeout(() => cancel.abort(), 50);
+          },
+        }),
+        { status: 200 },
+      )) as unknown as typeof fetch;
+    const models = new VideoModelManager({ home, catalog, fetchImpl });
+
+    const events = await drain(models.install('wan2.2-ti2v-5b-q4', cancel.signal));
+    expect(events.at(-1)).toEqual({ type: 'error', error: 'download aborted' });
+    expect(await models.listInstalled()).toEqual([]);
+    const store = join(home, 'engines', 'sd-cpp-video', 'models', 'wan2.2-ti2v-5b-q4');
+    for (const name of names) expect(existsSync(join(store, name))).toBe(false);
   });
 
   it('refuses an sd.cpp entry whose files do not name their slots', async () => {

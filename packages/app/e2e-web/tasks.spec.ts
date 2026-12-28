@@ -9,7 +9,6 @@ import { shot } from './helpers/shot.js';
 
 test.describe('tasks', () => {
   test('list + detail (step tracker, step panel)', async ({ page, world }) => {
-    test.skip(!world, 'requires the seeded world');
     await gotoHome(page);
 
     await openAreaView(page, 'tasks');
@@ -19,7 +18,7 @@ test.describe('tasks', () => {
       description: 'Tasks list — seeded tasks across the fixture project',
     });
 
-    await openTask(page, world!.taskRefs[0]!);
+    await openTask(page, world.taskRefs[0]!);
     const detail = page.getByTestId('task-detail');
     await expect(detail).toBeVisible();
     // The step tracker and the owner's controls wait under Details.
@@ -54,9 +53,8 @@ test.describe('tasks', () => {
   });
 
   test('task chat wears the shared compose frame', async ({ page, world }) => {
-    test.skip(!world, 'requires the seeded world');
     await gotoHome(page);
-    await openTask(page, world!.taskRefs[0]!);
+    await openTask(page, world.taskRefs[0]!);
     const detail = page.getByTestId('task-detail');
     await detail.getByRole('button', { name: /^Chat/ }).click();
 

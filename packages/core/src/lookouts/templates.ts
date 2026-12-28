@@ -49,11 +49,16 @@ export interface LookoutTextInput {
    */
   summary?: string;
   /** What the lookout watches; wording follows it. Absent means a camera. */
-  sourceKind?: 'camera' | 'website' | 'repo';
+  sourceKind?: 'camera' | 'website' | 'repo' | 'social';
 }
 
 /** Who the quoted line is attributed to, by source. */
-const QUOTE_LABEL = { camera: 'camera', website: 'page', repo: 'GitHub' } as const;
+const QUOTE_LABEL = {
+  camera: 'camera',
+  website: 'page',
+  repo: 'GitHub',
+  social: 'Opportunities',
+} as const;
 
 export function lookoutAlertText(input: LookoutTextInput): { title: string; body: string } {
   const seen = sanitizeCameraText(input.summary);

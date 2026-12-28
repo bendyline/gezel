@@ -241,6 +241,23 @@ describe('TokenStore', () => {
     expect(second.list().map((r) => r.appId)).toEqual(['root']);
   });
 
+  it('revokeSaved drops every saved token and keeps the ones for this run', async () => {
+    const store = await createTokenStore({
+      home,
+      rootToken: 'ROOT',
+      ephemeralTokens: [{ appId: 'web-ui', appName: 'Web', scopes: ['ui'], token: 'UI' }],
+    });
+    const app = await store.issue({ appId: 'docblocks', appName: 'DocBlocks', scopes: ['openai'] });
+    await store.revokeSaved();
+    expect(store.lookup(app.token)).toBeNull();
+    expect(store.lookup('ROOT')).not.toBeNull();
+    expect(store.lookup('UI')).not.toBeNull();
+    // Nothing left in memory for a later save to write back.
+    await store.issue({ appId: 'other', appName: 'Other', scopes: ['openai'] });
+    const reopened = await createTokenStore({ home, rootToken: 'ROOT' });
+    expect(reopened.list().map((r) => r.appId)).toEqual(['root', 'other']);
+  });
+
   it('revoke returns false for an unknown appId and refuses to revoke root', async () => {
     const store = await createTokenStore({ home, rootToken: 'ROOT' });
     expect(await store.revoke('nope')).toBe(false);

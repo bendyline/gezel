@@ -193,7 +193,7 @@ publishes for code it bundled itself are carried too, such as squisq's
 
 Some dependencies inline other packages into their published dist without
 shipping those packages' licenses. For example, `@mermaid-js/parser` inlines
-chevrotain (Apache-2.0). Their texts are kept, verbatim from each package's
+langium (MIT). Their texts are kept, verbatim from each package's
 npm tarball, in [`legal/embedded-licenses/`](legal/embedded-licenses/),
 reviewed for each carrier's exact version.
 
@@ -205,9 +205,11 @@ is available at the links below.
 | Component | Version | License | Carried by | Source Code Form |
 |---|---|---|---|---|
 | **Mediabunny** (`mediabunny`) | 1.61.0 | MPL-2.0 | `@bendyline/squisq-video-react` (media-edit worker), which bundles it into its own dist | [npm tarball, includes `src/`](https://registry.npmjs.org/mediabunny/-/mediabunny-1.61.0.tgz); [Vanilagy/mediabunny at v1.61.0](https://github.com/Vanilagy/mediabunny/tree/v1.61.0) |
+| **elkjs** (`elkjs`), the Eclipse Layout Kernel for JavaScript | 0.12.2 | EPL-2.0 (elected below) | `mermaid`, as a separate file loaded only for a diagram that asks for the ELK layout | [npm tarball](https://registry.npmjs.org/elkjs/-/elkjs-0.12.2.tgz); [kieler/elkjs at 0.12.2](https://github.com/kieler/elkjs/tree/0.12.2), built from the [Eclipse Layout Kernel](https://github.com/eclipse-elk/elk) |
 
-The complete MPL-2.0 text ships with it, in squisq-video-react's
-`THIRD_PARTY_LICENSES.txt`.
+The complete MPL-2.0 text ships with Mediabunny, in squisq-video-react's
+`THIRD_PARTY_LICENSES.txt`. The complete EPL-2.0 text ships with elkjs's
+entry in `dist/licenses/npm/`.
 
 ### License elections
 
@@ -218,6 +220,7 @@ in the last column.
 |---|---|---|
 | `dompurify` | MPL-2.0 OR Apache-2.0 | Apache-2.0 |
 | `jszip` | MIT OR GPL-3.0-or-later | MIT |
+| `elkjs` | EPL-2.0 OR GPL-3.0-or-later | EPL-2.0 |
 | `@ironcalc/wasm` | MIT OR Apache-2.0 | MIT |
 
 ---
@@ -232,6 +235,7 @@ does not alter the upstream license terms, and packaged artifacts must retain
 the applicable upstream license and notice material.
 
 - `@resvg/resvg-js@2.6.2` and its platform binaries — MPL-2.0.
+- `elkjs@0.12.2` — EPL-2.0 OR GPL-3.0-or-later, distributed under EPL-2.0.
 
 `pnpm audit:licenses` encodes these as narrow reviewed exceptions. It remains
 red for any different package, version, or reported license expression.

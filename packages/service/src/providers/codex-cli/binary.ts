@@ -37,10 +37,9 @@ export class CodexBinaryNotFoundError extends Error {
 }
 
 /**
- * Non-throwing detection probe for Settings / pre-flight UI. Mirrors
- * `detectClaudeBinary`. Use when the caller wants to know "is this
- * installed?" rather than to spawn — `resolveCodexBinary` is correct
- * for the latter (it throws actionable errors).
+ * Non-throwing detection probe for Settings / pre-flight UI. Use when the
+ * caller wants to know "is this installed?" rather than to spawn:
+ * `resolveCodexBinary` is correct for the latter (it throws actionable errors).
  */
 export interface CodexBinaryDetection {
   installed: boolean;

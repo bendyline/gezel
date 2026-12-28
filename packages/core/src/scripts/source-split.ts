@@ -33,18 +33,19 @@ export interface SplitScriptSource {
   preamble: string;
   /** Comment block (JSDoc or `//` lines) attached directly above the meta statement, or ''. */
   metaLeadingComment: string;
-  /** The `export const meta = ...;` statement text, WITHOUT its leading comment. */
+  /** The `export const meta = ...` statement text, WITHOUT its leading comment. */
   metaText: string;
   /** Everything after the meta statement — the `const input = ...` body onward. */
   body: string;
-  /** False when no meta statement could be located (Properties/Script tabs disable). */
+  /** False when there is no meta statement that can be edited on its own (Properties disables). */
   found: boolean;
 }
 
 /**
- * Locate the `export const meta = ...;` statement and split the source around
+ * Locate the `export const meta = ...` statement and split the source around
  * it. Never throws — returns `{ found: false }` with the whole source in
- * `preamble` when no meta statement is present.
+ * `preamble` when no meta statement is present, or when it is unfinished or
+ * shares its statement with other code.
  */
 export function splitScriptSource(source: string): SplitScriptSource {
   const span = findMetaStatement(source);
@@ -122,73 +123,101 @@ const META_TOKEN = /export[ \t\r\n]+const[ \t\r\n]+meta\b/y;
 
 /**
  * Scan `source` for the first `export const meta` at brace depth 0 outside any
- * string/comment, then walk its initializer to the terminating `;`. Returns the
- * `[start, end)` byte span of the statement, or null.
+ * string/comment, then find where that statement ends. Returns its
+ * `[start, end)` span, or null when there is none or when it cannot be
+ * replaced on its own (see {@link metaStatementEnd}).
  */
 function findMetaStatement(source: string): MetaSpan | null {
-  const n = source.length;
   let i = 0;
   let depth = 0;
-  let metaStart = -1;
 
-  while (i < n) {
+  while (i < source.length) {
+    const pastLiteral = skipLiteral(source, i);
+    if (pastLiteral > i) {
+      i = pastLiteral;
+      continue;
+    }
     const ch = source[i]!;
-
-    // Comments
-    if (ch === '/' && source[i + 1] === '/') {
-      i = skipLineComment(source, i);
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      i = skipBlockComment(source, i);
-      continue;
-    }
-    // Strings & template literals
-    if (ch === "'" || ch === '"') {
-      i = skipQuoted(source, i, ch);
-      continue;
-    }
-    if (ch === '`') {
-      i = skipTemplate(source, i);
-      continue;
-    }
-
-    // Depth tracking
-    if (ch === '{' || ch === '(' || ch === '[') {
-      depth++;
-      i++;
-      continue;
-    }
-    if (ch === '}' || ch === ')' || ch === ']') {
-      depth--;
-      i++;
-      continue;
-    }
-
-    // Terminating semicolon for the meta statement.
-    if (metaStart >= 0 && ch === ';' && depth === 0) {
-      return { start: metaStart, end: i + 1 };
-    }
-
-    // Candidate detection: `export const meta` at depth 0, on a word boundary.
-    if (metaStart < 0 && depth === 0 && ch === 'e') {
-      const prev = i > 0 ? source[i - 1]! : '';
-      if (!isIdentChar(prev)) {
-        META_TOKEN.lastIndex = i;
-        if (META_TOKEN.test(source)) {
-          metaStart = i;
-          i = META_TOKEN.lastIndex;
-          continue;
-        }
+    if (isOpener(ch)) depth++;
+    else if (isCloser(ch)) depth--;
+    else if (depth === 0 && ch === 'e' && !isIdentChar(source[i - 1] ?? '')) {
+      META_TOKEN.lastIndex = i;
+      if (META_TOKEN.test(source)) {
+        const end = metaStatementEnd(source, META_TOKEN.lastIndex);
+        return end === null ? null : { start: i, end };
       }
     }
-
     i++;
   }
-
-  // ASI fallback: a meta statement with no trailing `;`. Take to end of source.
-  if (metaStart >= 0) return { start: metaStart, end: n };
   return null;
+}
+
+/**
+ * Where the statement that began `export const meta` ends, given the position
+ * after `meta`. Without a `;` it ends after its value, as JavaScript reads it.
+ * It must never reach further: the Properties form replaces the whole
+ * statement, so whatever is counted in here is deleted by the next form edit.
+ *
+ * Null when the value is unfinished, or when the statement carries on past the
+ * meta (`, other = 1`, or a next line that opens with `(`), because replacing
+ * it would delete that code too.
+ */
+function metaStatementEnd(source: string, afterName: number): number | null {
+  let i = skipTrivia(source, afterName);
+  if (source[i] === ':') {
+    const type = skipType(source, i + 1);
+    if (type === null) return null;
+    i = skipTrivia(source, type);
+  }
+  if (source[i] !== '=') return null;
+
+  const value = skipTrivia(source, i + 1);
+  let end = skipName(source, value);
+  const isCall = end > value;
+  let open = skipTrivia(source, end);
+  if (isCall && source[open] === '<') {
+    const generics = skipAngles(source, open);
+    if (generics === null) return null;
+    open = skipTrivia(source, generics);
+  }
+  if (isCall ? source[open] === '(' : isOpener(source[open])) {
+    const close = skipBrackets(source, open);
+    if (close === null) return null;
+    end = close;
+  } else if (!isCall) {
+    return null;
+  }
+
+  while (true) {
+    const next = skipTrivia(source, end);
+    if (next >= source.length) return end;
+    const sameLine = !source.slice(end, next).includes('\n');
+    if (source[next] === ';') return sameLine ? next + 1 : end;
+    const word = source.slice(next, skipName(source, next));
+    if (sameLine && (word === 'as' || word === 'satisfies')) {
+      const type = skipType(source, next + word.length);
+      if (type === null) return null;
+      end = type;
+      continue;
+    }
+    return sameLine || continuesExpression(source, next, word) ? null : end;
+  }
+}
+
+/** Whether a line starting at `i` with `word` (or a symbol) carries on the expression above it. */
+function continuesExpression(s: string, i: number, word: string): boolean {
+  if (word) return word === 'in' || word === 'instanceof';
+  if (s.startsWith('++', i) || s.startsWith('--', i)) return false;
+  if (s[i] === '!') return s[i + 1] === '=';
+  return '([`.,?:+-*/%&|^=<>'.includes(s[i]!);
+}
+
+function isOpener(c: string | undefined): boolean {
+  return c === '{' || c === '(' || c === '[';
+}
+
+function isCloser(c: string | undefined): boolean {
+  return c === '}' || c === ')' || c === ']';
 }
 
 function isIdentChar(c: string): boolean {
@@ -231,9 +260,7 @@ function skipTemplate(s: string, from: number): number {
     }
     if (c === '`') return j + 1;
     if (c === '$' && s[j + 1] === '{') {
-      // Nested expression — recurse via brace matching that respects nested
-      // strings/templates.
-      j = skipTemplateExpr(s, j + 2);
+      j = skipBrackets(s, j + 1) ?? s.length;
       continue;
     }
     j++;
@@ -241,32 +268,90 @@ function skipTemplate(s: string, from: number): number {
   return j;
 }
 
-function skipTemplateExpr(s: string, from: number): number {
-  let j = from;
-  let depth = 1;
-  while (j < s.length && depth > 0) {
-    const c = s[j]!;
-    if (c === '/' && s[j + 1] === '/') {
-      j = skipLineComment(s, j);
-      continue;
-    }
-    if (c === '/' && s[j + 1] === '*') {
-      j = skipBlockComment(s, j);
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      j = skipQuoted(s, j, c);
-      continue;
-    }
-    if (c === '`') {
-      j = skipTemplate(s, j);
-      continue;
-    }
-    if (c === '{') depth++;
-    else if (c === '}') depth--;
-    j++;
+/** The position after the comment, string or template that starts at `i`, else `i`. */
+function skipLiteral(s: string, i: number): number {
+  const c = s[i];
+  if (c === '/' && s[i + 1] === '/') return skipLineComment(s, i);
+  if (c === '/' && s[i + 1] === '*') return skipBlockComment(s, i);
+  if (c === "'" || c === '"') return skipQuoted(s, i, c);
+  return c === '`' ? skipTemplate(s, i) : i;
+}
+
+/** Skip whitespace and comments. */
+function skipTrivia(s: string, from: number): number {
+  let i = from;
+  while (i < s.length) {
+    const c = s[i]!;
+    if (c === ' ' || c === '\t' || c === '\n' || c === '\r') i++;
+    else if (c === '/' && s[i + 1] === '/') i = skipLineComment(s, i);
+    else if (c === '/' && s[i + 1] === '*') i = skipBlockComment(s, i);
+    else break;
   }
-  return j;
+  return i;
+}
+
+const NAME_TOKEN = /[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/y;
+
+/** Skip an identifier, dotted or not; returns `from` when there is none. */
+function skipName(s: string, from: number): number {
+  NAME_TOKEN.lastIndex = from;
+  return NAME_TOKEN.test(s) ? NAME_TOKEN.lastIndex : from;
+}
+
+/** The position after the bracket that closes the one at `open`, or null when nothing does. */
+function skipBrackets(s: string, open: number): number | null {
+  let depth = 0;
+  let i = open;
+  while (i < s.length) {
+    const pastLiteral = skipLiteral(s, i);
+    if (pastLiteral > i) {
+      i = pastLiteral;
+      continue;
+    }
+    if (isOpener(s[i])) depth++;
+    else if (isCloser(s[i]) && --depth === 0) return i + 1;
+    i++;
+  }
+  return null;
+}
+
+/** The same for the `<…>` of a type. */
+function skipAngles(s: string, open: number): number | null {
+  let depth = 0;
+  let i = open;
+  while (i < s.length) {
+    const past = isOpener(s[i]) ? skipBrackets(s, i) : skipLiteral(s, i);
+    if (past === null) return null;
+    if (past > i) {
+      i = past;
+      continue;
+    }
+    if (s[i] === '<') depth++;
+    else if (s[i] === '>' && s[i - 1] !== '=' && --depth === 0) return i + 1;
+    i++;
+  }
+  return null;
+}
+
+/** The position after the type that starts at `from`, or null when it is not one we can read. */
+function skipType(s: string, from: number): number | null {
+  let i = from;
+  while (true) {
+    i = skipTrivia(s, i);
+    let end: number | null = skipName(s, i);
+    if (['typeof', 'keyof', 'readonly'].includes(s.slice(i, end))) {
+      i = end;
+      continue;
+    }
+    if (end > i) end = s[end] === '<' ? skipAngles(s, end) : end;
+    else if (isOpener(s[i])) end = skipBrackets(s, i);
+    else end = skipLiteral(s, i);
+    while (end !== null && s[end] === '[') end = skipBrackets(s, end);
+    if (end === null || end === i) return null;
+    const next = skipTrivia(s, end);
+    if (s[next] !== '|' && s[next] !== '&') return end;
+    i = next + 1;
+  }
 }
 
 /**
@@ -423,8 +508,7 @@ class LiteralParser {
     while (this.i < this.s.length) {
       const c = this.s[this.i]!;
       if (c === '\\') {
-        out += unescapeChar(this.s[this.i + 1]!);
-        this.i += 2;
+        out += this.parseEscape();
         continue;
       }
       if (c === quote) {
@@ -434,10 +518,36 @@ class LiteralParser {
       if (c === '$' && quote === '`' && this.s[this.i + 1] === '{') {
         throw new Error('template interpolation is not allowed in meta');
       }
+      // JavaScript reads every line break in a template string as \n.
+      if (c === '\r' && quote === '`') {
+        out += '\n';
+        this.i += this.s[this.i + 1] === '\n' ? 2 : 1;
+        continue;
+      }
       out += c;
       this.i++;
     }
     throw new Error('unterminated string in meta');
+  }
+
+  /** The escape at the cursor, which moves past it. */
+  private parseEscape(): string {
+    const coded = CODED_ESCAPE.exec(this.s.slice(this.i, this.i + 12));
+    if (coded) {
+      this.i += coded[0].length;
+      const code = Number.parseInt(coded[1] ?? coded[2] ?? coded[3]!, 16);
+      if (code > 0x10ffff) throw new Error('invalid character code in meta');
+      return String.fromCodePoint(code);
+    }
+    const c = this.s[this.i + 1];
+    if (c === undefined || c === 'x' || c === 'u') throw new Error('invalid escape in meta');
+    // A backslash before a line break continues the string on the next line.
+    if (c === '\r' && this.s[this.i + 2] === '\n') {
+      this.i += 3;
+      return '';
+    }
+    this.i += 2;
+    return c === '\n' || c === '\r' ? '' : unescapeChar(c);
   }
 
   private parseNumber(): number {
@@ -464,24 +574,12 @@ class LiteralParser {
   }
 
   private skipWs(): void {
-    while (this.i < this.s.length) {
-      const c = this.s[this.i]!;
-      if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
-        this.i++;
-        continue;
-      }
-      if (c === '/' && this.s[this.i + 1] === '/') {
-        this.i = skipLineComment(this.s, this.i);
-        continue;
-      }
-      if (c === '/' && this.s[this.i + 1] === '*') {
-        this.i = skipBlockComment(this.s, this.i);
-        continue;
-      }
-      return;
-    }
+    this.i = skipTrivia(this.s, this.i);
   }
 }
+
+/** A backslash, then `xHH`, `uHHHH` or `u{H…}`. */
+const CODED_ESCAPE = /^\\(?:x([\da-f]{2})|u([\da-f]{4})|u\{([\da-f]{1,6})\})/i;
 
 function unescapeChar(c: string): string {
   switch (c) {
@@ -495,6 +593,8 @@ function unescapeChar(c: string): string {
       return '\b';
     case 'f':
       return '\f';
+    case 'v':
+      return '\v';
     case '0':
       return '\0';
     default:
@@ -504,9 +604,14 @@ function unescapeChar(c: string): string {
 
 /* ────────────────────────────── Serialization ───────────────────────────── */
 
-/** Escape a value for interpolation inside a single-quoted TS string. */
+/** `value` as a single-quoted TS string, on one line, that reads back the same. */
 export function quoteSingle(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ')}'`;
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r');
+  return `'${escaped}'`;
 }
 
 const INPUT_KEY_ORDER: Record<ScriptInputField['type'], string[]> = {

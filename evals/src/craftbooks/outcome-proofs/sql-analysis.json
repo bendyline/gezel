@@ -1,0 +1,62 @@
+{
+  "craftbookId": "sql-analysis",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "query.sql",
+        "content": "-- Net sales and order count by shop for September 2026.\n-- Returns one row per shop (shop, orders, net_sales_usd), best shop first.\n--\n-- Assumptions, from the till notes:\n--   * September is the month on the shop's clock. Times are stored in UTC and\n--     the shops are six hours behind, so the limits below are shifted.\n--   * 'completed' (old tills) and 'closed' (new tills) are both finished sales.\n--   * Practice sales are left out; an empty training flag is a real sale.\n--   * Refunds come off the order they belong to, whenever they were paid.\n\nWITH september_orders AS (\n    SELECT\n        order_id,\n        shop_id\n    FROM orders\n    WHERE placed_at >= '2026-09-01 06:00:00'\n      AND placed_at < '2026-10-01 06:00:00'\n      AND status IN ('completed', 'closed')\n      AND COALESCE(is_training, 0) = 0\n),\n\n-- Lines and refunds are each added up per order before joining,\n-- so an order with several of both is not counted twice.\nline_totals AS (\n    SELECT\n        order_id,\n        SUM(qty * unit_price_cents) AS gross_cents\n    FROM order_lines\n    GROUP BY order_id\n),\n\nrefund_totals AS (\n    SELECT\n        order_id,\n        SUM(amount_cents) AS refund_cents\n    FROM refunds\n    GROUP BY order_id\n)\n\nSELECT\n    s.name AS shop,\n    COUNT(so.order_id) AS orders,\n    ROUND(COALESCE(SUM(lt.gross_cents - COALESCE(rt.refund_cents, 0)), 0) / 100.0, 2) AS net_sales_usd\nFROM shops AS s\nLEFT JOIN september_orders AS so ON so.shop_id = s.shop_id\nLEFT JOIN line_totals AS lt ON lt.order_id = so.order_id\nLEFT JOIN refund_totals AS rt ON rt.order_id = so.order_id\nGROUP BY s.shop_id, s.name\nORDER BY net_sales_usd DESC, s.name;\n"
+      }
+    ],
+    [
+      {
+        "path": "query.sql",
+        "content": "/*\n  Managers' meeting: how did each shop do in September 2026?\n\n  One line per shop, including shops with no sales, sorted by net sales.\n  Net sales = order lines less any refunds on those same orders, in dollars.\n  Dates are converted from UTC to Mountain Daylight Time (UTC-6) first.\n*/\nwith order_net as (\n  select\n    o.shop_id,\n    o.order_id,\n    (select coalesce(sum(l.qty * l.unit_price_cents), 0)\n       from order_lines l\n      where l.order_id = o.order_id)\n    -\n    (select coalesce(sum(r.amount_cents), 0)\n       from refunds r\n      where r.order_id = o.order_id) as net_cents\n  from orders o\n  where strftime('%Y-%m', o.placed_at, '-6 hours') = '2026-09'\n    and (o.status = 'closed' or o.status = 'completed')  -- new and old till wording\n    and (o.is_training is null or o.is_training <> 1)    -- skip practice sales\n)\nselect\n  shops.name                                  as shop,\n  count(distinct order_net.order_id)          as orders,\n  coalesce(sum(order_net.net_cents), 0) * 0.01 as net_sales_usd\nfrom shops\nleft join order_net on order_net.shop_id = shops.shop_id\ngroup by shops.shop_id, shops.name\norder by 3 desc, 1\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Ends the month at midnight UTC, losing a sale made on the evening of September 30",
+      "path": "query.sql",
+      "find": "placed_at < '2026-10-01 06:00:00'",
+      "replace": "placed_at < '2026-10-01 00:00:00'"
+    },
+    {
+      "note": "Follows the February note and counts only the old status",
+      "path": "query.sql",
+      "find": "status IN ('completed', 'closed')",
+      "replace": "status = 'completed'"
+    },
+    {
+      "note": "Drops real sales from old tills, where the training flag is empty",
+      "path": "query.sql",
+      "find": "COALESCE(is_training, 0) = 0",
+      "replace": "is_training = 0"
+    },
+    {
+      "note": "Inner join loses the shop that sold nothing",
+      "path": "query.sql",
+      "find": "LEFT JOIN september_orders AS so",
+      "replace": "JOIN september_orders AS so"
+    },
+    {
+      "note": "Integer division cuts off the cents",
+      "path": "query.sql",
+      "find": "/ 100.0, 2)",
+      "replace": "/ 100, 2)"
+    },
+    {
+      "note": "Orders without a refund become NULL and vanish from the sum",
+      "path": "query.sql",
+      "find": "lt.gross_cents - COALESCE(rt.refund_cents, 0)",
+      "replace": "lt.gross_cents - rt.refund_cents"
+    },
+    {
+      "note": "Counts only refunds paid by the end of September, missing the October refund on a September order",
+      "path": "query.sql",
+      "find": "    FROM refunds\n",
+      "replace": "    FROM refunds\n    WHERE refunded_at < '2026-10-01 06:00:00'\n"
+    }
+  ]
+}

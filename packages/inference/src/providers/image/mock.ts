@@ -37,12 +37,9 @@ export class MockImageProvider implements ImageProvider {
 
   /** Number of input images received on the most recent generate(). Tests use this. */
   lastInputImageCount = 0;
-  /** The most recent generate() input. Tests use this. */
-  lastInput: ImageGenerationInput | undefined;
 
   async generate(input: ImageGenerationInput): Promise<ImageGenerationOutput> {
     this.lastInputImageCount = input.inputImages?.length ?? 0;
-    this.lastInput = input;
     const width = clamp(input.width ?? 16, 1, 512);
     const height = clamp(input.height ?? 16, 1, 512);
     const steps = clamp(input.steps ?? 1, 1, 100);

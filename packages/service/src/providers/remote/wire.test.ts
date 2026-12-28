@@ -62,12 +62,14 @@ describe('remote wire contract', () => {
           reasoning: 'I need the file before continuing.',
         },
         { role: 'tool', content: 'file body', toolCallId: 't1' },
+        { role: 'assistant', content: 'Read it.', reasoning: 'That was enough.' },
       ],
       tools: [{ name: 'read_file', parameters: { type: 'object' } }],
       tuning: { sampling: { temperature: 0.7 } },
       queue: { lane: 'background', affinity: false },
     });
-    expect(parsed.priorMessages).toHaveLength(3);
+    expect(parsed.priorMessages).toHaveLength(4);
+    expect(parsed.priorMessages[3]).toHaveProperty('reasoning', 'That was enough.');
     expect(parsed.priorMessages[1]).toEqual({
       role: 'assistant',
       content: '',

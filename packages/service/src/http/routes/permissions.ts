@@ -94,14 +94,12 @@ export function permissionRoutes(ctx: ServiceContext): Hono {
     }
 
     // Fast-track: if the session's active craftbook pre-authorizes this
-    // tool (an `autoAllow` toolset), approve immediately without asking.
-    // Uses the same derivation as the in-process auto-allow hook so a
-    // CLI-backed gezel and an in-process one behave identically — the
-    // point of `autoAllow` is unattended runs that don't stop to prompt.
-    const autoAllowed = await ctx.chat
-      .autoAllowedToolsForSession(body.sessionId)
-      .catch(() => new Set<string>());
-    if (autoAllowed.has(body.toolName)) {
+    // tool (an `autoAllow` toolset), approve immediately without asking —
+    // the point of `autoAllow` is unattended runs that don't stop to prompt.
+    const preApproved = await ctx.chat
+      .planPreApprovesTool(body.sessionId, body.toolName)
+      .catch(() => false);
+    if (preApproved) {
       return c.json<RequestPermissionResponse>({
         behavior: 'allow',
         updatedInput: body.toolInput,

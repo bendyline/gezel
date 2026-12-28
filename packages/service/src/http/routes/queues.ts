@@ -5,7 +5,6 @@ import {
   sanitizeBrokerCacheStats,
   sanitizeBrokerProviderQueue,
 } from './engine-queues.js';
-export { sanitizeBrokerCacheStats } from './engine-queues.js';
 /**
  * /api/queues — snapshot of every initialized provider's request
  * queue plus the TaskRunner's pending-handoff queue.

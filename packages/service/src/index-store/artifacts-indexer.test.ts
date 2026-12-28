@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { projectArtifactsIndexDbFile } from '@bendyline/gezel/paths';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../fs/store.js';
 import {
   indexArtifactsContent,
@@ -11,6 +11,19 @@ import {
   openArtifactsIndex,
 } from './artifacts-indexer.js';
 import { ContentIndex } from './content-index.js';
+
+/** Folders that are there and will not open. */
+const locked = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readdir: (path: string, options: never) => {
+      if (!locked.has(path)) return fs.readdir(path, options);
+      return Promise.reject(Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }));
+    },
+  };
+});
 
 const PROJECT = 'p1';
 
@@ -29,6 +42,7 @@ beforeEach(async () => {
   ci = new ContentIndex(store, home, { artifactsDebounceMs: 0 });
 });
 afterEach(async () => {
+  locked.clear();
   await rm(home, { recursive: true, force: true });
   await rm(artifacts, { recursive: true, force: true });
 });
@@ -133,6 +147,19 @@ describe('indexProjectArtifacts', () => {
     await expect(ci.listArtifactIndexFiles(PROJECT)).resolves.toEqual([POST_1]);
     const gone = await ci.searchArtifacts(PROJECT, 'prune me later');
     expect(gone.results).toEqual([]);
+  });
+
+  it('keeps the rows below a folder that would not open', async () => {
+    const other = 'data/mail/2026-08/001--hello.md';
+    await seedRecord(POST_1, '# One\n');
+    await seedRecord(other, '# Hello\n');
+    await indexProjectArtifacts(store, home, PROJECT);
+
+    locked.add(join(artifacts, 'data/bluesky'));
+    await rm(join(artifacts, other));
+    const partial = await indexProjectArtifacts(store, home, PROJECT);
+    expect(partial).toEqual({ files: 0, indexed: 0, removed: 1 });
+    await expect(ci.listArtifactIndexFiles(PROJECT)).resolves.toEqual([POST_1]);
   });
 
   it('a capped walk indexes what it saw but never prunes', async () => {

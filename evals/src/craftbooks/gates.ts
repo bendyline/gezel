@@ -30,7 +30,6 @@ import {
   validateScriptSyntax,
 } from '@bendyline/gezel/checks';
 import { load as parseYaml } from 'js-yaml';
-import ts from 'typescript';
 import { checkNarratedSources } from './narrated-sources.ts';
 import type { CraftbookEvalGateCheck, PrometheusAlertsGateCheck } from './types.ts';
 
@@ -362,31 +361,6 @@ async function evaluateOne(
       const result = esmImports(content, check.file);
       return result.ok ? null : result.detail;
     }
-    case 'sourceParses': {
-      const content = await ws.read(check.file);
-      if (content === null) return `${check.file} not found (needed for the source-parse check)`;
-      if (/\.html?$/i.test(check.file)) {
-        const parsed = validateScriptSyntax(extractInlineScripts(content));
-        if (parsed.totalBytes === 0 || parsed.allParse) return null;
-        return `${check.file}: inline JavaScript does not parse (${parsed.firstError ?? 'syntax error'}).`;
-      }
-      const output = ts.transpileModule(content, {
-        reportDiagnostics: true,
-        fileName: check.file,
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-      });
-      const firstError = (output.diagnostics ?? []).find(
-        (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error,
-      );
-      if (!firstError) return null;
-      let position = '';
-      if (firstError.file && firstError.start !== undefined) {
-        const line = firstError.file.getLineAndCharacterOfPosition(firstError.start);
-        position = ` at line ${line.line + 1}:${line.character + 1}`;
-      }
-      const message = ts.flattenDiagnosticMessageText(firstError.messageText, ' ');
-      return `${check.file} does not parse: ${message}${position} - the file will not load until this is fixed (commonly a truncated file or an unbalanced brace).`;
-    }
     case 'commandEvidence':
       // Advisory in the GRADER: run receipts live in the eval daemon's
       // history, which this after-the-fact check pass cannot see, and
@@ -427,7 +401,7 @@ async function evaluateNodeScriptPasses(
     for (const filePath of await ws.list()) {
       const normalized = normalizeWorkspacePath(filePath);
       if (!normalized || normalized.startsWith('.gezel/')) continue;
-      const content = await ws.read(normalized);
+      const content = (await ws.readBytes?.(normalized)) ?? (await ws.read(normalized));
       if (content === null) continue;
       const outPath = join(root, normalized);
       await mkdir(dirname(outPath), { recursive: true });
@@ -673,9 +647,6 @@ function nodeExecRepairHint(detail: string): string | null {
   }
   if (/Should be 401 Unauthorized|expected 401|200 !== 401|200 !== 403/i.test(detail)) {
     return 'The unauthorized POST test is probably being sent as a GET because the request helper ignores fetch options. Update the helper to accept `options = {}` and call `globalThis.fetch(url, options)` so `method: "POST"`, headers, and body reach the server; then assert missing or wrong bearer tokens return 401.';
-  }
-  if (/signal=SIGTERM/.test(detail)) {
-    return 'The node script timed out. Ensure all server/timer promises can resolve and close servers in `finally`. For `server.listen(0)`, resolve the assigned port inside the listen callback with `server.address().port`; do not wait for a `listening` event after `listen()` has already fired.';
   }
   if (
     /SyntaxError:\s+Unexpected reserved word/.test(detail) &&

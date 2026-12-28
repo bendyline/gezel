@@ -10,7 +10,7 @@
  *   2. **System `uv`** on PATH — development / bare-service fallback
  *      when no bundled binary is available. uv installs its own Python.
  *   3. **System `python3`** (or `python`) on PATH with version ≥
- *      `minPythonVersion` (default 3.10) — create the venv with
+ *      `MIN_PYTHON_VERSION` — create the venv with
  *      stock `python -m venv` + pip. This is a last-resort fallback
  *      for non-packaged installs only.
  *
@@ -94,23 +94,12 @@ export interface EnsureVenvOptions {
    */
   pinnedWheels?: PinnedWheel[];
   /**
-   * Minimum acceptable Python version as `major.minor`. Default `3.10`.
-   * Checked against both system Python (for the system-python branch)
-   * and the venv's Python (reported after creation).
-   */
-  minPythonVersion?: string;
-  /**
    * Exact Python version to request from uv (the `--python` flag) when
    * uv is the installer. Ignored on the system-python branch —
    * there's no way to tell `python -m venv` to download a different
    * version. Default `3.11`.
    */
   preferredPythonVersion?: string;
-  /**
-   * Replace the primary package index (the `--index-url` flag). Rarely
-   * needed — prefer {@link extraIndexUrls} so PyPI stays the default.
-   */
-  indexUrl?: string;
   /**
    * Additional package indexes searched alongside PyPI (one
    * `--extra-index-url` per entry). The video engine uses this to pull
@@ -157,7 +146,7 @@ export interface UvRuntimeOptions {
 }
 
 const INSTALL_STOPPED = 'The Python install was stopped because Gezel is shutting down.';
-const DEFAULT_MIN_PY = '3.10';
+const MIN_PYTHON_VERSION = '3.10';
 const DEFAULT_PREFERRED_PY = '3.11';
 
 /** uv's download cache for this home, beside the venvs it fills. */
@@ -239,13 +228,11 @@ export class UvRuntime {
   }
 
   private async ensureVenvSerial(opts: EnsureVenvOptions): Promise<VenvHandle> {
-    const minPy = opts.minPythonVersion ?? DEFAULT_MIN_PY;
     const preferredPy = opts.preferredPythonVersion ?? DEFAULT_PREFERRED_PY;
     const packages = [...opts.packages].sort();
     const pinnedWheels = [...(opts.pinnedWheels ?? [])];
     const wheelKeys = pinnedWheels.map((w) => `${w.name} ${w.file} sha256=${w.sha256}`).sort();
     const indexConfig: IndexConfig = {
-      ...(opts.indexUrl ? { indexUrl: opts.indexUrl } : {}),
       ...(opts.extraIndexUrls && opts.extraIndexUrls.length > 0
         ? { extraIndexUrls: [...opts.extraIndexUrls].sort() }
         : {}),
@@ -266,7 +253,7 @@ export class UvRuntime {
       return toHandle(existing, venvRoot);
     }
 
-    const probe = await this.resolveInstaller(minPy);
+    const probe = await this.resolveInstaller();
     await mkdir(this.venvsRoot, { recursive: true });
 
     if (!existsSync(pythonPath)) {
@@ -295,7 +282,6 @@ export class UvRuntime {
       ...(probe.uvVersion ? { uvVersion: probe.uvVersion } : {}),
       packages,
       ...(wheelKeys.length > 0 ? { pinnedWheels: wheelKeys } : {}),
-      ...(indexConfig.indexUrl ? { indexUrl: indexConfig.indexUrl } : {}),
       ...(indexConfig.extraIndexUrls ? { extraIndexUrls: indexConfig.extraIndexUrls } : {}),
       installedAt: now,
       installerPath: probe.installerPath,
@@ -349,7 +335,7 @@ export class UvRuntime {
    *   - `pythonVersion`: the interpreter version we'd use (system Python
    *     or uv-managed; empty string for uv when no venv created yet).
    */
-  async describeRuntime(minPythonVersion = DEFAULT_MIN_PY): Promise<{
+  async describeRuntime(): Promise<{
     source: UvRuntimeSource | null;
     installerPath?: string;
     uvVersion?: string;
@@ -360,7 +346,7 @@ export class UvRuntime {
     const bundledUvBin = this.resolveBundledUvBin();
     const bundledUvAvailable = bundledUvBin != null && existsSync(bundledUvBin);
     try {
-      const probe = await this.resolveInstaller(minPythonVersion);
+      const probe = await this.resolveInstaller();
       const out: Awaited<ReturnType<UvRuntime['describeRuntime']>> = {
         source: probe.source,
         installerPath: probe.installerPath,
@@ -378,7 +364,7 @@ export class UvRuntime {
     }
   }
 
-  private async resolveInstaller(minPy: string): Promise<ProbedInstaller> {
+  private async resolveInstaller(): Promise<ProbedInstaller> {
     // ── 0. Builds that may not provision Python at all ────────────
     // Every rung below ends in creating a venv and installing wheels, which
     // is downloading executable code. A store build must refuse here rather
@@ -437,13 +423,13 @@ export class UvRuntime {
       return this.probed;
     }
 
-    // ── 3. System Python ≥ minPy ─────────────────────────────────
+    // ── 3. System Python ≥ MIN_PYTHON_VERSION ─────────────────────────────────
     for (const candidate of systemPythonCandidates()) {
       const version = await this.probeCommandVersion(
         `${candidate} --version`,
         /Python\s+(\d+\.\d+(?:\.\d+)?)/i,
       );
-      if (version && versionGte(version, minPy)) {
+      if (version && versionGte(version, MIN_PYTHON_VERSION)) {
         this.probed = {
           source: 'system-python',
           installerPath: candidate,
@@ -676,7 +662,6 @@ interface ProbedInstaller {
 
 /** Normalized package-index overrides; `extraIndexUrls` is pre-sorted. */
 interface IndexConfig {
-  indexUrl?: string;
   extraIndexUrls?: string[];
 }
 
@@ -686,14 +671,12 @@ interface IndexConfig {
  */
 function indexInstallArgs(cfg: IndexConfig): string[] {
   const args: string[] = [];
-  if (cfg.indexUrl) args.push('--index-url', cfg.indexUrl);
   for (const url of cfg.extraIndexUrls ?? []) args.push('--extra-index-url', url);
   return args;
 }
 
 /** Manifest fast-path: the recorded index config must match the request. */
 function indexConfigEqual(a: IndexConfig, b: IndexConfig): boolean {
-  if ((a.indexUrl ?? '') !== (b.indexUrl ?? '')) return false;
   const ax = a.extraIndexUrls ?? [];
   const bx = b.extraIndexUrls ?? [];
   if (ax.length !== bx.length) return false;
@@ -709,7 +692,6 @@ interface StoredManifest {
   packages: string[];
   /** `<name> <file> sha256=<digest>` per pinned wheel. */
   pinnedWheels?: string[];
-  indexUrl?: string;
   extraIndexUrls?: string[];
   installedAt: string;
   installerPath: string;

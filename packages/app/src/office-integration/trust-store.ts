@@ -34,10 +34,6 @@ export interface TrustDeps {
   tmpRoot?: string;
 }
 
-export function trustStoreSupported(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === 'darwin' || platform === 'win32';
-}
-
 /** A macOS path handed to `security`, so POSIX separators whatever the host. */
 export function loginKeychainPath(home: string): string {
   return posix.join(home, 'Library', 'Keychains', 'login.keychain-db');

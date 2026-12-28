@@ -168,7 +168,14 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     name: 'Project Artifacts',
     description:
       'Project-scoped read-write outputs (reports, scratch files, scripts a gezel produces, and large outputs auto-saved by tools that exceed the inline cap).',
-    tools: ['list_artifacts', 'read_artifact', 'read_artifacts', 'write_artifact', 'grep_artifact'],
+    tools: [
+      'list_artifacts',
+      'read_artifact',
+      'read_artifacts',
+      'write_artifact',
+      'replace_in_artifact',
+      'grep_artifact',
+    ],
   },
   {
     id: 'cameras',
@@ -204,6 +211,15 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     description:
       "Read a project's mirrored data tables with SQL. `list_tables` shows what is there, `describe_table` explains a table's columns and units, and `query_table` runs one read-only query and returns the answer — never the underlying rows, which is what lets a table be far larger than the context window.",
     tools: ['list_tables', 'describe_table', 'query_table'],
+  },
+  {
+    // Apart from `code-execution`: neither tool can change a file or reach the
+    // network, so a step that may not run scripts can still add up its sources.
+    id: 'calculation',
+    name: 'Calculation',
+    description:
+      'Work out numbers and try SQL without saving a file. `calculate` runs a short piece of JavaScript over project files, and `run_sql` runs queries in a throwaway database. Neither can change a file or use the network.',
+    tools: ['calculate', 'run_sql'],
   },
   {
     id: 'tasks',

@@ -12,7 +12,6 @@ const save = (name, bytes) => writeIconAsset(join(assetsDir, name), bytes, check
 
 await save('icon.svg', iconSvg({ size: 1024 }));
 await save('icon.png', renderIcon({ size: 512 }).asPng());
-await save('icon-1024.png', renderIcon({ size: 1024, variant: 'mac' }).asPng());
 await save('icon-mac.png', renderIcon({ size: 1024, variant: 'mac' }).asPng());
 await save('tray.png', renderIcon({ size: 22 }).asPng());
 
@@ -42,7 +41,6 @@ await save('icon.icns', Buffer.concat([header, ...chunks]));
 for (let workingFrame = 0; workingFrame <= 5; workingFrame++) {
   const stem = workingFrame ? `trayWorking${workingFrame}Template` : 'trayTemplate';
   const spec = { variant: 'template', workingFrame };
-  await save(`${stem}.svg`, iconSvg({ ...spec, size: 16 }));
   await save(`${stem}.png`, renderIcon({ ...spec, size: 16 }).asPng());
   await save(`${stem}@2x.png`, renderIcon({ ...spec, size: 32 }).asPng());
 }

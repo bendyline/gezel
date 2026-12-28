@@ -146,11 +146,6 @@ function timeMs(t: FakeGoogleEventTime | undefined): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
-export interface FakeGoogleCalendarOptions {
-  /** Rotate refresh tokens on use (Google does not by default). */
-  rotateRefreshToken?: boolean;
-}
-
 export class FakeGoogleCalendar {
   readonly http = new FakeHttp();
   readonly tokens: FakeTokenEndpoint;
@@ -162,10 +157,8 @@ export class FakeGoogleCalendar {
   private nextId = 1;
   private accessRevoked = false;
 
-  constructor(opts: FakeGoogleCalendarOptions = {}) {
-    this.tokens = new FakeTokenEndpoint(GOOGLE_TOKEN_URL, {
-      ...(opts.rotateRefreshToken ? { rotateRefreshToken: true } : {}),
-    }).install(this.http);
+  constructor() {
+    this.tokens = new FakeTokenEndpoint(GOOGLE_TOKEN_URL).install(this.http);
     this.http.on('GET', `${GOOGLE_CALENDAR_API}/users/me/calendarList`, (req) => {
       const denied = this.authFailure(req.bearer);
       if (denied) return denied;
@@ -274,10 +267,6 @@ export class FakeGoogleCalendar {
         : {}),
     };
     stored.modifiedAt = stamp;
-  }
-
-  event(calendarId: string, id: string): FakeGoogleEvent {
-    return this.stored(calendarId, id).resource;
   }
 
   /** Live (non-cancelled) events of a calendar, in creation order. */

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
   LEGACY_DEVICE_IDENTITY_ACCOUNT,
+  type OwnedSecretStore,
   SecretBackendUnavailableError,
   type SecretKey,
-  type SecretStore,
   type SecretStoreBackend,
   SecretStoreCorruptError,
   stringifySecretKey,
@@ -82,7 +82,7 @@ const defaultEntryFactory: KeyringEntryFactory = (service, account) => new Entry
  * always process-consistent; a change made by another process surfaces within
  * POSITIVE_TTL_MS. `FileSecretStore` caches similarly.
  */
-export class KeyringSecretStore implements SecretStore {
+export class KeyringSecretStore implements OwnedSecretStore {
   readonly backend: SecretStoreBackend = 'keyring';
 
   private readonly entryFactory: KeyringEntryFactory;
@@ -118,6 +118,18 @@ export class KeyringSecretStore implements SecretStore {
     const name = stringifySecretKey(key);
     this.deleteEntry(name);
     if (key.kind !== 'deviceIdentity') await this.removeFromIndex(name);
+  }
+
+  async clear(): Promise<void> {
+    // The index goes last: an entry that would not delete stays listed, so
+    // trying again finds it. The login-global identity is left for the
+    // migration that owns it (see LEGACY_DEVICE_IDENTITY_ACCOUNT).
+    for (const name of await this.readIndex()) {
+      if (!isDeviceIdentityAccount(name)) this.deleteEntry(name);
+    }
+    const identity = this.scopedIdentityAccount();
+    if (identity) this.deleteEntry(identity);
+    this.deleteEntry(INDEX_ACCOUNT);
   }
 
   async listForToolset(toolsetId: string): Promise<string[]> {

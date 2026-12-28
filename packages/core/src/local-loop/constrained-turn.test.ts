@@ -11,6 +11,7 @@ import {
   requiredToolOnly,
   writeFileOnlyTools,
 } from './constrained-turn.js';
+import { keepFileTurnThinking } from './file-turn-thinking.js';
 
 function tool(name: string): LocalChatCompletionTool {
   return { type: 'function', function: { name, description: name, parameters: {} } };
@@ -279,6 +280,38 @@ describe('applyConstrainedTurnShape', () => {
     applyConstrainedTurnShape(body);
     expect(body.tool_choice).toBeUndefined();
     expect(body.tools).toBeUndefined();
+  });
+});
+
+describe('keepFileTurnThinking', () => {
+  const thinks = { reasoning: { thinkOnFileTurns: true } };
+
+  it('keeps thinking at the model budget, with room for the file above it', () => {
+    const body: Record<string, unknown> = {
+      max_tokens: 4096,
+      max_thinking_tokens: 2048,
+      chat_template_kwargs: { enable_thinking: true },
+    };
+    const kept = keepFileTurnThinking(body, thinks, 'max_thinking_tokens');
+    expect(kept).toBe(2048);
+    applyConstrainedTurnShape(body, kept);
+    expect(body.max_tokens).toBe(CONSTRAINED_WRITE_MIN_TOKENS + 2048);
+    expect(body.temperature).toBe(0.2);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: true });
+  });
+
+  it('gives a budget to a request that carries none, so a thought always ends', () => {
+    const body: Record<string, unknown> = {};
+    expect(keepFileTurnThinking(body, thinks, 'reasoning_budget_tokens')).toBe(4096);
+    expect(body.reasoning_budget_tokens).toBe(4096);
+  });
+
+  it('leaves thinking to be switched off for other models and for profiles without it', () => {
+    const body: Record<string, unknown> = { max_thinking_tokens: 2048 };
+    expect(keepFileTurnThinking(body, undefined, 'max_thinking_tokens')).toBeNull();
+    expect(keepFileTurnThinking(body, { reasoning: {} }, 'max_thinking_tokens')).toBeNull();
+    body.chat_template_kwargs = { enable_thinking: false };
+    expect(keepFileTurnThinking(body, thinks, 'max_thinking_tokens')).toBeNull();
   });
 });
 

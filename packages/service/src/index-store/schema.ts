@@ -11,8 +11,8 @@ import type { SqliteDriver } from './sqlite-driver.js';
  * duplicated text is cheap relative to the vectors.
  *
  * The vector default dim is 384 (all-MiniLM-L6-v2, the existing embeddings
- * model). Image vectors live in the plain-BLOB `image_vectors` table (v12),
- * not a vec0 table — dimension-agnostic and independent of sqlite-vec.
+ * model). Image vectors live in the plain-BLOB `media_vectors` table, not a
+ * vec0 table — dimension-agnostic and independent of sqlite-vec.
  *
  * `GEZEL_EMBED_DIM` overrides the text-vector dim to match a non-384
  * `GEZEL_EMBED_MODEL` (the index-bench embedding A/B). It must be set BEFORE
@@ -76,8 +76,7 @@ CREATE TABLE IF NOT EXISTS symbols (
 CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols (collection_id, name);
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols (collection_id, file_path);
 
--- Code dependency edges (the "roads"). One row per (importer, raw specifier);
--- dst_path is the resolved repo-relative target, NULL when external/unresolved.
+-- Code dependency edges (the "roads"). One row per (importer, raw specifier).
 -- file_hash gates incremental recompute: re-extract a file's imports only when
 -- its content hash changes (same discipline as symbols/chunks).
 -- dst_path is never written: one specifier can name several files, so the
@@ -93,7 +92,6 @@ CREATE TABLE IF NOT EXISTS imports (
   PRIMARY KEY (collection_id, src_path, raw_specifier)
 );
 CREATE INDEX IF NOT EXISTS idx_imports_src ON imports (collection_id, src_path);
-CREATE INDEX IF NOT EXISTS idx_imports_dst ON imports (collection_id, dst_path);
 
 -- The resolved file-to-file graph: every import row the resolvers could map to
 -- a file in the project. Rebuilt wholesale when the file set or a resolver
@@ -624,16 +622,6 @@ export function applySchema(
   db: SqliteDriver,
   opts: { vectors?: boolean } = {},
 ): { fts: boolean; vec: boolean } {
-  // v11 → v12: the original image_vectors was keyed by chunk_id — an unstable
-  // key (putChunks delete-then-inserts) that shipped with zero writers, so no
-  // install has rows in it. Drop the old shape so BASE_DDL's CREATE IF NOT
-  // EXISTS lays down the content_hash-keyed table.
-  try {
-    const cols = db.prepare('PRAGMA table_info(image_vectors)').all<{ name: string }>();
-    if (cols.some((c) => c.name === 'chunk_id')) db.exec('DROP TABLE image_vectors');
-  } catch {
-    /* introspection failed — BASE_DDL below will surface any real problem */
-  }
   // v13 → v14: CLIP image vectors are not comparable with the media-search
   // model's, so drop them; reconcileImageEmbedModel then clears the gate.
   try {

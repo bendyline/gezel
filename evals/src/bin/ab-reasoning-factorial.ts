@@ -15,6 +15,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { readAbState, writeAbState } from '../ab-state-file.ts';
 import { acquireEvalDeviceLockIfNeeded } from '../eval-device-lock.ts';
 import { type FixedRubricScore, scoreTrialFacts } from '../fixed-rubric.ts';
 import { assertLocalEngineSource } from '../model-sources.ts';
@@ -205,17 +206,9 @@ function timestampSlug(): string {
   return new Date().toISOString().replace(/[:.]/g, '-');
 }
 
-async function readJson<T>(path: string): Promise<T | null> {
-  try {
-    return JSON.parse(await readFile(path, 'utf8')) as T;
-  } catch {
-    return null;
-  }
-}
-
 async function writeState(root: string, state: FactorialState): Promise<void> {
   state.updatedAt = new Date().toISOString();
-  await writeFile(join(root, 'ab-state.json'), JSON.stringify(state, null, 2));
+  await writeAbState(join(root, 'ab-state.json'), state);
   const summary = summarizeFactorial(state);
   await writeFile(join(root, 'ab-summary.json'), JSON.stringify(summary, null, 2));
   await writeFile(join(root, 'REPORT.md'), renderFactorialReport(summary));
@@ -543,7 +536,7 @@ async function main(): Promise<void> {
   }
   await mkdir(root, { recursive: true });
   const statePath = join(root, 'ab-state.json');
-  const existing = await readJson<FactorialState>(statePath);
+  const existing = await readAbState<FactorialState>(statePath);
   if (existing && !samePlan(existing, { modelId, scenarioIds, count })) {
     throw new Error(
       `existing factorial state at ${statePath} has a different model/scenario/count plan`,

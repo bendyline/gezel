@@ -74,6 +74,7 @@ import {
   resolveSteps,
   runWhenVerdict,
   stampGateHandoff,
+  stepEditsArtifacts,
   stepInsertionIndex,
   summarizePlanDocument,
   taskEffectiveStatus,
@@ -88,7 +89,7 @@ import { evaluateDeliverableGate } from '../chat/deliverable-gate.js';
 import { KeptLocalData, taskArtifactFolder } from '../connectors/kept-local.js';
 import type { DraftOverlayReader } from '../diffpack/draft-store.js';
 import type { Store } from '../fs/store.js';
-import { TaskWriteConflictError } from '../fs/task-files-store.js';
+import { type ReadTaskOptions, TaskWriteConflictError } from '../fs/task-files-store.js';
 import type { HistoryManager } from '../history/manager.js';
 import type { ScriptRunner } from '../scripts/runner.js';
 import {
@@ -177,7 +178,6 @@ export { StepCompletionBlockedError };
 import { holdUnsatisfiableGate, pauseIfStepUnsatisfiable } from './policy-blocked-step.js';
 import {
   bumpStepActivation,
-  findBranchGoto,
   isOwnerStep,
   mainBookSource,
   shouldAutoAdvance,
@@ -186,21 +186,6 @@ import {
 import { allActiveStepsBlockedByWorkspaceWrites } from './writes-off-deliverables.js';
 
 export { mainBookSource, stepOwnerGezelId };
-
-export type {
-  ConnectorPrepHook,
-  ConnectorPrepResult,
-  CurrentTurnStepReactivatedHook,
-  GateScriptFaultHook,
-  RequestRefResolver,
-  RoleResolver,
-  StepActivatedHook,
-  TaskCreatedHook,
-  TaskNeedsHelpHook,
-  TaskNeedsHelpReason,
-  TaskSettledHook,
-  TaskStatusChangedHook,
-} from './manager-hooks.js';
 
 const log = createLogger('tasks');
 
@@ -282,7 +267,6 @@ function stepDeliverableSurface(
   });
 }
 
-export type { ExecutionModeResolution, ExecutionModeResolver } from './execution-mode.js';
 export { ConnectorSetupRequiredError, CraftbookSetupRequiredError } from './launch-errors.js';
 
 /**
@@ -362,11 +346,6 @@ export interface CompleteStepOpts {
    */
   cause?: 'gate' | 'user' | 'model' | 'auto' | 'sweep';
 }
-
-type CompleteStepInternalOpts = CompleteStepOpts & {
-  /** The create route will dispatch the returned current step itself. */
-  suppressHandoff?: boolean;
-};
 
 export interface GateHoldInfo {
   /** The prescriptive rejection text for the working session. */
@@ -1489,13 +1468,7 @@ export class TaskManager {
     if (!isDraft && !fanout) {
       const entryStep = activatedTask.craftbook.steps.find((s) => s.id === activeStepId);
       if (entryStep) {
-        const entrance = await this.runActivatedStepOnEnter(
-          projectId,
-          activatedTask,
-          entryStep,
-          0,
-          true,
-        );
+        const entrance = await this.runActivatedStepOnEnter(projectId, activatedTask, entryStep, 0);
         activatedTask = entrance.task;
         if (entrance.status === 'failed') {
           return this.withEffectiveStatus(activatedTask);
@@ -1526,15 +1499,15 @@ export class TaskManager {
     return this.withEffectiveStatus(activatedTask);
   }
 
-  async get(projectId: string, num: number): Promise<Task | null> {
-    const task = await this.store.readTask(projectId, num);
+  async get(projectId: string, num: number, opts?: ReadTaskOptions): Promise<Task | null> {
+    const task = await this.store.readTask(projectId, num, opts);
     return task ? this.withEffectiveStatus(task) : null;
   }
 
-  async getByRef(ref: string): Promise<Task | null> {
+  async getByRef(ref: string, opts?: ReadTaskOptions): Promise<Task | null> {
     const parsed = parseTaskRef(ref);
     if (!parsed) return null;
-    return this.get(parsed.projectId, parsed.num);
+    return this.get(parsed.projectId, parsed.num, opts);
   }
 
   async list(
@@ -1603,8 +1576,7 @@ export class TaskManager {
     }
     if (patch.description !== undefined && patch.description !== task.description) {
       const trimmed = patch.description.trim();
-      if (trimmed.length === 0) delete next.description;
-      else next.description = patch.description;
+      next.description = trimmed.length === 0 ? '' : patch.description;
       changed.push('description');
     }
     if (patch.plan !== undefined && patch.plan !== task.plan) {
@@ -2262,24 +2234,12 @@ export class TaskManager {
           : {}),
       };
     });
+    // The launch's own field list. A second one here left out the fan-out, the
+    // goal, the inputs and the model floor, so one rewritten step lost them all.
     const craftbook: TaskCraftbook = {
-      id: book.id,
-      name: book.name,
-      ...(book.description ? { description: book.description } : {}),
-      ...(book.version ? { version: book.version } : {}),
-      ...(book.basedOn ? { basedOn: book.basedOn } : {}),
-      ...(book.plan ? { plan: book.plan } : {}),
-      ...(book.defaultAssignee ? { defaultAssignee: book.defaultAssignee } : {}),
+      ...snapshotCraftbookForTask(book, now),
       steps,
-      entryStepId: book.entryStepId,
-      ...(book.triggers ? { triggers: book.triggers } : {}),
-      ...(book.hooks ? { hooks: book.hooks } : {}),
-      ...(book.toolsets ? { toolsets: book.toolsets } : {}),
-      ...(book.recommends ? { recommends: book.recommends } : {}),
-      ...(book.connectors ? { connectors: book.connectors } : {}),
-      ...(book.scripts ? { scripts: book.scripts } : {}),
       createdAt: task.craftbook.createdAt,
-      updatedAt: now,
     };
     const activeStepId =
       task.activeStepId && steps.some((s) => s.id === task.activeStepId)
@@ -2790,7 +2750,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     stepId: string,
     nextArg: string | undefined,
     cascadeDepth: number,
-    opts: CompleteStepInternalOpts,
+    opts: CompleteStepOpts,
   ): Promise<CompleteStepOutcome> {
     const task = await this.requireTask(projectId, num);
     const idx = task.craftbook.steps.findIndex((s) => s.id === stepId);
@@ -3115,7 +3075,6 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
           updated,
           newStep,
           cascadeDepth,
-          opts.suppressHandoff,
         );
         if (entrance.status === 'failed' || entrance.status === 'advanced') {
           return { status: 'advanced', task: entrance.task };
@@ -3128,9 +3087,6 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
           unsavedGezelId && !storedStep.assignee && !storedStep.suggestedGezelId
             ? { ...storedStep, suggestedGezelId: unsavedGezelId }
             : storedStep;
-        if (opts.suppressHandoff) {
-          return { status: 'advanced', task: preparedTask };
-        }
 
         // No auto-advance → fire the handoff hook so a gezel picks up,
         // unless nobody could satisfy the step under current policy.
@@ -3538,11 +3494,10 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         frozen: true,
       };
       const newTrail = appendGateAttempt(trail, frozenEntry);
-      const persistTrail = (extraStep: Partial<TaskCraftbookStep> = {}) =>
+      const persistTrail = () =>
         this.stampGatePass(projectId, task, step, nowIso(), (s) => ({
           ...s,
           gateAttemptHistory: newTrail,
-          ...extraStep,
         }));
 
       if (stage === 3) {
@@ -3649,6 +3604,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
               failingBullets: step.lastGateReject.message,
               frozen: true,
               surface: frozenSurface,
+              artifactEdit: stepEditsArtifacts(step),
             });
       const updated = await persistTrail();
       log.info(
@@ -3826,6 +3782,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             failingBullets: rawMessage,
             frozen: false,
             surface: rejectSurface,
+            artifactEdit: stepEditsArtifacts(step),
           })
         : stage === 2 && deliverableFile
           ? buildStageTwoNudge({
@@ -4447,7 +4404,6 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     task: Task,
     step: TaskCraftbookStep,
     cascadeDepth: number,
-    suppressHandoff = false,
   ): Promise<StepEntranceOutcome> {
     const refs = normalizeScriptRefs(step.onEnter);
     if (refs.length === 0) return { status: 'ready', task };
@@ -4525,11 +4481,9 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       step.id,
       undefined,
       cascadeDepth + 1,
-      // `suppressHandoff` applies only to the entry activation that the
-      // create route will dispatch. Once setup auto-advances, the new step
-      // must use the ordinary activation lifecycle: it may be a runtime
-      // fanout/barrier rather than a model handoff. dispatchTaskEntry also
-      // refuses a non-entry step, preventing duplicate model dispatch.
+      // The next step uses the ordinary activation lifecycle: it may be a
+      // runtime fanout or barrier rather than a model handoff, and
+      // dispatchTaskEntry refuses a step that is not the entry.
       { cause: 'auto' },
     );
     return { status: 'advanced', task: cascaded.task };

@@ -6,13 +6,8 @@ import {
   oauthClientSecretKey,
   refreshToken,
   resolveOAuthClient,
-  resolveOAuthClientFromEnv,
   validateOAuthEndpoints,
 } from './oauth.js';
-
-afterEach(() => {
-  delete process.env.GEZEL_TEST_OAUTH_CLIENT;
-});
 
 describe('OAuth endpoint provenance guards', () => {
   it('requires exact HTTPS credential destinations', () => {
@@ -45,12 +40,6 @@ describe('OAuth endpoint provenance guards', () => {
       challenge: 'challenge',
     });
     expect(url).toContain('code_challenge=challenge');
-  });
-
-  it('does not let manifests select arbitrary process environment variables', () => {
-    process.env.GEZEL_TEST_OAUTH_CLIENT = 'client-id';
-    expect(resolveOAuthClientFromEnv('GEZEL_TEST_OAUTH_CLIENT').clientId).toBe('client-id');
-    expect(() => resolveOAuthClientFromEnv('PATH')).toThrow(/invalid client environment/);
   });
 });
 

@@ -408,7 +408,9 @@ describe('DocumentsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(api.writeDocument).toHaveBeenCalledWith('guidelines/brief.md', '');
+      expect(api.writeDocument).toHaveBeenCalledWith('guidelines/brief.md', '', {
+        createOnly: true,
+      });
     });
   });
 
@@ -471,7 +473,7 @@ describe('DocumentsView', () => {
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(api.writeDocument).toHaveBeenCalledWith('newdoc.md', '');
+      expect(api.writeDocument).toHaveBeenCalledWith('newdoc.md', '', { createOnly: true });
     });
     await waitFor(() => {
       // Initial mount + post-create refresh = 2 calls.

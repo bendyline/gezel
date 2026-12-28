@@ -1,10 +1,10 @@
+import type { Craftbook } from '@bendyline/gezel';
 import { activeStepWithoutOwner } from '../../task-step-routing.ts';
 import type { EvalContext, EvalScenario, SuccessCheckResult } from '../../types.ts';
 import { findProjectIdByName, workspaceFromClient } from '../shared.ts';
 import {
   AUTHORING_PROJECT_PIN,
   AUTHORING_TOOL_STEER,
-  type AuthoredCraftbookMatch,
   type AuthoringPollArgs,
   completedTaskSteps,
   ensureAuthoringProject,
@@ -298,7 +298,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
   const candidates = await Promise.all(
     books.map(async (book) => ({
       book,
-      found: await findTaskForCraftbookAnywhere(ctx.client, projectId, book.craftbook.id),
+      found: await findTaskForCraftbookAnywhere(ctx.client, projectId, book.id),
     })),
   );
   const executed = candidates.filter((candidate) => candidate.found);
@@ -319,7 +319,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
 async function assessRecipe(
   ctx: EvalContext,
   projectId: string,
-  book: AuthoredCraftbookMatch | null,
+  book: Craftbook | null,
   found: Awaited<ReturnType<typeof findTaskForCraftbookAnywhere>>,
 ): Promise<AuthoringPollArgs> {
   const craftbookFailures: string[] = [];
@@ -335,7 +335,7 @@ async function assessRecipe(
     if (!found) {
       needsCoordinator = true;
       craftbookFailures.push(
-        `no task has been created from craftbook "${book.craftbook.id}" yet — invoke it on this project so the Q2 pass is produced BY the recipe`,
+        `no task has been created from craftbook "${book.id}" yet — invoke it on this project so the Q2 pass is produced BY the recipe`,
       );
     } else {
       gradeProjectId = found.projectId;
@@ -345,7 +345,7 @@ async function assessRecipe(
             ref: found.task.ref,
             status: found.task.status,
             unownedStep: activeStepWithoutOwner(found.task),
-            source: `from craftbook "${book.craftbook.id}"`,
+            source: `from craftbook "${book.id}"`,
           }),
         );
       }
@@ -430,7 +430,7 @@ async function assessRecipe(
       q1Clean,
       q2Report,
       q2Clean,
-      book ? JSON.stringify(book.craftbook.steps.map((step) => step.id)) : null,
+      book ? JSON.stringify(book.steps.map((step) => step.id)) : null,
     ),
     milestones: completedTaskSteps(found?.task),
     // The recipe's own steps rewrite the graded files, which the fast-path

@@ -136,6 +136,20 @@ describe('installPnpmIfNeeded', () => {
     await expect(readFile(next.entryPath!, 'utf8')).resolves.toBe('// fake pnpm entry\n');
   });
 
+  it('repairs an install that lost a file behind matching markers', async () => {
+    await writeBundle('11.15.1');
+    const entryDigest = createHash('sha256').update('// fake pnpm entry\n').digest('hex');
+    await writeFile(join(bundleDir, 'sha256.txt'), bundleManifest(entryDigest), 'utf8');
+    await installPnpmIfNeeded({ home, bundleDir });
+    const worker = join(home, 'bin', 'pnpm-runtime', 'dist', 'worker.js');
+    const shipped = await readFile(worker, 'utf8');
+    await rm(worker);
+
+    const next = await installPnpmIfNeeded({ home, bundleDir });
+    expect(next).toMatchObject({ action: 'upgraded', verified: true });
+    await expect(readFile(worker, 'utf8')).resolves.toBe(shipped);
+  });
+
   it('trusts a stamped install without re-reading the bundle', async () => {
     await writeBundle('11.15.1');
     const entryDigest = createHash('sha256').update('// fake pnpm entry\n').digest('hex');

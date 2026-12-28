@@ -105,8 +105,6 @@ export interface ComparePayloadOptions {
   installed: InstalledPayloadRecord;
   /** Model directory on disk. Without it the size fallback cannot run. */
   modelDir?: string;
-  /** Test seam; returns null when the file is absent. */
-  statSize?: (absolutePath: string) => Promise<number | null>;
 }
 
 /**
@@ -279,7 +277,6 @@ export async function comparePayloadIdentity(
       reason: 'this copy recorded no file hashes and its directory was not supplied',
     };
   }
-  const statSize = opts.statSize ?? defaultStatSize;
   let compared = 0;
   for (const file of catalog.files) {
     if (file.sizeBytes === undefined) continue;
@@ -340,7 +337,7 @@ function firstDifferingFile(
   return null;
 }
 
-async function defaultStatSize(absolutePath: string): Promise<number | null> {
+async function statSize(absolutePath: string): Promise<number | null> {
   return stat(absolutePath)
     .then((info) => (info.isFile() ? info.size : null))
     .catch(() => null);

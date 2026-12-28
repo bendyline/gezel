@@ -273,11 +273,8 @@ export interface FitnessProbeArgs {
   provider: FitnessEngine;
   modelId: string;
   trigger: ModelFitnessTrigger;
-  /** Test seam — shrink the turn/hard-cap timeouts. */
+  /** Test seam — shrink the hard-cap timeout. */
   timeouts?: {
-    generationMs?: number;
-    representativeMs?: number;
-    toolMs?: number;
     hardCapMs?: number;
   };
 }
@@ -308,15 +305,17 @@ export async function runFitnessProbe(
   // turns it bounds is what keeps it from firing before they have spent what
   // they were promised — the old flat 12-minute cap was already shorter than
   // the 17 minutes its own three turns could legitimately take.
-  const generationMs =
-    args.timeouts?.generationMs ??
-    scaledTurnBudgetMs(GENERATION_TURN_TIMEOUT_MS, reasoningBudget, GENERATION_ANSWER_TOKENS);
-  const representativeMs =
-    args.timeouts?.representativeMs ??
-    scaledTurnBudgetMs(REPRESENTATIVE_TURN_TIMEOUT_MS, reasoningBudget, GENERATION_ANSWER_TOKENS);
-  const toolMs =
-    args.timeouts?.toolMs ??
-    scaledTurnBudgetMs(TOOL_TURN_TIMEOUT_MS, reasoningBudget, TOOL_ANSWER_TOKENS);
+  const generationMs = scaledTurnBudgetMs(
+    GENERATION_TURN_TIMEOUT_MS,
+    reasoningBudget,
+    GENERATION_ANSWER_TOKENS,
+  );
+  const representativeMs = scaledTurnBudgetMs(
+    REPRESENTATIVE_TURN_TIMEOUT_MS,
+    reasoningBudget,
+    GENERATION_ANSWER_TOKENS,
+  );
+  const toolMs = scaledTurnBudgetMs(TOOL_TURN_TIMEOUT_MS, reasoningBudget, TOOL_ANSWER_TOKENS);
   const hardCapMs =
     args.timeouts?.hardCapMs ?? generationMs + representativeMs + toolMs + PROBE_HARD_CAP_SLACK_MS;
 

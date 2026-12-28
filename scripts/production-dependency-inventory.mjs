@@ -100,8 +100,8 @@ export const PACKAGED_WORKSPACE_ROOTS = Object.freeze([
 ]);
 
 /** Select each packaged root and its complete workspace dependency closure. */
-export function packagedWorkspaceFilters(roots = PACKAGED_WORKSPACE_ROOTS) {
-  return roots.map((name) => `${name}...`);
+export function packagedWorkspaceFilters() {
+  return PACKAGED_WORKSPACE_ROOTS.map((name) => `${name}...`);
 }
 
 /** Read pnpm's exact production package/version/license inventory. */
@@ -139,26 +139,20 @@ export function readProductionLicenseInventory({ filters, storeDir } = {}) {
  * describes incidental material in the shared development node_modules tree,
  * not the frozen-lockfile production deployments shipped to users.
  */
-export function readPackagedProductionDependencyTree({
-  roots = PACKAGED_WORKSPACE_ROOTS,
-  storeDir,
-} = {}) {
-  const raw = runPnpm(
-    [
-      'list',
-      '--prod',
-      '--json',
-      '--depth=Infinity',
-      ...packagedWorkspaceFilters(roots).map((name) => `--filter=${name}`),
-    ],
-    storeDir,
-  );
+export function readPackagedProductionDependencyTree() {
+  const raw = runPnpm([
+    'list',
+    '--prod',
+    '--json',
+    '--depth=Infinity',
+    ...packagedWorkspaceFilters().map((name) => `--filter=${name}`),
+  ]);
   const projects = JSON.parse(raw);
   if (!Array.isArray(projects)) {
     throw new Error('pnpm returned an invalid production dependency graph');
   }
   const returnedRoots = new Set(projects.map((project) => project?.name).filter(Boolean));
-  for (const root of roots) {
+  for (const root of PACKAGED_WORKSPACE_ROOTS) {
     if (!returnedRoots.has(root)) {
       throw new Error(`pnpm production dependency graph omitted packaged workspace root ${root}`);
     }

@@ -16,12 +16,8 @@ export interface PiBinaryDetection {
 const NOT_FOUND =
   'pi was not found on PATH. Install it from https://pi.dev, then re-check this card.';
 
-export async function detectPiBinary(opts: {
-  override?: string;
-  env?: NodeJS.ProcessEnv;
-}): Promise<PiBinaryDetection> {
-  const env = opts.env ?? process.env;
-  const candidate = opts.override ?? which('pi', env.PATH ?? '', env.PATHEXT);
+export async function detectPiBinary(env: NodeJS.ProcessEnv): Promise<PiBinaryDetection> {
+  const candidate = which('pi', env.PATH ?? '', env.PATHEXT);
   if (!candidate) return { installed: false, error: NOT_FOUND };
   try {
     const version = await runVersionProbe(candidate);

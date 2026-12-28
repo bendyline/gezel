@@ -140,8 +140,6 @@ export interface SecurityFindingInput {
   title: string;
   /** The matched snippet (capped) for audit — NEVER a raw secret value. */
   evidence?: string;
-  /** Dedup key across re-scans/tools; defaults to `ruleId:file:line`. */
-  fingerprint?: string;
 }
 
 export interface SecurityFindingRow extends SecurityFindingInput {

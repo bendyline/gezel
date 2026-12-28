@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AiPreferences, AiProgress, AiStatus } from '../port/types.js';
 import {
   type KitConnectOptions,
@@ -387,6 +387,37 @@ describe('kit host: preferences and models', () => {
     } as AiPreferences);
     const next = await host.setPreferences({ model: 'x' });
     expect(next).toEqual({ enabled: false, model: 'x', reviewMode: 'explicit' });
+  });
+
+  describe('when what it stored would not open', () => {
+    const saved = { enabled: true, model: 'x', reviewMode: 'explicit' } as AiPreferences;
+    const locked = () => Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' });
+
+    it('refuses a change rather than writing the defaults over it', async () => {
+      const { host, store } = setup(saved);
+      const read = vi.spyOn(store, 'read').mockRejectedValue(locked());
+      expect(await host.getPreferences()).toEqual({ enabled: false, model: null });
+      await expect(host.setPreferences({ model: 'y' })).rejects.toThrow('EBUSY');
+      expect(store.writes).toEqual([]);
+
+      read.mockRestore();
+      expect(await host.setPreferences({ model: 'y' })).toEqual({ ...saved, model: 'y' });
+    });
+
+    it('reads again at the next use, so one failure at the start does not last', async () => {
+      const { host, store } = setup(saved);
+      vi.spyOn(store, 'read').mockRejectedValueOnce(locked());
+      await host.start();
+      expect(await host.getPreferences()).toEqual(saved);
+      expect(await host.setPreferences({ model: 'y' })).toEqual({ ...saved, model: 'y' });
+    });
+
+    it('takes any other failure for a store that has nothing yet', async () => {
+      const { host, store } = setup();
+      vi.spyOn(store, 'read').mockRejectedValue(new Error('no preferences saved'));
+      expect(await host.setPreferences({ enabled: true })).toEqual({ enabled: true, model: null });
+      expect(store.writes).toHaveLength(1);
+    });
   });
 
   it('follows the model preference, falling back to the default when it is gone', async () => {

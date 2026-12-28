@@ -32,6 +32,12 @@ export const TOOL_DESCRIPTIONS = {
   list_artifacts: 'List project artifacts.',
   read_artifact: 'Read a project artifact.',
   write_artifact: 'Save supporting notes or a report to the project artifacts.',
+  replace_in_artifact:
+    'Change part of a saved artifact with a literal find/replace, keeping the rest. By default exactly one match is required; occurrence selects a 1-based match or all.',
+  calculate:
+    'Work out a number, or check a piece of logic, with JavaScript that ends with the value you need. readCsv(path), readJson(path) and read(path) open project files. Nothing is saved.',
+  run_sql:
+    'Test a SQL query in a throwaway SQLite database built from the files in load. A .csv or .json file becomes a table named after it. Nothing is saved.',
   list_documents: 'List the shared document library.',
   read_document: 'Read a shared text document.',
   write_document: 'Save shared guidelines or reference text.',

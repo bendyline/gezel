@@ -1,17 +1,12 @@
-import { cp, mkdir, readdir, rm, rmdir, stat } from 'node:fs/promises';
+import { cp, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { createLogger } from '@bendyline/gezel';
-import { type ExternalFolders, backupsDir } from '@bendyline/gezel/paths';
+import { backupsDir } from '@bendyline/gezel/paths';
 import type { Store } from '../fs/store.js';
 import type { JobManager, MoveJob } from './job-manager.js';
-import { planMove } from './plan.js';
+import { planMove, walkScope } from './plan.js';
 import { clearSentinel, writeSentinel } from './recovery.js';
-import {
-  type FolderScope,
-  backupRootForScope,
-  makeScopeFilter,
-  sourceRootForScope,
-} from './scope.js';
+import { type FolderScope, backupRootForScope, makeScopeFilter } from './scope.js';
 
 const log = createLogger('folders');
 
@@ -224,10 +219,9 @@ async function copyFiltered(opts: {
   // Walk the source again to bump per-file counters. Accurate count >
   // the cleaner alternative of plumbing a per-file callback into `cp`,
   // which Node's stdlib doesn't expose.
-  await walk(opts.from, async (abs) => {
+  await walkScope(opts.from, async (abs, st) => {
     if (!filter(abs)) return false;
-    const st = await stat(abs);
-    if (st.isFile()) opts.onFile(st.size);
+    if (!st.isDirectory()) opts.onFile(st.size);
     return true;
   });
 }
@@ -242,9 +236,8 @@ async function deleteFiltered(opts: {
   // dir while still iterating), then files+dirs in reverse-depth order.
   const files: string[] = [];
   const dirs: string[] = [];
-  await walk(opts.from, async (abs) => {
+  await walkScope(opts.from, async (abs, st) => {
     if (!filter(abs)) return false;
-    const st = await stat(abs);
     if (st.isDirectory()) {
       dirs.push(abs);
       return true;
@@ -281,18 +274,19 @@ async function verifyParity(opts: {
 }): Promise<string[]> {
   const filter = makeScopeFilter(opts.scope, opts.from, opts.home);
   const missing: string[] = [];
-  await walk(opts.from, async (abs) => {
+  await walkScope(opts.from, async (abs, st) => {
     if (!filter(abs)) return false;
-    const st = await stat(abs);
     if (st.isDirectory()) return true;
     const rel = relative(opts.from, abs);
     const destFile = join(opts.to, rel);
     try {
-      const ds = await stat(destFile);
+      const ds = await lstat(destFile);
+      // A link's own size differs between file systems.
+      const arrived = st.isSymbolicLink() ? ds.isSymbolicLink() : ds.size === st.size;
       // For overwrite-all the dest must match source size. For skip-all
       // a pre-existing dest file with a different size is fine — we
       // skipped it on purpose.
-      if (opts.conflictPolicy === 'overwrite-all' && ds.size !== st.size) {
+      if (opts.conflictPolicy === 'overwrite-all' && !arrived) {
         missing.push(rel);
       }
     } catch {
@@ -328,29 +322,3 @@ async function pruneBackups(home: string): Promise<void> {
     }
   }
 }
-
-async function walk(root: string, visit: (abs: string) => Promise<boolean>): Promise<void> {
-  let entries: string[];
-  try {
-    entries = await readdir(root);
-  } catch {
-    return;
-  }
-  for (const name of entries) {
-    const abs = join(root, name);
-    let st: import('node:fs').Stats;
-    try {
-      st = await stat(abs);
-    } catch {
-      continue;
-    }
-    if (st.isDirectory()) {
-      const descend = await visit(abs);
-      if (descend) await walk(abs, visit);
-    } else {
-      await visit(abs);
-    }
-  }
-}
-
-export type { ExternalFolders };

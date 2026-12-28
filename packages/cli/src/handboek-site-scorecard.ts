@@ -438,7 +438,6 @@ export const SCORECARD_FILTER_JS = `(function () {
       render();
     });
 
-    root.setAttribute('data-hb-scorecard-ready', '1');
     render();
   }
 

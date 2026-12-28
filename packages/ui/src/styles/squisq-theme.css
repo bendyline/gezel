@@ -120,10 +120,6 @@
   border-top-color: var(--border);
   font-size: var(--text-xs);
 }
-.squisq-editor-shell[data-theme="dark"] .squisq-status-ok,
-.squisq-editor-shell .squisq-status-ok {
-  color: var(--text-muted);
-}
 
 /* Compact editors: a short field (a task's description, a note, a step's
    prompt) keeps the full toolbar but shows it at rest only as faint marks,

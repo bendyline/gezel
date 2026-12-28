@@ -2734,11 +2734,9 @@ const GezelConfigObject = z.object({
    */
   sidebarSide: z.enum(['left', 'right']).optional(),
   /**
-   * Whether the Home "workshop" greeting band is collapsed to its single
-   * status row. Server-side for the same reason as `themePref` — the
-   * embedded service rebinds an ephemeral port each launch and
-   * `localStorage` is keyed by origin, so a localStorage-only pref would
-   * strand on the previous boot's port. Absent = expanded (default).
+   * @deprecated Nothing reads this. Home's greeting was a sheet over the
+   * conversation that could be rolled up; it is an ordinary tab since 2026-12.
+   * Kept so an older client's write still validates.
    */
   homeGreetingCollapsed: z.boolean().optional(),
   /**
@@ -3697,6 +3695,8 @@ export type TransformStreamEvent = z.infer<typeof TransformStreamEventSchema>;
 export const WriteDocumentRequestSchema = z.object({
   path: z.string().min(1),
   content: z.string(),
+  /** Refuse with 409 when something already has this path, instead of replacing it. */
+  createOnly: z.boolean().optional(),
   /**
    * Who is writing. A gezel's MCP subprocess passes its own id so the audit
    * trail can attribute the edit; the app omits it, which reads as the user.
@@ -5300,6 +5300,16 @@ export const ProjectApprovalsResponseSchema = z.object({
   ),
   scriptApprovals: z.record(z.string(), z.enum(['approved', 'declined'])),
   npxApprovals: z.record(z.string(), z.enum(['approved', 'declined'])),
+  /** What the project's own plans may use without asking; absent from an older service. */
+  planApprovals: z
+    .array(
+      z.object({
+        craftbookId: z.string(),
+        toolsetId: z.string(),
+        decision: z.enum(['approved', 'declined']),
+      }),
+    )
+    .optional(),
   npmShipped: z.array(
     z.object({
       package: z.string(),

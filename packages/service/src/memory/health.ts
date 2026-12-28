@@ -32,17 +32,11 @@ const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export interface MemoryHealthMonitorOptions {
   memory: MemoryManager;
   store: Store;
-  /** Override the periodic interval (used by tests). */
-  intervalMs?: number;
-  /** Override the startup delay (used by tests). */
-  startupDelayMs?: number;
 }
 
 export class MemoryHealthMonitor {
   private readonly memory: MemoryManager;
   private readonly store: Store;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private sweepInFlight = false;
@@ -50,8 +44,6 @@ export class MemoryHealthMonitor {
   constructor(opts: MemoryHealthMonitorOptions) {
     this.memory = opts.memory;
     this.store = opts.store;
-    this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
   }
 
   start(): void {
@@ -60,7 +52,7 @@ export class MemoryHealthMonitor {
       void this.sweep().catch((err) => {
         log.warn('[memory] startup health sweep failed:', err);
       });
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     if (typeof (this.startupTimer as { unref?: () => void }).unref === 'function') {
       (this.startupTimer as { unref: () => void }).unref();
     }
@@ -69,7 +61,7 @@ export class MemoryHealthMonitor {
       void this.sweep().catch((err) => {
         log.warn('[memory] periodic health sweep failed:', err);
       });
-    }, this.intervalMs);
+    }, SWEEP_INTERVAL_MS);
     if (typeof (this.periodicTimer as { unref?: () => void }).unref === 'function') {
       (this.periodicTimer as { unref: () => void }).unref();
     }

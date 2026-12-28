@@ -150,6 +150,67 @@ describe('file operations in a change proposal', () => {
     expect(await readFile(join(folder, 'Camera/IMG_0001.jpg'), 'utf8')).toBe('beach');
   });
 
+  it('treats a copy followed by deleting the original as a move, keeping its edits', async () => {
+    const sealed = await draft('9', async (d) => {
+      await d.write(projectId, '9', 'notes.txt', 'tidied notes\n');
+      for (const to of ['Archive/first.txt', 'Archive/second.txt']) {
+        await d.proposeOperation(projectId, '9', { op: 'copy', from: 'notes.txt', to });
+      }
+      await d.delete(projectId, '9', 'notes.txt');
+    });
+    expect(sealed.files.map((f) => [f.change, f.from ?? null, f.path])).toEqual([
+      ['modify', null, 'notes.txt'],
+      ['copy', 'notes.txt', 'Archive/first.txt'],
+      ['move', 'notes.txt', 'Archive/second.txt'],
+    ]);
+
+    expect((await manager.apply(projectId, '9')).ok).toBe(true);
+
+    expect(await readFile(join(folder, 'Archive/first.txt'), 'utf8')).toBe('tidied notes\n');
+    expect(await readFile(join(folder, 'Archive/second.txt'), 'utf8')).toBe('tidied notes\n');
+    await expect(stat(join(folder, 'notes.txt'))).rejects.toThrow();
+  });
+
+  it('says a moved file is already leaving when asked to delete it', async () => {
+    const sealed = await draft('10', async (d) => {
+      await d.proposeOperation(projectId, '10', { op: 'move', from: 'notes.txt', to: 'old.txt' });
+      await expect(d.delete(projectId, '10', 'notes.txt')).rejects.toThrow(
+        /already moves it to old\.txt/,
+      );
+    });
+    expect(sealed.files.map((f) => f.change)).toEqual(['move']);
+  });
+
+  it('copies a folder before deleting files from the original', async () => {
+    await draft('11', async (d) => {
+      await d.proposeOperation(projectId, '11', { op: 'copy', from: 'Camera', to: 'Album' });
+      await d.delete(projectId, '11', 'Camera/IMG_0001.jpg');
+    });
+
+    expect((await manager.apply(projectId, '11')).ok).toBe(true);
+
+    expect(await readFile(join(folder, 'Album/IMG_0001.jpg'), 'utf8')).toBe('beach');
+    expect(await readdir(join(folder, 'Camera'))).toEqual(['IMG_0002.jpg']);
+  });
+
+  it('keeps the original when the copy of it could not be made', async () => {
+    await draft('12', async (d) => {
+      await d.proposeOperation(projectId, '12', { op: 'copy', from: 'Camera', to: 'Album' });
+      await d.delete(projectId, '12', 'Camera/IMG_0001.jpg');
+    });
+    await writeFile(join(folder, 'Album'), 'someone else');
+
+    const res = await manager.apply(projectId, '12', { allowDrifted: true });
+
+    expect(res.ok).toBe(false);
+    expect(res.results.find((r) => r.path === 'Camera/IMG_0001.jpg')).toEqual({
+      path: 'Camera/IMG_0001.jpg',
+      ok: false,
+      error: 'kept, because the copy to Album did not finish',
+    });
+    expect(await readFile(join(folder, 'Camera/IMG_0001.jpg'), 'utf8')).toBe('beach');
+  });
+
   it('counts a proposal of only file operations as a proposal', async () => {
     const sealed = await draft('8', async (d) => {
       await d.proposeOperation(projectId, '8', { op: 'mkdir', to: 'Albums' });

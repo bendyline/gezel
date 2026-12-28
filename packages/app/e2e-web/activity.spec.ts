@@ -14,12 +14,11 @@ test('Activity answers inline, retains drafts, and explains held work', async ({
   daemon,
   world,
 }) => {
-  test.skip(!world, 'requires the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
-  const projectId = world!.projectId;
-  const gezelId = world!.gezelIds.ada;
+  const projectId = world.projectId;
+  const gezelId = world.gezelIds.ada;
   const session = await client.createChatSession({ projectId, gezelId });
-  const second = await client.createChatSession({ projectId, gezelId: world!.gezelIds.bram });
+  const second = await client.createChatSession({ projectId, gezelId: world.gezelIds.bram });
   const firstQuestion = await client.askUserQuestion({
     projectId,
     gezelId,
@@ -30,7 +29,7 @@ test('Activity answers inline, retains drafts, and explains held work', async ({
   });
   const secondQuestion = await client.askUserQuestion({
     projectId,
-    gezelId: world!.gezelIds.bram,
+    gezelId: world.gezelIds.bram,
     sessionId: second.id,
     prompt: 'What date should the new menu be ready?',
     allowWriteIn: true,

@@ -53,13 +53,12 @@ export class SourceModel {
   private readonly log: LogEntry[] = [];
   private seq = 0;
   private nextId = 1;
-  /** Bumped by `expireCursor`: cursors from an older epoch are refused. */
+  /** Bumped to expire cursors: those from an older epoch are refused. */
   epoch = 0;
   /** Faults the adapter serves before doing its real work. */
   readonly faults = {
     throttleNextList: 0,
     transient: new Map<string, number>(),
-    permanent: new Set<string>(),
   };
 
   add(scope: string, dir: string): string {
@@ -202,7 +201,6 @@ export class ModelAdapter implements ConnectorAdapter<NormalizedRecord, ModelCur
 
   async fetchRecord(_scope: string, ref: RecordRef): Promise<NormalizedRecord> {
     const m = this.model;
-    if (m.faults.permanent.has(ref.id)) throw new Error(`model: ${ref.id} cannot be parsed`);
     const transient = m.faults.transient.get(ref.id) ?? 0;
     if (transient > 0) {
       m.faults.transient.set(ref.id, transient - 1);

@@ -10,8 +10,6 @@
  * occupies the dependency slot so the GPL runtime is never installed, and
  * fails loudly if some future code path reaches for it.
  */
-export const gezelPhonemizerCompatibilityStub = true;
-
 function unsupported() {
   const error = new Error(
     'phonemizer (eSpeak NG) is deliberately not bundled with Gezel. ' +

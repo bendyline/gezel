@@ -281,7 +281,6 @@ class PanelSession:
 
     def __init__(self, ctx, frame, view: PanelView):
         self.ctx = ctx
-        self.frame = frame
         self.view = view
         self.main = MainThread(ctx)
         self.log = get_logger()
@@ -293,12 +292,10 @@ class PanelSession:
         self.store = TokenStore.for_home(self.home)
         self.token = None
         self.project = None
-        self.inferred = None
         self.projects = []
         self.roster = []
         self.offered = []
         self.gezel_id = None
-        self.meester_id = None
         self.default_provider = None
         self.edits = True
         self.chat = None
@@ -495,9 +492,9 @@ class PanelSession:
                     thread = None
 
                 def ready():
-                    self.inferred, self.project, self.projects = inferred, inferred, projects
+                    self.project, self.projects = inferred, projects
                     self.roster, self.gezel_id = roster, gezel_id
-                    self.meester_id, self.default_provider = config.get("meesterGezelId"), config.get("provider")
+                    self.default_provider = config.get("provider")
                     self._load_thread(thread)
                     self._show_ready()
                     self._start_relay()
@@ -849,7 +846,6 @@ class GezelPanel(unohelper.Base, XUIElement, XToolPanel, XSidebarPanel, XCompone
     and Window as attributes."""
 
     def __init__(self, ctx, frame, parent_window, url):
-        self.ctx = ctx
         self.Frame = frame
         self.ResourceURL = url
         self.Type = TOOLPANEL

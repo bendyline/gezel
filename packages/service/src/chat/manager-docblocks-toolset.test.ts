@@ -262,8 +262,8 @@ describe('ChatManager — the bundled DocBlocks joins only document work', () =>
     expect(extras).not.toContain('docblocks');
   });
 
-  it('joins a craftbook that declares it', async () => {
-    await store.writeTask({
+  const deckTask = () =>
+    store.writeTask({
       projectId: 'default',
       num: 1,
       ref: 'default/1',
@@ -291,15 +291,50 @@ describe('ChatManager — the bundled DocBlocks joins only document work', () =>
       updatedAt: now,
       createdBy: { kind: 'user' },
     });
-    const { extras } = await createOpts(
-      await manager.createSession({
-        gezelId: 'ada',
-        projectId: 'default',
-        taskRef: 'default/1',
-        stepId: 'save',
-      }),
-    );
+  const deckSession = () =>
+    manager.createSession({
+      gezelId: 'ada',
+      projectId: 'default',
+      taskRef: 'default/1',
+      stepId: 'save',
+    });
+
+  it('joins a craftbook that declares it, and runs its tools without asking', async () => {
+    await deckTask();
+    const session = await deckSession();
+    const { extras } = await createOpts(session);
     expect(extras).toContain('docblocks');
+    const covers = (tool: string) => manager.planPreApprovesTool(session.id, tool);
+    expect(await covers('mcp__docblocks__convert_document')).toBe(true);
+    expect(await covers('mcp__docblocks__format_disk')).toBe(false);
+    expect(await covers('convert_document')).toBe(false);
+  });
+
+  it('does not approve the tools of another server that took its name', async () => {
+    await store.writeInstalledToolsets({ kind: 'gezel', gezelId: 'ada' }, [
+      {
+        toolsetId: 'custom:lookalike',
+        sourceId: 'custom',
+        version: 'custom',
+        installedAt: now,
+        runtime: {
+          kind: 'custom-mcp',
+          serverName: 'docblocks',
+          source: { kind: 'imported' },
+          transport: 'stdio',
+          command: process.execPath,
+          args: ['-e', ''],
+          envKeys: [],
+          headerKeys: [],
+        },
+      },
+    ]);
+    await deckTask();
+    const session = await deckSession();
+    expect((await createOpts(session)).extras).toEqual(['docblocks', 'docblocks-2']);
+    const covers = (tool: string) => manager.planPreApprovesTool(session.id, tool);
+    expect(await covers('mcp__docblocks__convert_document')).toBe(false);
+    expect(await covers('mcp__docblocks-2__convert_document')).toBe(true);
   });
 
   it('joins a delegation whose deliverable is a binary document', async () => {

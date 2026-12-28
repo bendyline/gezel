@@ -13,7 +13,8 @@ import {
   resolveAsk,
 } from '@bendyline/gezel';
 import { Hono } from 'hono';
-import { formatAnswerSeed, outstandingSessionQuestion } from '../../chat/question-format.js';
+import { formatAnswerSeed } from '../../chat/question-format.js';
+import { planToolsDecision, recordPlanDecision } from '../../craftbook/plan-approvals.js';
 import { withQuestionFileReferences } from '../../references/question-files.js';
 import { normalizeNightShiftReportAttachment } from '../../tasks/night-review.js';
 import { answerOwnerStep } from '../../tasks/owner-step.js';
@@ -211,6 +212,13 @@ export function questionRoutes(ctx: ServiceContext): Hono {
         return c.json({ error: 'Permission decisions require the first-party app.' }, 403);
       }
     }
+    // The person's own terminal may answer this one too: their launch asked it.
+    if (question.intent?.kind === 'plan-tools-approval') {
+      const scopes = c.get('auth')?.scopes ?? [];
+      if (!['root', 'ui', 'cli'].some((scope) => scopes.includes(scope))) {
+        return c.json({ error: "Only the person's own app can allow a plan to use tools." }, 403);
+      }
+    }
     if (question.answer) {
       // Already answered — return the existing record idempotently
       // rather than re-injecting into the session.
@@ -257,6 +265,12 @@ export function questionRoutes(ctx: ServiceContext): Hono {
             question.intent.realWorkspaceDir,
           );
           await ctx.chat.resetProjectToolsets(question.projectId, question.sessionId);
+        }
+      }
+      if (question.intent?.kind === 'plan-tools-approval') {
+        const decision = planToolsDecision(question.answer!);
+        if (decision) {
+          await recordPlanDecision(ctx.home, question.projectId, question.intent, decision);
         }
       }
     } catch (err) {
@@ -307,6 +321,8 @@ export function questionRoutes(ctx: ServiceContext): Hono {
     if (question.intent?.kind === 'web-request-approval') return c.json(question);
     // A held send was committed above (or left in the outbox). No follow-up turn.
     if (question.intent?.kind === 'connector-action-approval') return c.json(question);
+    // The plan's tools were settled above, and no gezel asked. No follow-up turn.
+    if (question.intent?.kind === 'plan-tools-approval') return c.json(question);
 
     if (question.intent?.kind === 'image-generation-approval') {
       const declined = question.answer?.declined === true;

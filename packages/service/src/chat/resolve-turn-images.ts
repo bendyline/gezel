@@ -98,7 +98,6 @@ export interface ResolveTurnImagesResult {
   /** Surfaced on the message so the bubble can explain a missing description. */
   warnings: string[];
   verdict: 'native' | 'preprocess' | 'unavailable' | 'none';
-  reason: string;
 }
 
 const EMPTY: ResolveTurnImagesResult = {
@@ -106,7 +105,6 @@ const EMPTY: ResolveTurnImagesResult = {
   digests: [],
   warnings: [],
   verdict: 'none',
-  reason: 'no images in this turn',
 };
 
 export async function resolveTurnImages(
@@ -171,7 +169,6 @@ export async function resolveTurnImages(
         digests: [],
         warnings: [...new Set(leftOut)],
         verdict: 'native',
-        reason: plan.reason,
       };
     }
     // Camera pictures this provider may not see go through the local reader.
@@ -281,7 +278,6 @@ export async function resolveTurnImages(
     digests,
     warnings,
     verdict: plan.verdict,
-    reason: plan.reason,
   };
 }
 

@@ -15,7 +15,6 @@ test('first project visit has no recent-threads placeholder', async ({
   daemon,
   world,
 }, testInfo) => {
-  test.skip(!world, 'requires the seeded roster');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   const project = await client.createProject({
     name: 'New Project',
@@ -23,10 +22,10 @@ test('first project visit has no recent-threads placeholder', async ({
       'A fresh project for checking the first visit to a conversation with no previous chat history.',
     missionObjectives: 'Keep the first conversation clear and ready for a new message.',
   });
-  await client.addGezelToProject(project.id, world!.gezelIds.ada);
+  await client.addGezelToProject(project.id, world.gezelIds.ada);
   // Turned on, so the check below is about an empty bar, not a hidden one.
   await client.updateProject(project.id, {
-    voormanGezelId: world!.gezelIds.ada,
+    voormanGezelId: world.gezelIds.ada,
     threadsBarVisible: true,
   });
 

@@ -415,7 +415,9 @@ async function portableFileRoute(
   }
   if (['write', 'file'].includes(action ?? '') && method === 'PUT') {
     if (typeof body.content !== 'string') throw new ProductError('File content is required');
-    await store.writeFile(area, projectId, path, body.content);
+    await store.writeFile(area, projectId, path, body.content, {
+      createOnly: body.createOnly === true,
+    });
     return json({ ok: true, path });
   }
   if (action === 'raw' && method === 'PUT') {

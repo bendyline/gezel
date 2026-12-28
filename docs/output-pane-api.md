@@ -260,6 +260,20 @@ no tables or query engine are available. Never substitute demo data in a live pa
 
 ## Invoking tools
 
+The desktop host also supports a native page action for the bundled Social
+Participation project. The manifest declares `page_participation` in
+`pages.tools` and a matching tool with `script: "native:participation"`.
+It is reserved to that composition. The visitor head and model sessions cannot
+call it. The host validates each operation with `ParticipationActionSchema`,
+checks project write policy for edits and keeps raw inputs out of script history.
+See [Social Participation](social-participation.md) for the data boundary.
+
+For sensitive files that must never become workspace uploads, use
+`fileAdder(mount, {accept: ['.csv'], onPreview(file, signal) { … }})`.
+This mode hands the page one browser File and aborts the signal on teardown.
+It grants no file reads or writes. Validate size, format and consent separately.
+Normal imports still require a declared destination and write permission.
+
 ```js
 try {
   const { output } = await gezel.tools.invoke('user_move', { from: 'c3', to: 'd4' });

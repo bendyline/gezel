@@ -36,22 +36,16 @@ function openHandboek(articleId: string) {
  *   - `toggle` (default): one page under a tray holding the Read/Watch
  *     keys and an Open in Handboek key — the workshop greeting's Handboek
  *     tab, which stretches the page to fill its sheet, and the welcome tour.
- *   - `stacked`: the video player on top and the readable article
- *     beneath, both always visible — the first-run tutorial column. No
- *     tray (there is nothing to toggle) and no autoplay: an
- *     always-visible player must not start narrating on page load; the
- *     toggle variant may autoplay because reaching it took an explicit
- *     "Watch" click.
- *   - `player`: the video player alone with Open in Handboek beneath it,
- *     no autoplay for the same reason — the meester's welcome, while the
- *     tools download.
+ *   - `player`: the video player alone with Open in Handboek beneath it —
+ *     the meester's welcome, while the tools download. No autoplay: an
+ *     always-visible player must not start narrating on page load, where the
+ *     toggle variant may because reaching it took an explicit "Watch" click.
  */
 export function IntroHandboekArticle({
   variant = 'toggle',
 }: {
-  variant?: 'toggle' | 'stacked' | 'player';
+  variant?: 'toggle' | 'player';
 } = {}) {
-  const stacked = variant === 'stacked';
   const playerOnly = variant === 'player';
   const [article, setArticle] = useState<KnowledgeDocumentRead | null>(null);
   const [failed, setFailed] = useState(false);
@@ -166,7 +160,7 @@ export function IntroHandboekArticle({
       mode={mode}
       onModeChange={setMode}
       onOpen={() => openHandboek(ARTICLE_ID)}
-      compact={stacked || playerOnly}
+      compact={playerOnly}
     />
   );
 
@@ -174,7 +168,7 @@ export function IntroHandboekArticle({
     <div className="home-intro-article" data-testid="home-intro-article">
       {!playerOnly && controls}
       <MediaContext.Provider value={mediaProvider}>
-        {(stacked || playerOnly || mode === 'video') && (
+        {(playerOnly || mode === 'video') && (
           <div className="home-intro-page home-intro-page-player">
             <div
               className={
@@ -188,14 +182,14 @@ export function IntroHandboekArticle({
                 audioMode="synthetic"
                 captionsEnabled
                 captionStyle="standard"
-                autoPlay={!stacked && !playerOnly}
+                autoPlay={!playerOnly}
                 showControls
                 showScrubber
               />
             </div>
           </div>
         )}
-        {(stacked || (!playerOnly && mode === 'doc')) && (
+        {!playerOnly && mode === 'doc' && (
           <IntroArticleDocument
             doc={doc}
             mode={effectiveTheme}

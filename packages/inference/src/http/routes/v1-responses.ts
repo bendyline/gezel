@@ -5,6 +5,7 @@ import { streamSSE } from 'hono/streaming';
 import { ZodError } from 'zod';
 import type { ResolvedTuning } from '../../model-profile/tuning.js';
 import { UnsupportedResponseFormatError } from '../../providers/mlx/runtime-diagnostics.js';
+import { callerOwnedTurnTimeoutMs } from '../../providers/turn-timeout.js';
 import {
   ExternalToolsUnsupportedError,
   ModelNotInstalledError,
@@ -286,6 +287,7 @@ export function v1ResponsesRoutes(ctx: InferenceContext, opts: V1ResponsesRouteO
           toolBindings: translated.toolBindings,
           toolKinds: translated.toolKinds,
           continueFromToolResult,
+          timeoutMs: callerOwnedTurnTimeoutMs(target.provider),
           signal: turnAbort.signal,
           onProviderError: (error: unknown) => {
             const message = error instanceof Error ? error.message : String(error);
@@ -295,7 +297,6 @@ export function v1ResponsesRoutes(ctx: InferenceContext, opts: V1ResponsesRouteO
             instructions: parsed.instructions ?? null,
             parallelToolCalls: translated.parallelToolCalls ?? true,
             reasoning: translated.reasoning ?? null,
-            store: false,
             toolChoice: parsed.tool_choice,
             tools: parsed.tools,
             maxOutputTokens: translated.maxOutputTokens ?? null,

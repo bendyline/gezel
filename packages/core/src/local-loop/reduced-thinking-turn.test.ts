@@ -96,12 +96,10 @@ describe('a reduced-thinking turn on llama.cpp', () => {
   async function startSession(
     responses: Array<() => Response>,
     thinkingBudget: number | undefined,
-    shape: 'chat-template' | 'deepseek' = 'chat-template',
   ) {
     const requests: Array<Record<string, unknown>> = [];
     const provider = new ExternalLlamaServer({
       baseUrl: 'http://llama.test',
-      disableThinkingRequestShape: shape,
       fetchImpl: (async (_input, init) => {
         requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         return (responses.shift() ?? (() => answer('Done.')))();

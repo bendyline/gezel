@@ -16,6 +16,8 @@ export const LOCAL_TURN_LIMITS = {
   noProgress: 2,
   malformed: 2,
   writeContinuations: 6,
+  /** Extra rounds a file-writing turn gets to resend files that were refused. */
+  refusedWrites: 2,
   capTruncation: 2,
   overflowShrink: 2,
   /** Folds of the turn's own older steps; each needs new steps to fold, this is a backstop. */
@@ -42,6 +44,7 @@ type RecoveryKind =
   | 'noProgress'
   | 'malformed'
   | 'writeContinuations'
+  | 'refusedWrites'
   | 'capTruncation'
   | 'overflowShrink'
   | 'inTurnFold';
@@ -130,6 +133,48 @@ export class ConstrainedWriteRecovery {
     } else if (toolName === this.lookupPending && result.count === 0) {
       this.lookupPending = null;
     }
+  }
+}
+
+/**
+ * What became of each file a file-writing turn tried to write. Such a turn
+ * ends as soon as a write lands, so when one reply writes several files and
+ * some are refused, the refused ones have to hold the turn open: the model
+ * otherwise never sees why they failed (Mistral 5 Nano, 2026-12-23: six
+ * writes, two refused, "I wrote" the other four).
+ */
+export class FileWriteOutcomes {
+  private readonly landed = new Set<string>();
+  private readonly refused = new Set<string>();
+
+  record(path: string, landed: boolean): void {
+    if (landed) {
+      this.landed.add(path);
+      this.refused.delete(path);
+    } else if (!this.landed.has(path)) {
+      this.refused.add(path);
+    }
+  }
+
+  get anyLanded(): boolean {
+    return this.landed.size > 0;
+  }
+
+  /** Files that were refused and have not landed since. */
+  get missing(): readonly string[] {
+    return [...this.refused].filter((path) => path.trim().length > 0);
+  }
+
+  /** The reply the runtime gives for a turn it ends once the files are written. */
+  closing(): string {
+    const quote = (paths: readonly string[]) => paths.map((path) => `\`${path}\``).join(', ');
+    const written = [...this.landed].filter((path) => path.trim().length > 0);
+    const done =
+      written.length > 0
+        ? `I wrote ${quote(written)} to the workspace.`
+        : 'I wrote the requested file to the workspace.';
+    if (this.missing.length === 0) return done;
+    return `${done} I could not write ${quote(this.missing)}.`;
   }
 }
 
@@ -280,14 +325,21 @@ const SOURCE_REPAIR_TOOLS: ReadonlySet<string> = new Set([
  * loose: `replace_in_file` answers "`find` string was not found" when the file
  * is present and only the anchor is missing, and treating that as absence
  * would send a whole-file rewrite at a file that just needed a better anchor.
+ *
+ * Only a failed read counts. A read that worked returns the file itself, and a
+ * file may well say "404" or "User not found".
  */
 const MISSING_TARGET_READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'read_files', 'stat']);
 const MISSING_TARGET_READ = /\bnot found\b|\bno such file\b|\b404\b/i;
 const MISSING_TARGET_EDIT = /\bfile does not exist\b|\bfile not found in workspace\b/i;
 export function isMissingRepairTargetOutput(toolName: string, output: string): boolean {
-  return MISSING_TARGET_READ_TOOLS.has(toolName)
-    ? MISSING_TARGET_READ.test(output)
-    : MISSING_TARGET_EDIT.test(output);
+  if (!MISSING_TARGET_READ_TOOLS.has(toolName)) return MISSING_TARGET_EDIT.test(output);
+  if (output.startsWith('ERROR:')) return MISSING_TARGET_READ.test(output);
+  // `read_files` reports each file on a line of its own: `ERROR <path> [code] …`.
+  return (
+    toolName === 'read_files' &&
+    (output.match(/^ERROR .*/gm) ?? []).some((line) => MISSING_TARGET_READ.test(line))
+  );
 }
 export function mutationOnlyRepairTools(
   tools: LocalChatCompletionTool[] | undefined,

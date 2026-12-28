@@ -31,7 +31,8 @@ export { mobileCatalog, mobileCatalogVersion } from './catalog.js';
 /**
  * The share of a device's memory one model may hold before the OS keeps
  * warning about it. The iOS runtime sizes windows above the 4K floor with the
- * same share (`comfortableShare` in GezelNativeRuntime.swift).
+ * same share (`comfortableShare` in GezelNativeRuntime.swift), except a window
+ * that adds little to what the model already takes.
  */
 export const COMFORTABLE_MEMORY_SHARE = 0.3;
 /** The native bridge's own buffers beside llama.cpp's (`bridgeBufferBytes`). */

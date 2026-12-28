@@ -23,14 +23,6 @@ export interface IsoPoint {
   v: number;
 }
 
-export function isoU(x: number, y: number): number {
-  return x - y;
-}
-
-export function isoV(x: number, y: number): number {
-  return (x + y) / 2;
-}
-
 export function toIso(x: number, y: number): IsoPoint {
   return { u: x - y, v: (x + y) / 2 };
 }

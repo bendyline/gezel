@@ -535,7 +535,6 @@ export async function buildCraftbookToolContractMatrix(): Promise<CraftbookToolC
               ]),
             ];
             const surface = await resolveSessionToolSurface({
-              surface: 'prompt',
               session,
               role,
               mode: 'always',

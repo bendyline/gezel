@@ -123,7 +123,6 @@ export function selectThreadPills(input: {
   finishedTaskRefs?: ReadonlySet<string>;
   /** Session id → the tool it is running, from the live event stream. */
   liveTools?: ReadonlyMap<string, string>;
-  maxInline?: number;
 }): {
   pills: ThreadPill[];
   overflow: ThreadPill[];
@@ -138,7 +137,6 @@ export function selectThreadPills(input: {
     groupedTaskRefs,
     finishedTaskRefs,
     liveTools,
-    maxInline = MAX_INLINE_THREAD_PILLS,
   } = input;
 
   const candidates: ThreadPill[] = [];
@@ -204,9 +202,9 @@ export function selectThreadPills(input: {
   });
 
   // Never overflow something that needs attention: the inline list runs to
-  // `maxInline` OR to the end of the live/errored run, whichever is longer.
+  // `MAX_INLINE_THREAD_PILLS` OR to the end of the live/errored run, whichever is longer.
   const attentionCount = candidates.filter((p) => p.state !== 'idle').length;
-  let cut = Math.max(maxInline, attentionCount);
+  let cut = Math.max(MAX_INLINE_THREAD_PILLS, attentionCount);
   // The pinned thread is the one the composer posts into, and the newest
   // independent thread is the persistent route back out of task scope.
   // Both must stay inline even when they sort past the normal cut.
@@ -229,19 +227,16 @@ export function selectThreadPills(input: {
  * subscription costs no extra connection, and its replay cache paints a
  * mid-turn pill immediately on mount.
  *
- * `gezelId` narrows the list to one gezel's threads, for surfaces like
- * `GezelChatTab` that are scoped that way. `pinnedSessionId` keeps the
- * focused thread's pill alive regardless of age or cap.
+ * `pinnedSessionId` keeps the focused thread's pill alive regardless of age
+ * or cap.
  */
 export function useChatThreadPills({
   projectId,
-  gezelId,
   pinnedSessionId,
   groupedTaskRefs,
   refreshKey,
 }: {
   projectId: string;
-  gezelId?: string | undefined;
   pinnedSessionId?: string | undefined;
   groupedTaskRefs?: ReadonlySet<string> | undefined;
   refreshKey?: number | undefined;
@@ -265,7 +260,6 @@ export function useChatThreadPills({
     try {
       const res = await api.listChatSessions({
         projectId,
-        ...(gezelId ? { gezelId } : {}),
       });
       sessionsRef.current = res.sessions;
       setSessions(res.sessions);
@@ -275,19 +269,18 @@ export function useChatThreadPills({
     } finally {
       setLoading(false);
     }
-  }, [projectId, gezelId]);
+  }, [projectId]);
 
   const reconcileInflight = useCallback(async () => {
     try {
       const { inflight: turns } = await api.listInflightTurns({
         projectId,
-        ...(gezelId ? { gezelId } : {}),
       });
       setInflight(new Set(turns.map((t) => t.sessionId)));
     } catch {
       /* keep the streamed set */
     }
-  }, [projectId, gezelId]);
+  }, [projectId]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is a bump counter, while pinnedSessionId forces a re-read when a freshly-created session becomes active.
   useEffect(() => {
@@ -350,7 +343,6 @@ export function useChatThreadPills({
           fetch: api.getFetch(),
         })) {
           const { event: ev, sessionId } = env as ChatEventEnvelope;
-          if (gezelId && env.gezelId !== gezelId) continue;
 
           // What the gezel is doing right now. `tool_args_delta` fires while
           // the call is still being composed, which is the long part of the
@@ -431,7 +423,7 @@ export function useChatThreadPills({
         refreshTimer.current = null;
       }
     };
-  }, [projectId, gezelId, loadSessions, noteLiveTool]);
+  }, [projectId, loadSessions, noteLiveTool]);
 
   // Task-scoped threads whose task isn't in the caller's active set: each one
   // is either still live (draft/paused) or already settled, and only the

@@ -20,7 +20,7 @@
  * leaves the old stamp and the next run converges: every step first checks
  * whether its file already holds the target.
  */
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   type AppliedProjectType,
@@ -55,6 +55,7 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { isGitControlPath, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import { projectScriptFile } from '@bendyline/gezel/paths';
+import { readBytesIfPresent, readFileIfPresent } from '../fs/state-file.js';
 import { parseScriptMeta } from '../scripts/meta.js';
 import {
   type AppliedCrewMember,
@@ -233,14 +234,10 @@ interface DocStep {
 
 interface UpdateAnalysis {
   plan: ProjectTypeUpgradePlan;
-  project: ProjectDetail;
-  provenance: ProjectTypeProvenance;
   previous: ProjectTypeManifest | null;
   next: ProjectTypeManifest;
   moving: boolean;
   params: Record<string, unknown>;
-  overlay: ProjectTypeOverlay | null;
-  seedPolicy: 'overwrite' | 'preserve';
   scripts: ScriptStep[];
   seeds: SeedStep[];
   about: DocStep;
@@ -404,9 +401,7 @@ async function analyzeUpdate(
   const scripts: ScriptStep[] = [];
   for (const [name, body] of Object.entries(next.scripts ?? {})) {
     const content = `${projectTypeScriptHeader(typeId, next.version)}${body}`;
-    const existing = await readFile(projectScriptFile(home, projectId, name), 'utf8').catch(
-      () => null,
-    );
+    const existing = await readFileIfPresent(projectScriptFile(home, projectId, name));
     let change: ProjectTypeScriptChange;
     if (existing === null) change = 'add';
     else if (existing === content) change = 'unchanged';
@@ -468,7 +463,7 @@ async function analyzeUpdate(
     const rendered = renderProjectTypeTemplate(text, params);
     const prior = priorSeeds.get(recordPath);
     let state = classifySeed({
-      existing: await readFile(dest).catch(() => null),
+      existing: await readBytesIfPresent(dest),
       renderedSha: sha256Hex(rendered),
       priorSha: prior?.sha256,
       policy: seedPolicy,
@@ -629,14 +624,10 @@ async function analyzeUpdate(
 
   return {
     plan,
-    project,
-    provenance,
     previous,
     next,
     moving,
     params,
-    overlay,
-    seedPolicy,
     scripts,
     seeds,
     about,
@@ -803,7 +794,7 @@ export async function applyProjectTypeUpdateUnlocked(
   // 5. Tool services a new version adds (approved).
   if (a.newToolsets.length > 0) {
     const scope = { kind: 'project' as const, projectId };
-    const current = await store.listInstalledToolsets(scope);
+    const current = await store.listInstalledToolsets(scope, { forUpdate: true });
     await store.writeInstalledToolsets(scope, [...current, ...a.newToolsets]);
   }
 

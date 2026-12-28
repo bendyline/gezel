@@ -28,6 +28,8 @@
  * gemma4-e4b and qwen3.8-27b with its MTP drafter merged, through the real
  * server: plain and tool-call turns, tool results, thinking budget, JSON
  * schema (xgrammar), images, cancel, prompt-cache reuse and priority.
+ * oMLX 0.8.9 passed the same checks on 2026-12-23 with those two and
+ * gemma4-12b, ornith1.5-9b, inkling2-mini and qwen4-35b-a3b.
  *
  * `torch` + `torchvision` stay even though nothing computes in torch: many
  * catalog models (Qwen 3.5/3.6, Gemma vision variants) ship a
@@ -42,20 +44,20 @@
 import type { PinnedWheel } from '../../python/uv-runtime.js';
 
 /** Default mlx-vlm pin. Advanced users override via `config.mlxPackageSpec`
- * (Settings → This Mac → Advanced); oMLX 0.8.5 was built against 0.8.1.
+ * (Settings → This Mac → Advanced); oMLX 0.8.9 is built against 0.8.1.
  * Keep upgrades explicit and re-sweep the MLX catalog whenever a pin moves. */
 export const MLX_DEFAULT_PACKAGE_SPEC = 'mlx-vlm==0.8.1';
 
 /** The oMLX release the engine runs on. */
-export const OMLX_VERSION = '0.8.5';
+export const OMLX_VERSION = '0.8.9';
 
 /** One wheel per CPython minor, as published on the release (GitHub's
  * asset digests). The engine needs macOS 15+: the wheels are tagged
  * `macosx_15_0`. */
 const OMLX_WHEEL_DIGESTS: ReadonlyArray<{ python: string; sha256: string }> = [
-  { python: '3.11', sha256: '31e217f4b90f3902066298c1f9e03b3f7213b31051259c25a3061a5ed0477698' },
-  { python: '3.12', sha256: '97b89298d279ee1cad8b501cea2da539cce828d95f7faace339030a921a907cf' },
-  { python: '3.13', sha256: '435da683ba7d7ddefff139042b8efa8a1595be99dd5788527833b7f2010c8859' },
+  { python: '3.11', sha256: '4b855373caa5efd82814601b076ce34a9ffa460e3a245409fa6f99dd3d643a0a' },
+  { python: '3.12', sha256: '2483ead24e549df4f30262b856c5433b15f6e4a0330f8b024879a1f47aac410d' },
+  { python: '3.13', sha256: '05ae5e871baccf68597f26ca07d45b98be6a8e2a45f284fd5b62aad8f7fc1a47' },
 ];
 
 /**
@@ -116,8 +118,8 @@ export function mlxVenvPackages(packageSpec?: string): string[] {
     packageSpec ?? MLX_DEFAULT_PACKAGE_SPEC,
     'mlx==0.32.5',
     'mlx-lm==0.32.2',
-    'mlx-audio==0.6.5',
-    // oMLX 0.8.5 requires >=5.25.0,<5.26.
+    'mlx-audio==0.6.11',
+    // oMLX 0.8.9 requires >=5.25.0,<5.26.
     'transformers==5.25.1',
     'xgrammar==0.2.9',
     'apache-tvm-ffi==0.1.11',

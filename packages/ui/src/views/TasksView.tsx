@@ -300,7 +300,7 @@ export function TasksView({ projectId }: TasksViewProps = {}) {
   );
   const selectedRefsRef = useRef(selectedRefs);
   const selectionAnchorRef = useRef<string | null>(selectedRef);
-  const dragSelectionRef = useRef<{ anchor: string; base: Set<string> } | null>(null);
+  const dragSelectionRef = useRef<{ anchor: string } | null>(null);
   // The Tasks area always renders as a list/detail split (matches Documents
   // and Scripts). The `shortRef` flag drops the project prefix on row labels
   // when the view is scoped to a single project — without it, the ref already
@@ -486,8 +486,7 @@ export function TasksView({ projectId }: TasksViewProps = {}) {
         toggle: additive && !event.shiftKey,
         additive,
       });
-      dragSelectionRef.current =
-        !additive && !event.shiftKey ? { anchor: ref, base: new Set() } : null;
+      dragSelectionRef.current = !additive && !event.shiftKey ? { anchor: ref } : null;
     },
     [selectTask],
   );
@@ -496,7 +495,7 @@ export function TasksView({ projectId }: TasksViewProps = {}) {
     (ref: string, event: ReactMouseEvent<HTMLButtonElement>) => {
       const drag = dragSelectionRef.current;
       if (!drag || (event.buttons & 1) === 0) return;
-      const next = new Set([...drag.base, ...refsBetween(drag.anchor, ref)]);
+      const next = new Set(refsBetween(drag.anchor, ref));
       commitSelection(next, ref);
     },
     [commitSelection, refsBetween],

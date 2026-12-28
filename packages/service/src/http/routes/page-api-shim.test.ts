@@ -48,7 +48,6 @@ interface Harness {
   };
   posted: unknown[];
   deliver(data: unknown, source?: unknown): void;
-  parent: object;
   reloads: number;
   runInPage(code: string): unknown;
 }
@@ -113,7 +112,6 @@ function boot(
     deliver: (data, source) => {
       for (const fn of listeners) fn({ source: source ?? parent, data });
     },
-    parent,
     get reloads() {
       return harness.reloads;
     },

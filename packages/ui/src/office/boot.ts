@@ -281,7 +281,7 @@ export async function bootPane(
       documentPath: deps.documentPath,
       edits: remembered.edits !== false,
     };
-    writeDocChoices(deps.storage, deps.documentPath, { projectId: ready.project.id, gezelId });
+    writeDocChoices(deps.storage, deps.documentPath, { gezelId });
     onState({ kind: 'ready', ready });
     return ready;
   } catch (err) {

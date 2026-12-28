@@ -118,11 +118,6 @@ export interface HandboekExportOptions {
    */
   ogOut?: string;
   /**
-   * Gezel home holding the managed Chromium a card render needs. Defaults to
-   * the usual resolution; a card pass is skipped when no browser is there.
-   */
-  home?: string;
-  /**
    * Directory to write the apps library into (gezel.com/apps). Must be outside
    * `out`; the caller owns wiping it. Links into the docs assume they are
    * published at `/docs/` beside it.
@@ -417,7 +412,7 @@ export async function runHandboekExport(
   const cards =
     ogBase && opts.ogOut
       ? await writeOgCards({
-          home: opts.home ?? gezelHome(),
+          home: gezelHome(),
           dir: resolve(opts.ogOut),
           plans: cardPlans,
         })

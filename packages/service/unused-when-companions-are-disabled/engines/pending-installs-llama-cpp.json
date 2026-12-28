@@ -1,3 +1,14 @@
 {
-  "installs": []
+  "installs": [
+    {
+      "id": "chat-model",
+      "opts": {
+        "skipSha": false,
+        "includeMmproj": false,
+        "installCompanion": false
+      },
+      "attempts": 0,
+      "at": "2026-12-26T21:32:07.286Z"
+    }
+  ]
 }

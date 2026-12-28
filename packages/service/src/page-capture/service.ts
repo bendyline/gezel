@@ -46,8 +46,6 @@ export interface PageCaptureServiceOptions {
   home: string;
   /** Re-read before every page; false means the network setting is off. */
   isAllowed: () => Promise<boolean>;
-  /** Text-only transport (tests). */
-  fetchImpl?: typeof fetch;
   /** Test seams for the filter proxy; production passes none. */
   proxyTestOptions?: Pick<FilterProxyOptions, 'resolve' | 'allowLoopbackPorts'>;
   /** Resolve the browser to use (tests). */
@@ -117,7 +115,7 @@ export class PageCaptureService implements PageCapturer {
         'Saving web pages is off at this security level. Turn on App network in Settings → Security & compliance.',
       );
     }
-    const text = (reason?: string) => new HttpCaptureSession(session, this.opts.fetchImpl, reason);
+    const text = (reason?: string) => new HttpCaptureSession(session, reason);
     if (!session.browser) return text();
     if (process.env.GEZEL_CAPTURE_BROWSER === 'off') {
       return text('The browser is turned off for page capture on this computer.');

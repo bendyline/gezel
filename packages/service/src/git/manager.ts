@@ -68,10 +68,7 @@ import {
   gitHubRemoteFailureMessage,
 } from './remote-failure.js';
 
-export { inspectGitWorkdir };
-
 const log = createLogger('git');
-export type { InspectedGit } from './inspect.js';
 
 /**
  * Owns the per-project repo lifecycle: deciding where the checkout lives,
@@ -696,6 +693,13 @@ export class GitManager {
     });
   }
 
+  private async hasLocalBranch(cwd: string, branch: string): Promise<boolean> {
+    return runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd }).then(
+      () => true,
+      () => false,
+    );
+  }
+
   /**
    * Switch local branches. By default fetches first so a remote-only ref
    * is reachable, then `git checkout <branch>`. Pass `create: true` to
@@ -725,12 +729,13 @@ export class GitManager {
       try {
         await runGit(['checkout', branch], { cwd: resolved.dir });
       } catch (err) {
-        if (err instanceof GitError) {
-          // Try as remote-tracking.
-          await runGit(['checkout', '-B', branch, `origin/${branch}`], { cwd: resolved.dir });
-        } else {
+        // A branch that is already here failed for a reason the person has to
+        // settle, such as unsaved changes. Resetting it to origin would drop
+        // the commits it has not pushed.
+        if (!(err instanceof GitError) || (await this.hasLocalBranch(resolved.dir, branch))) {
           throw err;
         }
+        await runGit(['checkout', '-b', branch, `origin/${branch}`], { cwd: resolved.dir });
       }
       const current = (await this.currentBranch(resolved.dir)) ?? branch;
       await this.persistCheckoutState(project, resolved.dir, { branch: current });
@@ -1978,13 +1983,6 @@ export class GitManager {
     } catch {
       return null;
     }
-  }
-
-  /** Absolute path inside the checkout for a given relative path, or null if unsafe. */
-  async resolveFilePath(project: ProjectDetail, relPath: string): Promise<string | null> {
-    const resolved = await this.resolveCheckout(project);
-    if (!resolved.exists) return null;
-    return safeJoin(resolved.dir, relPath);
   }
 
   // ── git plumbing helpers ───────────────────────────────────────────

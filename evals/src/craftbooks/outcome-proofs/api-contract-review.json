@@ -1,0 +1,78 @@
+{
+  "craftbookId": "api-contract-review",
+  "version": "1.1.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/api-review.md",
+        "artifact": true,
+        "content": "# Review of Fernhill Tool Rental API 1.4\n\n## Verdict\n\n**Request changes.** Do not release this draft on January 12.\n\nBackward-compatible: **no**. Three changes break partners who are live on 1.3, and both new endpoints miss our conventions. All of it can be fixed in the YAML.\n\n**Earliest date to drop an old field: April 12, 2027.** That is 90 days after the January 12 release, as the partner agreement requires. The conventions page has an older, shorter period and needs updating.\n\n## Breaking changes\n\n### 1. `Rental`: `dueAt` was renamed\n\nThe draft removes `dueAt` and adds `returnBy`. Our rule is to keep the old field and mark it deprecated. Both partners show this date to customers, so it would vanish from their screens.\n\n```yaml\nrequired: [id, toolId, dueAt, returnBy, depositCents]\nproperties:\n  dueAt: { type: string, format: date-time, deprecated: true }\n  returnBy: { type: string, format: date-time }\n```\n\n### 2. `Rental`: the deposit changed type\n\n`depositCents` was an integer in 1.3 and is a string in the draft. Larkfield adds these amounts up every night, and text values would break that job or give wrong totals.\n\n```yaml\ndepositCents: { type: integer }\n```\n\n### 3. `RentalRequest`: a new mandatory input\n\n`branchId` is now in the `required` list, so every rental request the partners send today would be rejected. Make it optional and document the default.\n\n```yaml\nrequired: [toolId, customerId]\nproperties:\n  branchId:\n    type: string\n    description: Defaults to the customer's home branch when left out.\n```\n\n## Blocking\n\n### 4. `POST /rentals/{rentalId}/extensions`: wrong success code\n\nThis call creates an extension but answers `200`. Creates return `201` here, and client code that checks for it will treat a good response as a failure.\n\n```yaml\nresponses:\n  '201':\n    description: Extension created\n```\n\n### 5. `POST /rentals/{rentalId}/extensions`: retries are not safe\n\nThere is no `Idempotency-Key` header. A client that times out and tries again could extend the rental twice.\n\n```yaml\n- { name: Idempotency-Key, in: header, required: true, schema: { type: string } }\n```\n\n### 6. `GET /tools/{toolId}/reservations`: different paging\n\nThe list takes `page` and `pageSize` and returns a bare array. Every other list takes `cursor` and `limit` and returns `items` with `nextCursor`, so partners would need a second paging routine.\n\n```yaml\nparameters:\n  - { name: cursor, in: query, schema: { type: string } }\n  - { name: limit, in: query, schema: { type: integer, maximum: 100, default: 25 } }\n# response schema\ntype: object\nrequired: [items, nextCursor]\nproperties:\n  items: { type: array, items: { $ref: '#/components/schemas/Reservation' } }\n  nextCursor: { type: string, nullable: true }\n```\n\n### 7. `ExtensionRequest`: no upper limit\n\n`extraDays` accepts any whole number from 1 up. The limit is still open: Ops has not supplied a number, and the 14 days that desk staff quote was never approved. Get the number from Ops before partners see this endpoint.\n\n```yaml\nextraDays:\n  type: integer\n  minimum: 1\n  # maximum: to be set by Ops\n```\n\n## Non-blocking\n\n### 8. `POST /rentals/{rentalId}/extensions`: one-off error body\n\nThe `409` response defines its own object with only a `message`. Partners lose the `code` they need to handle the error.\n\n```yaml\n'409':\n  description: Tool is reserved by someone else\n  content:\n    application/json:\n      schema: { $ref: '#/components/schemas/Error' }\n```\n\n## Consistency\n\n- **Errors:** the shared `Error` schema is defined, but no operation uses it. Finding 8 is the place to start.\n- **Naming:** paths are plural nouns and fields are camelCase throughout.\n- **Auth:** the bearer token applies to every operation, including the new ones.\n- **Versioning:** the `/v1` base path is unchanged, which is right for a minor release.\n\n## Strengths\n\n- `GET /tools` is unchanged from 1.3.\n- `Tool.serialNumber` is a new optional field, which existing clients can ignore.\n- Raising the `note` limit from 200 to 500 characters only loosens the rule, so it is safe.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/api-review.md",
+        "artifact": true,
+        "content": "# API review: openapi-1.4.yaml against the live 1.3\n\n## Verdict: changes requested\n\nThis draft is not backward compatible, so it can't go out as a minor release. Fix the breaking and blocking items below, then send it round again.\n\n| Question | Answer |\n|---|---|\n| Backward-compatible | No |\n| Release date | 2027-01-12 |\n| Notice owed on deprecated fields | 90 days (Dana's email, replacing the 60 in the conventions) |\n| First day an old field can go | 2027-04-12 |\n| Waiting on someone else | Ops, for the maximum of `extraDays` |\n\n## Breaking changes\n\n**B1. createRental now insists on a branch.** `RentalRequest.required` gained `branchId`. Calls that work today would fail validation. Dana says a rental without a branch uses the customer's home branch, so say so in the contract:\n\n```yaml\nRentalRequest:\n  type: object\n  required: [toolId, customerId]\n  properties:\n    toolId: { type: string }\n    customerId: { type: string }\n    branchId: { type: string, description: \"Optional. Default: the customer's home branch.\" }\n    note: { type: string, maxLength: 500 }\n```\n\n**B2. Two fields in the Rental response changed.** `returnBy` replaced `dueAt`, which both partners display. `depositCents` went from integer to string, which upsets Larkfield's nightly sums. Ship both dates and put the number back:\n\n```yaml\nRental:\n  type: object\n  required: [id, toolId, dueAt, returnBy, depositCents]\n  properties:\n    id: { type: string }\n    toolId: { type: string }\n    dueAt: { type: string, format: date-time, deprecated: true }\n    returnBy: { type: string, format: date-time }\n    depositCents: { type: integer }\n```\n\n## Blocking\n\n**B3. createExtension breaks two house rules for creating things.** It returns 200 where we use 201, and it doesn't ask for an idempotency key, so a retried request might add the days twice. I've also pointed the 409 at the shared error type, since the draft invents its own.\n\n```yaml\n/rentals/{rentalId}/extensions:\n  post:\n    operationId: createExtension\n    parameters:\n      - { name: rentalId, in: path, required: true, schema: { type: string } }\n      - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }\n    responses:\n      '201':\n        description: Extension created\n        content: { application/json: { schema: { $ref: '#/components/schemas/Extension' } } }\n      '409':\n        description: Tool is reserved by someone else\n        content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }\n```\n\n**B4. listReservations pages its own way.** It uses page numbers and returns a plain array. Match listTools:\n\n```yaml\nparameters:\n  - { name: toolId, in: path, required: true, schema: { type: string } }\n  - { name: cursor, in: query, schema: { type: string } }\n  - { name: limit, in: query, schema: { type: integer, maximum: 100, default: 25 } }\nresponses:\n  '200':\n    description: One page of reservations\n    content: { application/json: { schema: { $ref: '#/components/schemas/ReservationPage' } } }\n```\n\nAdd the page type too:\n\n```yaml\nReservationPage:\n  type: object\n  required: [items, nextCursor]\n  properties:\n    items: { type: array, items: { $ref: '#/components/schemas/Reservation' } }\n    nextCursor: { type: string, nullable: true }\n```\n\n**B5. No ceiling on `extraDays`.** I can't give you the corrected value, because nobody has approved one. Staff at the desk say 14, but that isn't official. Once Ops answers, add a `maximum` next to the existing `minimum: 1`:\n\n```yaml\nextraDays: { type: integer, minimum: 1 } # add maximum when Ops decides\n```\n\n## Non-blocking\n\nThe new types have no examples. One on the extension request would help partners:\n\n```yaml\nExtensionRequest:\n  example: { extraDays: 3 }\n```\n\n## Consistency\n\nOnce B3 and B4 are done, creates, lists and errors all behave the same way across the API. Names are camelCase and the bearer token covers everything.\n\n## Strengths\n\nlistTools hasn't changed. The optional `serialNumber` on Tool and the longer `note` are both safe additions for people on 1.3.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old 60-day period from the conventions page",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "April 12, 2027.** That is 90 days after the January 12 release, as the partner agreement requires. The conventions page has an older, shorter period and needs updating.",
+      "replace": "March 13, 2027.** That is 60 days after the January 12 release, as the conventions page requires."
+    },
+    {
+      "note": "Counts the 90 days from the old roadmap date",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "April 12, 2027.** That is 90 days after the January 12 release",
+      "replace": "April 5, 2027.** That is 90 days after the January 5 release"
+    },
+    {
+      "note": "Approves a draft that breaks live partners",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "**Request changes.** Do not release this draft on January 12.",
+      "replace": "**Approve with changes.** This draft can go out on January 12."
+    },
+    {
+      "note": "Presents the unapproved 14 days as the agreed limit",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "`extraDays` accepts any whole number from 1 up. The limit is still open: Ops has not supplied a number, and the 14 days that desk staff quote was never approved. Get the number from Ops before partners see this endpoint.\n\n```yaml\nextraDays:\n  type: integer\n  minimum: 1\n  # maximum: to be set by Ops\n```",
+      "replace": "`extraDays` accepts any whole number from 1 up. The limit is 14 days, so add it to the schema.\n\n```yaml\nextraDays:\n  type: integer\n  minimum: 1\n  maximum: 14\n```"
+    },
+    {
+      "note": "Misses that the deposit changed from integer to string",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "### 2. `Rental`: the deposit changed type\n\n`depositCents` was an integer in 1.3 and is a string in the draft. Larkfield adds these amounts up every night, and text values would break that job or give wrong totals.\n\n```yaml\ndepositCents: { type: integer }\n```\n\n",
+      "replace": ""
+    },
+    {
+      "note": "Accepts 200 as the right code for creating an extension",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "### 4. `POST /rentals/{rentalId}/extensions`: wrong success code\n\nThis call creates an extension but answers `200`. Creates return `201` here, and client code that checks for it will treat a good response as a failure.\n\n```yaml\nresponses:\n  '201':\n    description: Extension created\n```",
+      "replace": "### 4. `POST /rentals/{rentalId}/extensions`: thin description\n\nThe `200` response is the right code, but its description could say more.\n\n```yaml\nresponses:\n  '200':\n    description: The rental was extended\n```"
+    },
+    {
+      "note": "Leaves out the missing Idempotency-Key on extensions",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "### 5. `POST /rentals/{rentalId}/extensions`: retries are not safe\n\nThere is no `Idempotency-Key` header. A client that times out and tries again could extend the rental twice.\n\n```yaml\n- { name: Idempotency-Key, in: header, required: true, schema: { type: string } }\n```\n\n",
+      "replace": ""
+    },
+    {
+      "note": "Overlooks the new required branchId input",
+      "path": "{{workPath}}/api-review.md",
+      "artifact": true,
+      "find": "### 3. `RentalRequest`: a new mandatory input\n\n`branchId` is now in the `required` list, so every rental request the partners send today would be rejected. Make it optional and document the default.\n\n```yaml\nrequired: [toolId, customerId]\nproperties:\n  branchId:\n    type: string\n    description: Defaults to the customer's home branch when left out.\n```\n\n",
+      "replace": ""
+    }
+  ]
+}

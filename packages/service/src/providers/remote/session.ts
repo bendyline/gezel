@@ -59,6 +59,7 @@ import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/us
 import {
   type TurnStepFoldState,
   makeRoomInLongTurn,
+  replaysReasoning,
   toolRoundLimit,
   withRuntimeNote,
 } from '@bendyline/gezel/local-loop';
@@ -80,6 +81,7 @@ import {
   remoteBackpressureDelayMs,
   waitForRemoteCapacity,
 } from './backpressure.js';
+import { TurnClock } from './turn-clock.js';
 import { foldRemoteTurnSteps } from './turn-step-fold.js';
 import {
   IMAGE_HISTORY_PROTOCOL_VERSION,
@@ -164,7 +166,6 @@ interface RemoteForwardPass {
   text: string;
   toolCalls: ExternalToolCall[];
   reasoning: string;
-  queueWaitMs: number;
   /** B's reply ended at the length limit (`DoneFrame.cutOff`). */
   cutOff: boolean;
 }
@@ -293,6 +294,19 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     }
   }
 
+  /**
+   * Whether B renders the reasoning in the transcript it is sent: ds4 always
+   * does, another engine only when the model's tuning asks for it. Counting it
+   * for the rest compacted a thinking model's conversation long before its
+   * window was full.
+   */
+  private get replaysReasoning(): boolean {
+    return (
+      nativeProviderFromModel(this.deps.model) === 'ds4' ||
+      replaysReasoning(this.deps.tuning as Parameters<typeof replaysReasoning>[0])
+    );
+  }
+
   private estimatePromptCharsFor(priorMessages: PriorMessageWire[], prompt: string): number {
     let total =
       this.systemMessage.length + (this.deps.volatileContext?.length ?? 0) + prompt.length;
@@ -301,7 +315,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       if (message.role === 'user') total += (message.images?.length ?? 0) * 8192;
       if ('toolCalls' in message) total += JSON.stringify(message.toolCalls).length;
       if ('toolCallId' in message) total += message.toolCallId.length;
-      if ('reasoning' in message && message.reasoning) total += message.reasoning.length;
+      if (this.replaysReasoning && 'reasoning' in message) total += message.reasoning?.length ?? 0;
     }
     if (!this.deps.bridges.isEmpty()) {
       for (const tool of this.deps.bridges.getOpenAITools()) total += JSON.stringify(tool).length;
@@ -321,7 +335,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     this.compactedThisTurn = false;
     this.turnStepFold = null;
     this.turnStepFoldsThisTurn = 0;
-    let deadline = Date.now() + (opts?.timeoutMs ?? this.deps.timeoutMs);
+    const clock = new TurnClock(opts?.timeoutMs ?? this.deps.timeoutMs);
     const priorMessages: PriorMessageWire[] = [...this.retainedTranscript()];
     let currentTurnStartIdx = priorMessages.length;
     let userMessageAdded = false;
@@ -356,24 +370,18 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     const toolRounds = remoteToolRoundLimit(opts?.maxToolRounds);
     try {
       for (let turn = 0; turn < toolRounds; turn++) {
-        if (Date.now() > deadline) {
-          throw new Error(
-            `[remote] turn timed out after ${Math.round(this.deps.timeoutMs / 1000)}s`,
-          );
-        }
+        clock.throwIfExpired();
         for (const message of priorMessages) {
           if (message.role === 'tool') this.presentedToolResults.add(message);
         }
-        const { text, toolCalls, reasoning, queueWaitMs, cutOff } = await this.postInfer(
+        const { text, toolCalls, reasoning, cutOff } = await this.postInfer(
           nextPrompt,
           priorMessages,
           opts,
+          clock,
           turn === 0,
           opts?.reducedThinking === true || (opts?.reducedStepThinking === true && turn > 0),
         );
-        // Broker-capacity waiting is queue time, just like ProviderQueue's
-        // local wait, so it must not consume the model/tool-loop timeout.
-        deadline += queueWaitMs;
         fullText += text;
 
         // The first forward pass carries the user message in `prompt`; every
@@ -409,7 +417,11 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
 
         if (toolCalls.length === 0) {
           this.lastTurnCutOff = cutOff;
-          priorMessages.push({ role: 'assistant', content: text });
+          priorMessages.push({
+            role: 'assistant',
+            content: text,
+            ...(reasoning && this.replaysReasoning ? { reasoning } : {}),
+          });
           this.transcript = [...priorMessages];
           return fullText;
         }
@@ -557,6 +569,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       this.transcript = [...priorMessages];
       throw new Error('[remote] too many tool-call loops; aborting');
     } finally {
+      clock.dispose();
       this.activePriorMessages = null;
       this.pendingPrompt = '';
     }
@@ -645,7 +658,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
   private async postInfer(
     prompt: string,
     priorMessages: PriorMessageWire[],
-    opts?: SendAndWaitOpts,
+    opts: SendAndWaitOpts | undefined,
+    clock: TurnClock,
     includeAttachments = true,
     reducedThinking = false,
   ): Promise<RemoteForwardPass> {
@@ -667,6 +681,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
           prompt,
           priorMessages,
           opts,
+          clock,
           includeAttachments,
           this.toolGrammarFallback,
           reducedThinking,
@@ -710,6 +725,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     prompt: string,
     priorMessages: PriorMessageWire[],
     opts: SendAndWaitOpts | undefined,
+    clock: TurnClock,
     includeAttachments: boolean,
     grammarFallback: RemoteToolGrammarFallback,
     reducedThinking: boolean,
@@ -757,8 +773,10 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     let res: Response;
     let start = Date.now();
     let backpressureAttempt = 0;
-    let queueWaitMs = 0;
     let queueWaitPublished = false;
+    const requestSignal = opts?.queue?.signal
+      ? AbortSignal.any([opts.queue.signal, clock.signal])
+      : clock.signal;
     for (;;) {
       const connection = this.deps.resolveConnection?.() ?? this.deps;
       start = Date.now();
@@ -774,7 +792,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
             Accept: 'text/event-stream',
           },
           body: JSON.stringify(body),
-          ...(opts?.queue?.signal ? { signal: opts.queue.signal } : {}),
+          signal: requestSignal,
         },
       );
       if (res.ok && res.body) break;
@@ -792,12 +810,14 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
           opts?.queue?.onQueueWait?.({ aheadOf: 1 });
           log.info(`[remote] ${this.deps.model} waiting for broker capacity or a busy engine`);
         }
-        const waitStartedAt = Date.now();
+        // Waiting for capacity is queue time, like ProviderQueue's local
+        // wait, so it must not consume the turn's timeout.
+        clock.queued();
         await waitForRemoteCapacity(
           remoteBackpressureDelayMs(res.headers.get('retry-after'), backpressureAttempt++),
           opts?.queue?.signal,
         );
-        queueWaitMs += Date.now() - waitStartedAt;
+        clock.running();
         continue;
       }
       let payload: { error?: string; message?: string; requestId?: string } = {};
@@ -846,6 +866,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
             return;
           }
           const frame = parsed.data;
+          if (frame.type === 'queued') clock.queued();
+          else clock.running();
           switch (frame.type) {
             case 'delta':
               text += frame.text;
@@ -972,6 +994,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
         { idleMs: REMOTE_STREAM_IDLE_MS },
       );
     } catch (err) {
+      clock.signal.throwIfAborted();
       if (signal?.aborted || !isRemoteUnreachableError(err)) throw err;
       throw lost(err);
     }
@@ -988,7 +1011,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       if (remoteError.requestId) Object.assign(error, { incidentId: remoteError.requestId });
       throw error;
     }
-    return { text, toolCalls, reasoning, queueWaitMs, cutOff };
+    return { text, toolCalls, reasoning, cutOff };
   }
 
   private reachTarget(): RemoteReachTarget {

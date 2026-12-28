@@ -48,6 +48,7 @@ describe('question presentation', () => {
       'Video generation approval',
     ],
     ['schedule-approval', ['Enable schedule', 'Keep paused'], 'Schedule approval'],
+    ['plan-tools-approval', ['Allow without asking', 'Keep asking me'], 'Plan tools approval'],
   ] as const)('synthesizes usable choices for %s', (kind, choices, heading) => {
     const question = {
       ...baseQuestion,

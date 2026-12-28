@@ -146,7 +146,6 @@ class Engine:
         self.sigmas = sigmas
         self._pipe: Any = None
         self._pipe_sig: Optional[str] = None  # the loaded pipeline class name
-        self._ltx_condition = False  # True for the *Condition unified pipelines
         self._lock = threading.Lock()
 
     # ── device / dtype ────────────────────────────────────────────────
@@ -196,7 +195,7 @@ class Engine:
     }
 
     def _resolve_pipeline_class(self, want_i2v: bool):  # noqa: ANN201
-        """Return (PipelineClass, is_condition).
+        """Return the diffusers pipeline class to load.
 
         An explicit catalog ``pipeline_class`` always wins (the 0.9.7/0.9.8
         repos omit ``_class_name`` from ``model_index.json``, and the LTX
@@ -207,7 +206,7 @@ class Engine:
             self._model_index_class() if self.family in ("ltx", "ltx2") else None
         )
         if explicit:
-            return self._import_diffusers_class(explicit), explicit.endswith("ConditionPipeline")
+            return self._import_diffusers_class(explicit)
         defaults = {
             "ltx": ("LTXImageToVideoPipeline" if want_i2v else "LTXPipeline"),
             "ltx2": ("LTX2ImageToVideoPipeline" if want_i2v else "LTX2Pipeline"),
@@ -216,7 +215,7 @@ class Engine:
         name = defaults.get(self.family)
         if not name:
             raise ValueError(f"unknown model family: {self.family}")
-        return self._import_diffusers_class(name), False
+        return self._import_diffusers_class(name)
 
     def _resolve_vae_dtype(self):  # noqa: ANN201
         """VAE precision, independent of the transformer dtype. WAN always
@@ -331,7 +330,7 @@ class Engine:
             log(f"patched {patched} RoPE module(s) to float32 (MPS has no float64)")
 
     def _ensure_pipeline(self, want_i2v: bool):  # noqa: ANN201
-        pipe_class, is_condition = self._resolve_pipeline_class(want_i2v)
+        pipe_class = self._resolve_pipeline_class(want_i2v)
         sig = pipe_class.__name__
         kind = "i2v" if want_i2v else "t2v"
         # Cache by pipeline CLASS, not kind: the unified LTXConditionPipeline
@@ -348,7 +347,6 @@ class Engine:
         log(f"loading {self.family} {kind} pipeline ({sig}) on {self._device()} …")
         self._pipe = self._build_pipeline(pipe_class)
         self._pipe_sig = sig
-        self._ltx_condition = is_condition
         log("pipeline ready")
         if self.memory_trace:
             _log_component_bytes(self._pipe)

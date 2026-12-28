@@ -103,13 +103,15 @@ The engine tables come from the pinned upstream source.
   never names what it needs (the key's constant, the pre-tokenizer), so the
   native bump that brings support drops it;
 - [mlx-model-support.ts](../packages/core/src/native/mlx-model-support.ts),
-  from mlx-vlm's model packages and `MODEL_REMAPPING`. Gezel's MLX engine
-  (oMLX) loads a checkpoint with a vision tower through mlx-vlm and a text
-  checkpoint through mlx-lm, and adds patches of its own for some
-  architectures, so the table is a floor for what loads.
+  from mlx-vlm's model packages and `MODEL_REMAPPING`, plus the designs
+  oMLX, Gezel's MLX engine, loads with its own code
+  (`VLM_NATIVE_TEXT_MODEL_TYPES`, for example `mistral_large5`). oMLX also
+  loads some text checkpoints through mlx-lm, so the table is a floor for
+  what loads.
 
 `engine-model-support.test.ts` fails when either table no longer matches its
-pin (`native/engines/llama-cpp/VERSION`, `MLX_DEFAULT_PACKAGE_SPEC`).
+pin (`native/engines/llama-cpp/VERSION`, `MLX_DEFAULT_PACKAGE_SPEC`,
+`OMLX_VERSION`).
 
 **Why MLX checks for code.** mlx-vlm executes a `model_file` named in
 `config.json`, and Transformers fetches and runs the code an `auto_map`

@@ -19,10 +19,10 @@ export function redactLogLine(line: string): string {
 
 export interface LogRotatorOptions {
   dir: string;
-  /** Max bytes per file before rolling. Defaults to 10 MB. */
-  maxBytes?: number;
-  /** Retention in days — files older than this are deleted. Defaults to 7. */
-  retentionDays?: number;
+  /** Told once each time the log cannot be written, never per line. */
+  onFailure?: (message: string) => void;
+  /** How long to go without a log after a failure before trying again. */
+  retryAfterMs?: number;
 }
 
 /**
@@ -32,6 +32,9 @@ export interface LogRotatorOptions {
  * - Files live at `<dir>/service-YYYY-MM-DD.log`.
  * - Rolls to `-1.log`, `-2.log`, … when the active file exceeds `maxBytes`.
  * - On construction, sweeps files older than `retentionDays` out of `dir`.
+ * - Never throws or rejects. The main process treats an unhandled error as
+ *   fatal, so a full disk or an unusable log folder used to close the whole
+ *   app; now the lines are dropped until the log can be opened again.
  *
  * Deliberately small — no zstd, no rotation-on-signal, no compression. The
  * child already logs lines to its own stderr too (pino); this is just a
@@ -39,24 +42,45 @@ export interface LogRotatorOptions {
  */
 export class LogRotator {
   private stream: WriteStream | null = null;
-  private currentPath: string | null = null;
   private currentDay: string | null = null;
   private rollIndex = 0;
   private bytesWritten = 0;
-  private readonly maxBytes: number;
-  private readonly retentionDays: number;
+  /** Bytes per file before rolling. */
+  private readonly maxBytes = 10 * 1024 * 1024;
+  /** Files older than this are deleted. */
+  private readonly retentionDays = 7;
   private readyPromise: Promise<void>;
+  /** When to try the log again after it failed; null while it works. */
+  private retryAt: number | null = null;
 
   constructor(private opts: LogRotatorOptions) {
-    this.maxBytes = opts.maxBytes ?? 10 * 1024 * 1024;
-    this.retentionDays = opts.retentionDays ?? 7;
     this.readyPromise = this.init();
   }
 
   private async init(): Promise<void> {
-    await mkdir(this.opts.dir, { recursive: true });
-    await this.sweepOldFiles();
-    await this.openForToday();
+    try {
+      await mkdir(this.opts.dir, { recursive: true });
+      await this.sweepOldFiles();
+      await this.openForToday();
+    } catch (err) {
+      this.suspend(err);
+    }
+  }
+
+  /** Go without a log for a while. */
+  private suspend(err: unknown): void {
+    this.stream = null;
+    this.retryAt = Date.now() + (this.opts.retryAfterMs ?? 60_000);
+    const reason = err instanceof Error ? err.message : String(err);
+    this.opts.onFailure?.(`cannot write the service log, so its lines are dropped: ${reason}`);
+  }
+
+  private open(path: string): void {
+    const stream = createWriteStream(path, { flags: 'a' });
+    stream.on('error', (err) => {
+      if (this.stream === stream) this.suspend(err);
+    });
+    this.stream = stream;
   }
 
   private today(): string {
@@ -76,9 +100,8 @@ export class LogRotator {
     } catch {
       /* not present yet */
     }
-    this.currentPath = base;
     this.bytesWritten = existingSize;
-    this.stream = createWriteStream(base, { flags: 'a' });
+    this.open(base);
   }
 
   private async rollIfNeeded(): Promise<void> {
@@ -92,14 +115,19 @@ export class LogRotator {
     await this.close();
     this.rollIndex += 1;
     const rolled = join(this.opts.dir, `service-${this.currentDay}-${this.rollIndex}.log`);
-    this.currentPath = rolled;
     this.bytesWritten = 0;
-    this.stream = createWriteStream(rolled, { flags: 'a' });
+    this.open(rolled);
   }
 
   async write(line: string): Promise<void> {
     const safe = redactLogLine(line);
     await this.readyPromise;
+    if (this.retryAt !== null) {
+      if (Date.now() < this.retryAt) return;
+      this.retryAt = null;
+      this.readyPromise = this.init();
+      await this.readyPromise;
+    }
     await this.rollIfNeeded();
     if (!this.stream) return;
     const buf = Buffer.from(safe.endsWith('\n') ? safe : `${safe}\n`, 'utf8');
@@ -110,6 +138,7 @@ export class LogRotator {
   }
 
   async close(): Promise<void> {
+    this.retryAt = null;
     if (!this.stream) return;
     const s = this.stream;
     this.stream = null;

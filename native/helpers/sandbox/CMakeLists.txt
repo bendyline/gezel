@@ -29,4 +29,18 @@ if(BUILD_TESTING)
   set_tests_properties(sandbox-refuses-a-relative-path PROPERTIES WILL_FAIL TRUE)
   add_test(NAME sandbox-refuses-a-rule-without-its-value COMMAND gezel-sandbox --read -- true)
   set_tests_properties(sandbox-refuses-a-rule-without-its-value PROPERTIES WILL_FAIL TRUE)
+  # The exit codes callers read a limit from. They are not in --self-test,
+  # which the package runs on people's computers: reaching a CPU limit takes
+  # seconds of processor time.
+  add_test(NAME sandbox-cpu-limit-exits-152 COMMAND sh -c
+    "\"$1\" --reap --cpu-seconds 1 -- yes >/dev/null\ntest $? -eq 152"
+    sh $<TARGET_FILE:gezel-sandbox>)
+  add_test(NAME sandbox-cpu-limit-kills-what-ignores-it COMMAND sh -c
+    "trap '' XCPU\n\"$1\" --reap --cpu-seconds 1 -- yes >/dev/null\ntest $? -eq 137"
+    sh $<TARGET_FILE:gezel-sandbox>)
+  add_test(NAME sandbox-file-limit-exits-153 COMMAND sh -c
+    "\"$1\" --reap --file-bytes 4096 -- yes >file-limit.out\ntest $? -eq 153"
+    sh $<TARGET_FILE:gezel-sandbox>)
+  set_tests_properties(sandbox-cpu-limit-exits-152 sandbox-cpu-limit-kills-what-ignores-it
+    sandbox-file-limit-exits-153 PROPERTIES TIMEOUT 60)
 endif()

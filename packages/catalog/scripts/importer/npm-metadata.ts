@@ -40,8 +40,6 @@ export interface NpmResolution {
 export interface NpmResolverOptions {
   /** Disk cache root. Falsy = no cache (used in unit tests). */
   cacheDir?: string;
-  /** Custom fetcher (tests). */
-  fetchImpl?: typeof fetch;
 }
 
 export class NpmMetadataResolver {

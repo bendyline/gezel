@@ -13,8 +13,6 @@ import type { MemoryScope } from './daily-markdown.js';
 export interface MemoryMaintenanceState {
   lastRunAt?: string;
   inputHash?: string;
-  /** Superseded by `lessonsDistilledThrough`; still read so an old file parses. */
-  lessonsInputHash?: string;
   /**
    * The `at` (`YYYY-MM-DDTHH:MM`) of the newest gezel note the lessons
    * distiller has read. Notes after it are distilled next time, and until then

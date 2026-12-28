@@ -35,7 +35,6 @@ export async function driveEnrichmentToCompletion(
     areas?: boolean;
     reviews?: boolean;
     log?: (line: string) => void;
-    signal?: AbortSignal;
   } = {},
 ): Promise<DriveTotals> {
   const started = Date.now();
@@ -55,7 +54,6 @@ export async function driveEnrichmentToCompletion(
   let stuckCalls = 0;
 
   for (;;) {
-    if (opts.signal?.aborted) throw new Error('enrichment drive aborted');
     if (Date.now() > deadline) {
       throw new Error(
         `enrichment drive deadline exceeded (${Math.round((Date.now() - started) / 60_000)}m, ${totals.files} files done, pending stuck at ${lastPending})`,

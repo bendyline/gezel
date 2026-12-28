@@ -1,9 +1,7 @@
 import {
   type GateScriptRef,
-  GateScriptResultSchema,
   type NormalizedStepGate,
   type ScriptRun,
-  createLogger,
   evaluateGateScripts,
   formatGateVerdict,
   locateMissingGateFiles,
@@ -19,8 +17,6 @@ import {
   type GateWorkspaceReader,
   evaluateGate,
 } from './gate-eval.js';
-
-const log = createLogger('tasks');
 
 /**
  * ─ Step-gate evaluation engine ───────────────────────────────────────

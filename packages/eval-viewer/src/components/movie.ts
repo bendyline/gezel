@@ -1,16 +1,12 @@
 export interface RecordingActor {
   id: string;
   name?: string;
-  role?: string;
-  kind?: string;
-  meester?: boolean;
 }
 
 export interface RecordingScene {
   kind: string;
   at: string;
   actorId?: string;
-  sessionId?: string;
   taskRef?: string;
   excerpt?: string;
   name?: string;
@@ -27,11 +23,9 @@ export interface RecordingScene {
   phase?: string;
   verdict?: string;
   attempt?: number;
-  store?: string;
   bytes?: number;
   screenshotRef?: string;
   reason?: string;
-  state?: string;
 }
 
 export interface Recording {

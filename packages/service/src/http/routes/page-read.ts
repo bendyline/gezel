@@ -4,8 +4,6 @@ import { requireFirstParty } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { readPageData } from '../page-io.js';
 
-export { PAGE_READ_MAX_BYTES } from '../page-io.js';
-
 /** Watch polling rides this route, so the budget is generous vs page-invoke. */
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_READS = 600;

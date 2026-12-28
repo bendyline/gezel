@@ -30,6 +30,7 @@ let plain: McpBridge;
 let taskScoped: McpBridge;
 let externalDir: string;
 let projectId: string;
+let baseEnv: Record<string, string>;
 
 const PACK_ID = '1';
 
@@ -64,7 +65,7 @@ beforeAll(async () => {
   });
 
   const scheme = svc.cert ? 'https' : 'http';
-  const baseEnv: Record<string, string> = {
+  baseEnv = {
     GEZEL_BASE_URL: `${scheme}://127.0.0.1:${svc.port}`,
     GEZEL_TOKEN: svc.context.token,
     GEZEL_AGENT_ID: 'ada',
@@ -169,6 +170,57 @@ describe('a drafting session edits the pack, never the workspace', () => {
   });
 });
 
+describe('a drafting session in a project gezels may write', () => {
+  let internalId: string;
+  let bridge: McpBridge;
+  const inWorkspace = (path: string) =>
+    svc.context.store.readProjectWorkspaceFile(internalId, path);
+  const inDraft = (path: string) => svc.context.diffpacks.drafts.read(internalId, PACK_ID, path);
+
+  beforeAll(async () => {
+    internalId = (await svc.context.store.createProject({ name: 'internal' })).id;
+    await svc.context.diffpacks.ensure(internalId, PACK_ID, {
+      title: 'Add a page',
+      origin: { kind: 'boekwachter-issue', issueRefs: ['BW-2'] },
+      taskRef: `${internalId}/${PACK_ID}`,
+    });
+    bridge = new McpBridge();
+    await bridge.start({
+      command: 'node',
+      args: [require.resolve('@bendyline/gezel-mcp/dist/server.js')],
+      env: {
+        ...baseEnv,
+        GEZEL_PROJECT_ID: internalId,
+        GEZEL_DIFFPACK_ID: PACK_ID,
+        GEZEL_EXPECTED_DELIVERABLE: JSON.stringify({ kind: 'file', filePath: 'reports/plan.md' }),
+      },
+    });
+  }, 60_000);
+
+  afterAll(() => bridge?.stop());
+
+  it('drafts a source file that was sent to the artifacts drawer', async () => {
+    const page = '<!doctype html><html><body><h1>Pet shop</h1></body></html>';
+    const out = await text(bridge, 'write_artifact', { path: 'index.html', content: page });
+    expect(await inWorkspace('index.html')).toBeNull();
+    expect(await inDraft('index.html')).toContain('Pet shop');
+    expect(out).toContain('change proposal');
+    expect(out).not.toContain('to the project workspace');
+  });
+
+  it.each(['write_artifact', 'write_document'])(
+    'drafts the expected deliverable when %s is used for it',
+    async (tool) => {
+      const content = `# Plan\n\nWritten with ${tool}.\n`;
+      const out = await text(bridge, tool, { path: 'reports/plan.md', content });
+      expect(await inWorkspace('reports/plan.md')).toBeNull();
+      expect(await inDraft('reports/plan.md')).toContain(`Written with ${tool}`);
+      expect(out).toContain('change proposal');
+      expect(out).not.toContain('to the project workspace');
+    },
+  );
+});
+
 describe('a session with no pack is unaffected', () => {
   it('still hits the workspace write gate and is refused', async () => {
     const out = await text(plain, 'write_file', { path: 'sneaky.ts', content: 'nope\n' });
@@ -190,15 +242,29 @@ describe('the task artifact namespace keeps workspace tools out of the drawer', 
     expect(await workspaceFile('tasks/7/repro.md')).toBeNull();
   });
 
-  it('an edit tool into that folder is still refused', async () => {
+  it("replace_in_file into the task's own folder edits the drawer copy", async () => {
     const out = await text(taskScoped, 'replace_in_file', {
       path: 'tasks/7/repro.md',
-      find: 'right',
-      replace: 'wrong',
+      find: 'right surface',
+      replace: 'right surface, edited',
+    });
+    expect(out).toContain('[Rerouted replace_in_file → replace_in_artifact]');
+    expect(await svc.context.store.readProjectArtifact(projectId, 'tasks/7/repro.md')).toContain(
+      'right surface, edited',
+    );
+    expect(await workspaceFile('tasks/7/repro.md')).toBeNull();
+  });
+
+  it('an edit by line number into that folder is still refused', async () => {
+    const out = await text(taskScoped, 'replace_lines', {
+      path: 'tasks/7/repro.md',
+      startLine: 1,
+      endLine: 1,
+      content: 'wrong',
     });
     expect(out).toContain('ARTIFACTS DRAWER');
     expect(await svc.context.store.readProjectArtifact(projectId, 'tasks/7/repro.md')).toContain(
-      'right surface',
+      '## Symptom',
     );
   });
 

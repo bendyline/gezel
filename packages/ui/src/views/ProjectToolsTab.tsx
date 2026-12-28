@@ -121,6 +121,10 @@ export function ProjectToolsTab({ project, onProjectChange }: ProjectToolsTabPro
   ];
   const scriptRows = recordRows(approvals?.scriptApprovals);
   const npxRows = recordRows(approvals?.npxApprovals);
+  const planRows: DecisionRow[] = (approvals?.planApprovals ?? []).map((p) => ({
+    name: `${p.craftbookId}: ${p.toolsetId}`,
+    decision: p.decision,
+  }));
 
   return (
     <>
@@ -204,6 +208,12 @@ export function ProjectToolsTab({ project, onProjectChange }: ProjectToolsTabPro
           <div className="project-tools-group">
             <h4 className="project-tools-subtitle">npx commands</h4>
             <DecisionList rows={npxRows} empty="" />
+          </div>
+        )}
+        {planRows.length > 0 && (
+          <div className="project-tools-group">
+            <h4 className="project-tools-subtitle">Tools that plans in this folder may use</h4>
+            <DecisionList rows={planRows} empty="" />
           </div>
         )}
       </SettingsSection>

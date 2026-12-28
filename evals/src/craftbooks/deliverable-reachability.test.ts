@@ -128,6 +128,20 @@ describe('classifyDeliverableReachability', () => {
     }
   });
 
+  it('passes a file the contract declares or the request asks for by name', () => {
+    const graded = {
+      ...spec([{ path: 'docs/pagination.md' }, { path: 'results.csv' }]),
+      prompt: 'Document the API and leave me the outcome of each call in results.csv.',
+    };
+    expect(classifyDeliverableReachability(graded, book)?.verdict).toBe('unreachable');
+    const contracted = { ...graded, contractDeliverablePaths: ['docs/'] };
+    expect(classifyDeliverableReachability(contracted, book)).toBeNull();
+    expect(
+      classifyDeliverableReachability({ ...contracted, contractDeliverablePaths: ['./'] }, book)
+        ?.paths,
+    ).toEqual(['docs/pagination.md']);
+  });
+
   it('passes named children under a separately declared symbolic destination folder', () => {
     const dynamicBook = template([
       {

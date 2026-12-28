@@ -28,6 +28,8 @@ const ACTION_WORDS: Record<LookoutAction['kind'], string> = {
 function conditionWords(lookout: Lookout): string {
   const c = lookout.condition;
   switch (c.kind) {
+    case 'opportunities':
+      return 'new discussions worth reviewing';
     case 'motion':
       return 'anything moving';
     case 'subject':
@@ -57,6 +59,7 @@ const SUMMARY_LEAD: Record<Lookout['source']['kind'], string> = {
   camera: 'The camera’s model saw:',
   website: 'On the page:',
   repo: 'On GitHub:',
+  social: 'In Opportunities:',
 };
 
 function sentence(lookout: Lookout, cameraName: string): string {
@@ -114,7 +117,10 @@ function FiringFrame({ projectId, path }: { projectId: string; path: string }) {
  * Shown once the project has something a lookout can follow: a camera, a
  * website, or its pull requests.
  */
-export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
+export function ProjectLookoutsSection({
+  projectId,
+  participation,
+}: { projectId: string; participation?: boolean }) {
   const [data, setData] = useState<LookoutListResponse | null>(null);
   const [choices, setChoices] = useState<LookoutChoices | null>(null);
   const [editing, setEditing] = useState<'new' | string | null>(null);
@@ -137,6 +143,14 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
         websites: connectors.bindings
           .filter((b) => b.type === 'website')
           .map((b) => ({ id: b.id, name: b.displayName || 'Website' })),
+        social: participation
+          ? connectors.bindings
+              .filter((b) => b.type === 'bluesky-posts' || b.type === 'x-posts')
+              .map((b) => ({
+                id: b.id,
+                name: b.displayName || (b.type === 'x-posts' ? 'X' : 'Bluesky'),
+              }))
+          : [],
         repos: connectors.bindings
           .filter((b) => b.type === 'github-pulls')
           .map((b) => ({ id: b.id, name: b.displayName || 'Pull requests' })),
@@ -149,7 +163,7 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [projectId]);
+  }, [projectId, participation]);
 
   useEffect(() => {
     void refresh();
@@ -161,6 +175,7 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
         cameras: current?.cameras ?? [],
         websites: current?.websites ?? [],
         repos: current?.repos ?? [],
+        social: current?.social ?? [],
         mailAccounts: current?.mailAccounts ?? [],
         gezels: (g.gezels as Array<{ id: string; name: string }>).map((x) => ({
           id: x.id,
@@ -211,13 +226,17 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
 
   if (!data || !choices) return null;
   const canFollow =
-    choices.cameras.length > 0 || choices.websites.length > 0 || choices.repos.length > 0;
+    choices.cameras.length > 0 ||
+    choices.websites.length > 0 ||
+    choices.repos.length > 0 ||
+    !!choices.social?.length;
   if (!canFollow && data.lookouts.length === 0) return null;
 
   const cameraName = (id: string) =>
     choices.cameras.find((c) => c.id === id)?.name ??
     choices.websites.find((c) => c.id === id)?.name ??
     choices.repos.find((c) => c.id === id)?.name ??
+    choices.social?.find((c) => c.id === id)?.name ??
     'the camera';
   const nameOf = (id: string) => data.lookouts.find((l) => l.id === id)?.name ?? 'A lookout';
   const summaryLead = (lookoutId: string) =>
@@ -349,7 +368,9 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
         ? 'Tell Gezel what to watch for on a site, such as a page that changed, a new page or words that appear, and what to do then: play a sound, tell you, or have Gezel follow up.'
         : choices.repos.length > 0
           ? 'Tell Gezel what to do when a pull request opens or gets new commits: tell you, have someone on the crew look, or run a plan such as a review.'
-          : undefined;
+          : choices.social?.length
+            ? 'Get a local notification when an enabled search in Sources finds discussions to review.'
+            : undefined;
 
   return (
     <section

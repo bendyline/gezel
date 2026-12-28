@@ -258,11 +258,7 @@ export class RecordGoneError extends Error {
  * still advances and one unreachable page cannot hold up the rest.
  */
 export class RecordSkippedError extends Error {
-  constructor(
-    message: string,
-    /** Short machine-readable reason, for logs and tests. */
-    readonly reason = 'unchanged',
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = 'RecordSkippedError';
   }
@@ -384,6 +380,9 @@ export interface ConnectorBindingRef {
 
 /** What an adapter factory is handed to construct an adapter. */
 export interface AdapterDeps {
+  /** Real participation sync only. Checks, previews and write-back never discover. */
+  participation?: boolean;
+  onSocial?: (event: import('@bendyline/gezel').SocialDigest) => void;
   secrets: SecretStore;
   store: Store;
   /** Present for the `script` driver + script-normalize; injected at wire time. */

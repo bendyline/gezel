@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
@@ -1262,25 +1262,12 @@ function parseSums(text: string): Map<string, string> {
   return map;
 }
 
-// Big read buffer so hashing a multi-hundred-MB engine archive doesn't starve
-// inside the busy daemon event loop — a 64 KB stream yields to the loop ~100k
-// times and the hash queues behind chat/scheduler/index work. Engines is a
-// lower layer than models, so this mirrors models' MODEL_HASH_READ_BUFFER_BYTES
-// rather than importing it.
-async function readSentinel(
-  path: string,
-): Promise<{ signature: SignatureResult; archiveSha?: string }> {
+async function readSentinel(path: string): Promise<{ archiveSha?: string }> {
   try {
-    const j = JSON.parse(await readFile(path, 'utf8')) as {
-      signature?: SignatureResult;
-      archiveSha?: string;
-    };
-    return {
-      signature: j.signature ?? { status: 'unsupported' },
-      ...(j.archiveSha ? { archiveSha: j.archiveSha } : {}),
-    };
+    const { archiveSha } = JSON.parse(await readFile(path, 'utf8')) as { archiveSha?: string };
+    return archiveSha ? { archiveSha } : {};
   } catch {
-    return { signature: { status: 'unsupported' } };
+    return {};
   }
 }
 

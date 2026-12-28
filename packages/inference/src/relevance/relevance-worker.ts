@@ -8,8 +8,7 @@
  * Protocol (structured clone over the worker port):
  *   host → worker: { id, kind: 'warm', model }
  *                  { id, kind: 'score', model, query, passages, deadlineAt }
- *                  { id, kind: 'dispose' }
- *   worker → host: { id, ok: true }                         (warm, dispose)
+ *   worker → host: { id, ok: true }                         (warm)
  *                  { id, scores, partial, truncatedPassages, inferMs }
  *                  { id, expired: true }                     (deadline passed in the queue)
  *                  { id, error, fatal, retryable }
@@ -22,7 +21,6 @@ import { parentPort } from 'node:worker_threads';
 import { PipelineLoadError } from '../memory/embed-core.js';
 import {
   type ResolvedRelevanceModel,
-  disposeRelevanceModels,
   loadRelevanceModel,
   scoreRelevancePairs,
 } from './relevance-core.js';
@@ -39,8 +37,7 @@ type Request =
       query: string;
       passages: string[];
       deadlineAt?: number;
-    }
-  | { id: number; kind: 'dispose' };
+    };
 
 let queue: Promise<void> = Promise.resolve();
 
@@ -50,11 +47,6 @@ port.on('message', (msg: Request) => {
 
 async function handle(msg: Request): Promise<void> {
   try {
-    if (msg.kind === 'dispose') {
-      disposeRelevanceModels();
-      port.postMessage({ id: msg.id, ok: true });
-      return;
-    }
     if (msg.kind === 'warm') {
       await loadRelevanceModel(msg.model);
       port.postMessage({ id: msg.id, ok: true });

@@ -22,8 +22,6 @@ export interface EvalServiceDeps {
   mlxModels: EvalTargetDeps['mlxModels'];
   ds4Models: EvalTargetDeps['ds4Models'];
   history?: EvalHistorySink;
-  /** Test seam; production resolves the harness beside this module. */
-  harness?: () => EvalHarness | null;
 }
 
 /**
@@ -41,7 +39,7 @@ export class EvalService {
 
   constructor(deps: EvalServiceDeps) {
     this.runsDir = evalRunsDir(deps.home);
-    const harness = deps.harness ?? (() => this.resolveHarness());
+    const harness = () => this.harness();
     this.catalog = new EvalCatalogCache(harness);
     this.targets = new EvalTargets({
       home: deps.home,
@@ -65,15 +63,11 @@ export class EvalService {
   }
 
   harness(): EvalHarness | null {
-    return this.resolveHarness();
+    if (this.resolvedHarness === undefined) this.resolvedHarness = resolveEvalHarness();
+    return this.resolvedHarness;
   }
 
   async shutdown(): Promise<void> {
     await this.jobs.shutdown();
-  }
-
-  private resolveHarness(): EvalHarness | null {
-    if (this.resolvedHarness === undefined) this.resolvedHarness = resolveEvalHarness();
-    return this.resolvedHarness;
   }
 }

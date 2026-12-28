@@ -101,7 +101,7 @@ import {
   buildPortableInstructions,
   buildSystemModelInstructions,
 } from './portable-instructions.js';
-import { portableToolSurface } from './product-tools.js';
+import { type PortableCompute, portableToolSurface } from './product-tools.js';
 import {
   handlePortableProjectTypeRoute,
   portableProjectScriptTools,
@@ -175,7 +175,6 @@ type Turn = {
   state: 'waiting' | 'running';
   lane: Lane;
   job?: string;
-  providerId: TurnProviderId;
   taskOwned: boolean;
   pausedByApp?: boolean;
   /** Carries a question answer, whose seed must survive a turn that never ran. */
@@ -201,7 +200,6 @@ type Admission = {
   settle: () => void;
 };
 type PendingHandoff = {
-  sessionId: string;
   message: string;
   messageId: string;
   ancestors: string[];
@@ -235,6 +233,7 @@ function withNotice(notice: string | undefined, warnings: readonly string[]) {
 
 export class PortableProductService {
   private readonly documents: PortableDocumentTools | undefined;
+  private readonly compute: PortableCompute | undefined;
   private readonly audio?: PortableSpeechRoutes;
   private readonly vision?: PortableVision;
   /** Other devices' gezel servers this one paired with, for their models. */
@@ -409,6 +408,8 @@ export class PortableProductService {
     private readonly token: string,
     host: {
       documents?: PortableDocumentTools;
+      /** Engines for `calculate` and `run_sql`; omitted hosts do not offer them. */
+      compute?: PortableCompute;
       htmlPreview?: boolean;
       speech?: PortableSpeech;
       /** The host's bundled catalog project types; omitted hosts offer none. */
@@ -430,6 +431,7 @@ export class PortableProductService {
     this.pageLibrariesNote = pageLibrariesNote(pageLibraryLines);
     this.pageLibraryIds = [...new Set(pageLibraryLines.map((line) => line.library))];
     this.documents = host.documents;
+    this.compute = host.compute;
     this.vision = host.vision;
     this.remotes = new PortableRemoteServers(store, host.remote ?? null);
     if (host.speech)
@@ -1313,6 +1315,7 @@ export class PortableProductService {
         !!this.scripts,
         projectTools,
         !!this.documents,
+        !!this.compute,
       );
       // Only phones and tablets host this runtime, and every prompt token is
       // prefill time there — unless another device runs the model.
@@ -1493,7 +1496,6 @@ export class PortableProductService {
         state: 'waiting',
         lane: placement.lane ?? 'interactive',
         ...(placement.job ? { job: placement.job } : {}),
-        providerId,
         taskOwned,
         answered: !!answer,
         userDirected: origin === 'direct-user' || origin === 'question-answer',
@@ -1939,6 +1941,8 @@ export class PortableProductService {
             },
             actions: {
               documents: this.documents,
+              compute: this.compute,
+              signal: turn.abort.signal,
               userDirectedTurn: turn.userDirected,
               askQuestion: async (input) => {
                 const result = await this.store.askQuestion({
@@ -2538,7 +2542,6 @@ export class PortableProductService {
     // behind the handoff instead of racing it. It starts once the sender
     // settles, and stopping the sender does not recall it — as on desktop.
     this.pendingHandoffs.set(session.id, {
-      sessionId: session.id,
       message,
       messageId: user.id!,
       ancestors: [...turn.ancestors, gezelId],
@@ -2743,11 +2746,6 @@ export class PortableProductService {
     await this.pendingRecovery;
     if (dataResponse) return dataResponse;
     if (this.scripts) {
-      if (method === 'POST' && /\/scripts\/run$/.test(url.pathname)) {
-        this.assertNoConflict();
-        if (this.manualScript || this.scripts.isBusy())
-          throw new ProductError('Wait for the script to finish, or stop it first.', 409);
-      }
       const scriptResponse = await handlePortableScriptRoute(
         this.store,
         this.scripts,

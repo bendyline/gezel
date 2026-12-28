@@ -27,6 +27,7 @@
  * would over-fire on cloud models that legitimately recover.
  */
 
+import { ARTIFACT_WRITE_TOOLS } from '../../tools/step-kit.js';
 import type { Behavior, NudgeVerdict, TurnCtx } from '../types.js';
 
 const ACKNOWLEDGMENT_PATTERN =
@@ -110,13 +111,13 @@ function isSupersededByLaterSuccess(
     }
 
     // Surgical edit tools and full-file writes are interchangeable repair
-    // mechanisms only when both calls target the same workspace file.
-    if (
-      !WORKSPACE_FILE_MUTATION_TOOLS.has(failed.name) ||
-      !WORKSPACE_FILE_MUTATION_TOOLS.has(later.name)
-    ) {
-      return false;
-    }
+    // mechanisms only when both calls target the same file in the same drawer.
+    const inWorkspace =
+      WORKSPACE_FILE_MUTATION_TOOLS.has(failed.name) &&
+      WORKSPACE_FILE_MUTATION_TOOLS.has(later.name);
+    const inArtifacts =
+      ARTIFACT_WRITE_TOOLS.includes(failed.name) && ARTIFACT_WRITE_TOOLS.includes(later.name);
+    if (!inWorkspace && !inArtifacts) return false;
     const failedPath = normalizeWorkspacePath(failed.path);
     const laterPath = normalizeWorkspacePath(later.path);
     return failedPath !== null && laterPath !== null && failedPath === laterPath;

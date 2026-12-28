@@ -168,9 +168,13 @@ async function syncInstructionAbout(
   if (!resolved) return false;
   if (prov.about?.hash === resolved.hash) return false; // unchanged since last merge
 
-  await mergeInstructionIntoAbout(store, projectId, resolved).catch((err) =>
-    log.warn(`[import-sync] ${projectId}: about-merge failed: ${describe(err)}`),
-  );
+  try {
+    await mergeInstructionIntoAbout(store, projectId, resolved);
+  } catch (err) {
+    // Not recorded as merged, so the next scan tries again.
+    log.warn(`[import-sync] ${projectId}: about-merge failed: ${describe(err)}`);
+    return false;
+  }
   prov.about = { hash: resolved.hash, sourceFile: resolved.sourceFile };
   return true;
 }
@@ -238,8 +242,7 @@ async function mergeInstructionIntoAbout(
   projectId: string,
   resolved: { content: string; sourceFile: string; hash: string },
 ): Promise<void> {
-  const detail = await store.getProject(projectId).catch(() => null);
-  const current = detail?.about ?? '';
+  const current = (await store.readProjectDocToUpdate(projectId, 'about.md')) ?? '';
   const block = [
     ABOUT_BLOCK_START,
     `## Agent instructions (imported from ${resolved.sourceFile})`,

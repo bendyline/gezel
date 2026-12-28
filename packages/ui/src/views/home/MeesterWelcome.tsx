@@ -33,7 +33,7 @@ import { runtimeCapabilities } from '../../runtime-capabilities.js';
 import { openSettingsSection } from '../../settings-nav.js';
 import { IntroHandboekArticle } from './IntroHandboekArticle.js';
 import { MeesterFigure } from './MeesterFigure.js';
-import { greetingForHour } from './utils.js';
+import { givenMeesterName, greetingForHour } from './utils.js';
 
 /**
  * What the meester's conversation shows before the first message: the
@@ -128,10 +128,8 @@ function capitalize(text: string): string {
 
 /** "I'm Florian", or "I'm your meester" when names are hidden. */
 function introduce(meesterName: string): string {
-  const name = meesterName.trim();
-  return name && name.toLowerCase() !== 'meester' && name.toLowerCase() !== 'your meester'
-    ? `I'm ${name}`
-    : `I'm your meester`;
+  const name = givenMeesterName(meesterName);
+  return name ? `I'm ${name}` : `I'm your meester`;
 }
 
 export function MeesterWelcome({
@@ -143,7 +141,6 @@ export function MeesterWelcome({
   setup,
   justReady = false,
   helpers = [],
-  onShown,
   onBrowseForYou,
 }: {
   meesterName: string;
@@ -156,14 +153,9 @@ export function MeesterWelcome({
   /** The model landed during this visit. */
   justReady?: boolean;
   helpers?: readonly WelcomeHelper[];
-  /** The introduction is on screen. */
-  onShown?: () => void;
   /** Open New Task on its For you shelf, for picks no first project serves. */
   onBrowseForYou?: () => void;
 }) {
-  useEffect(() => {
-    onShown?.();
-  }, [onShown]);
   const showPoppetjes = useShowPoppetjes();
   const [tourOpen, setTourOpen] = useState(false);
   const greeting = greetingForHour(new Date().getHours());

@@ -40,25 +40,16 @@ export function changesBesideReleases({ commits, files }) {
   };
 }
 
-function defaultGit(cwd) {
-  return (args) => {
+/**
+ * @param {{ cwd: string, branch: string, log?: (message: string) => void }} input
+ * @returns {{ moved: number }}
+ */
+export function catchUpReleaseCommits({ cwd, branch, log = console.log }) {
+  const git = (args) => {
     const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
     if (result.error) throw result.error;
     return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
   };
-}
-
-/**
- * @param {{ cwd: string, branch: string, remote?: string, git?: (args: string[]) => { status: number | null, stdout: string, stderr: string }, log?: (message: string) => void }} input
- * @returns {{ moved: number }}
- */
-export function catchUpReleaseCommits({
-  cwd,
-  branch,
-  remote = 'origin',
-  git = defaultGit(cwd),
-  log = console.log,
-}) {
   const must = (args) => {
     const result = git(args);
     if (result.status !== 0) {
@@ -67,8 +58,8 @@ export function catchUpReleaseCommits({
     return result.stdout.trim();
   };
 
-  const tracking = `refs/remotes/${remote}/${branch}`;
-  must(['fetch', '--quiet', '--tags', remote, `+refs/heads/${branch}:${tracking}`]);
+  const tracking = `refs/remotes/origin/${branch}`;
+  must(['fetch', '--quiet', '--tags', 'origin', `+refs/heads/${branch}:${tracking}`]);
   const head = must(['rev-parse', 'HEAD']);
   const tip = must(['rev-parse', tracking]);
   if (head === tip) {

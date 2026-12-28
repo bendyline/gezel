@@ -23,6 +23,9 @@ Requires Node.js 24 or newer when used from Node.
 | `@bendyline/gezel-script-runtime/compile` | `compilePortableScript`, the sandboxed TypeScript transpile step |
 | `@bendyline/gezel-script-runtime/source` | Script diagnostics, craftbook script validation, and scaffolding |
 | `@bendyline/gezel-script-runtime/meta` | `parseScriptMeta`, script metadata parsing |
+| `@bendyline/gezel-script-runtime/compute` | One-off calculations and SQL queries that save nothing, on Node worker threads |
+| `@bendyline/gezel-script-runtime/web-compute` | `WebWorkerComputeHost`, the same for a browser or WebView |
+| `@bendyline/gezel-script-runtime/compute-web-worker` | The Web Worker that `web-compute` starts |
 
 ## Host integration
 

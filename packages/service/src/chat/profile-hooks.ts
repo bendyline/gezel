@@ -75,27 +75,6 @@ export function resolveContinuationBudget(state: ProfileHookState): number {
 }
 
 /**
- * Walk the `turnTimeoutMs` hooks on the resolved profile. Used to
- * let a behavior raise/lower the per-turn output-budget ceiling
- * without code changes (no shipped behavior uses this today; the
- * consumer exists so future per-model overrides land cleanly).
- * Returns `null` to signal "no behavior fired" — caller keeps its
- * provider-keyed default.
- */
-export function resolveProfileTurnTimeoutMs(state: ProfileHookState): number | null {
-  const profile = state.profile;
-  if (!profile) return null;
-  for (const entry of profile.behaviors) {
-    const hook = entry.behavior.turnTimeoutMs;
-    if (!hook) continue;
-    const ctx = modelCtxFromProfile(profile, state);
-    const value = hook(ctx, entry.config);
-    if (typeof value === 'number') return value;
-  }
-  return null;
-}
-
-/**
  * Build the {@link ModelCtx} every behavior hook expects from the
  * resolved profile + the live session state. Centralizing the
  * mapping here keeps every hook call site reading the same shape;

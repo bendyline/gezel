@@ -6,6 +6,8 @@ import type { PreviewSource } from '@bendyline/gezel';
  * but not a durable bearer that can sit in browser history for days. */
 export const DEFAULT_PREVIEW_CAPABILITY_TTL_MS = 10 * 60 * 1000;
 export const DEFAULT_PREVIEW_CAPABILITY_ABSOLUTE_TTL_MS = 2 * 60 * 60 * 1000;
+/** Oldest leases go first past this, so abandoned URLs cannot pile up. */
+const MAX_PREVIEW_CAPABILITIES = 2_048;
 
 interface PreviewCapabilityRecord {
   projectId: string;
@@ -23,7 +25,6 @@ export interface PreviewCapabilityScope {
 
 export interface MintedPreviewCapability {
   token: string;
-  entryPath: string;
   scopePath: string;
   expiresAt: string;
 }
@@ -36,7 +37,6 @@ export interface PreviewCapabilityStoreOptions {
   ttlMs?: number;
   absoluteTtlMs?: number;
   now?: () => number;
-  maxEntries?: number;
 }
 
 /**
@@ -53,21 +53,16 @@ export class PreviewCapabilityStore {
   private readonly ttlMs: number;
   private readonly absoluteTtlMs: number;
   private readonly now: () => number;
-  private readonly maxEntries: number;
 
   constructor(opts: PreviewCapabilityStoreOptions = {}) {
     this.ttlMs = opts.ttlMs ?? DEFAULT_PREVIEW_CAPABILITY_TTL_MS;
     this.absoluteTtlMs = opts.absoluteTtlMs ?? DEFAULT_PREVIEW_CAPABILITY_ABSOLUTE_TTL_MS;
     this.now = opts.now ?? Date.now;
-    this.maxEntries = opts.maxEntries ?? 2_048;
     if (!Number.isFinite(this.ttlMs) || this.ttlMs <= 0) {
       throw new Error('preview capability ttlMs must be positive');
     }
     if (!Number.isFinite(this.absoluteTtlMs) || this.absoluteTtlMs < this.ttlMs) {
       throw new Error('preview capability absoluteTtlMs must be at least ttlMs');
-    }
-    if (!Number.isInteger(this.maxEntries) || this.maxEntries <= 0) {
-      throw new Error('preview capability maxEntries must be a positive integer');
     }
   }
 
@@ -107,7 +102,6 @@ export class PreviewCapabilityStore {
     this.enforceEntryLimit();
     return {
       token,
-      entryPath: normalized,
       scopePath,
       expiresAt: new Date(idleExpiresAtMs).toISOString(),
     };
@@ -186,7 +180,7 @@ export class PreviewCapabilityStore {
   }
 
   private enforceEntryLimit(): void {
-    while (this.records.size > this.maxEntries) {
+    while (this.records.size > MAX_PREVIEW_CAPABILITIES) {
       let oldestKey: string | undefined;
       let oldestAt = Number.POSITIVE_INFINITY;
       for (const [key, record] of this.records) {

@@ -281,6 +281,7 @@ const RED_FLAGS: Array<{
 const FILE_WRITE_TOOLS = new Set([
   'write_file',
   'write_artifact',
+  'replace_in_artifact',
   'append_to_file',
   'writeFile',
   'appendToFile',

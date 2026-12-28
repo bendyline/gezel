@@ -14,9 +14,6 @@ import { api } from '../../api.js';
 const ACTIVE_POLL_MS = 5_000;
 const IDLE_POLL_MS = 30_000;
 
-/** Raised after an apply so any other surface showing this project refetches. */
-export const DIFFPACKS_CHANGED_EVENT = 'gezel:diffpacks-changed';
-
 export interface ApplyOutcome {
   ok: boolean;
   /** Paths that changed under the proposal; empty unless this was a drift refusal. */
@@ -63,15 +60,8 @@ export function useDiffpacks(projectId: string) {
       () => void refresh(),
       anyDrafting ? ACTIVE_POLL_MS : IDLE_POLL_MS,
     );
-    const onChanged = (e: Event) => {
-      if ((e as CustomEvent).detail?.projectId === projectId) void refresh();
-    };
-    window.addEventListener(DIFFPACKS_CHANGED_EVENT, onChanged);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener(DIFFPACKS_CHANGED_EVENT, onChanged);
-    };
-  }, [refresh, projectId, anyDrafting]);
+    return () => window.clearInterval(interval);
+  }, [refresh, anyDrafting]);
 
   /**
    * Apply a proposal, or the `paths` subset of it.
@@ -89,7 +79,6 @@ export function useDiffpacks(projectId: string) {
       try {
         const res = await api.applyDiffpack(projectId, packId, opts);
         await refresh();
-        window.dispatchEvent(new CustomEvent(DIFFPACKS_CHANGED_EVENT, { detail: { projectId } }));
         const failed = res.results.filter((r) => !r.ok);
         return {
           ok: res.ok,
@@ -145,8 +134,7 @@ export function useDiffpacks(projectId: string) {
  * Just "does this project have any proposals?", for the tab strip.
  *
  * Separate from {@link useDiffpacks} so mounting the project shell does not
- * start the review pane's 5-second poll on every project the user opens. One
- * fetch, plus a refetch when something applies or a new proposal lands.
+ * start the review pane's 5-second poll on every project the user opens.
  */
 export function useDiffpackCount(projectId: string): number {
   const [count, setCount] = useState(0);
@@ -163,17 +151,12 @@ export function useDiffpackCount(projectId: string): number {
         .catch(() => {});
     };
     load();
-    const onChanged = (e: Event) => {
-      if ((e as CustomEvent).detail?.projectId === projectId) load();
-    };
-    window.addEventListener(DIFFPACKS_CHANGED_EVENT, onChanged);
     // Slow heartbeat: a proposal appearing overnight should show up without
     // a reload, but this is a tab badge, not a live view.
     const interval = window.setInterval(load, IDLE_POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(interval);
-      window.removeEventListener(DIFFPACKS_CHANGED_EVENT, onChanged);
     };
   }, [projectId]);
 

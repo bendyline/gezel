@@ -137,6 +137,34 @@ describe('nestChildSessionThreads', () => {
     ]);
   });
 
+  it.each([
+    ['two', ['ada', 'boz']],
+    ['three', ['ada', 'boz', 'cleo']],
+  ])('shows %s chats that are each other’s parent once, oldest on top', (_name, ids) => {
+    // Each chat names the next one as its parent, and the last names the first.
+    const rows = ids.map((id, index) =>
+      row(id, `2026-08-01T10:0${index}:00Z`, ids[(index + 1) % ids.length]),
+    );
+    const nested = nestChildSessionThreads(
+      buildTimelineThreads<Msg, never, { id: string }, never>(rows),
+    );
+    expect(sessionOrder(nested.items)[0]).toBe('ada');
+    expect(sessionOrder(nested.items).sort()).toEqual([...ids].sort());
+    expect(nested.depthBySession.get('ada')).toBe(0);
+  });
+
+  it('keeps a child of a chat that is caught in a parent cycle', () => {
+    const nested = nestChildSessionThreads(
+      buildTimelineThreads<Msg, never, { id: string }, never>([
+        row('ada', '2026-08-01T10:00:00Z', 'boz'),
+        row('boz', '2026-08-01T10:01:00Z', 'ada'),
+        row('worker', '2026-08-01T10:02:00Z', 'boz'),
+      ]),
+    );
+    expect(sessionOrder(nested.items)).toEqual(['ada', 'boz', 'worker']);
+    expect(nested.depthBySession.get('worker')).toBe(2);
+  });
+
   it('leaves a child at top level when its parent is outside the loaded timeline', () => {
     const threads = buildTimelineThreads<Msg, never, { id: string }, never>([
       row('visible-child', '2026-08-01T10:01:00Z', 'not-loaded'),

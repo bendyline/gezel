@@ -85,7 +85,6 @@ export interface FileInspectorProps {
   onFixIssue?: (path: string, issue: BoekwachterIssue) => void;
   /** Bump to forget cached file context (the view rebuilt from a fresh index). */
   revision?: number;
-  className?: string;
 }
 
 /**
@@ -107,7 +106,6 @@ export function FileInspector({
   onFindingsChanged,
   onFixIssue,
   revision = 0,
-  className,
 }: FileInspectorProps) {
   const [file, setFile] = useState<FileState | null>(null);
   const [sourceReveal, setSourceReveal] = useState<SourceRevealRequest | null>(null);
@@ -411,10 +409,7 @@ export function FileInspector({
   const revealLine = (line: number) => setSourceReveal({ path, line });
 
   return (
-    <aside
-      className={`file-inspector filemap-fileview${className ? ` ${className}` : ''}`}
-      aria-label={`About ${name}`}
-    >
+    <aside className="file-inspector filemap-fileview" aria-label={`About ${name}`}>
       <header className="filemap-fileview-head">
         <div className="filemap-fileview-titlerow">
           <span className="filemap-fileview-name" title={path}>

@@ -35,7 +35,6 @@ export interface RenderAmbientDashboardOptions {
 }
 
 export interface RenderAmbientDashboardResult {
-  outputPath: string;
   width: number;
   height: number;
   /** Top-level block count of the parsed doc — the cell count. */
@@ -89,7 +88,6 @@ export const renderAmbientDashboard: AmbientDashboardRenderer = async (opts) => 
   }
 
   return {
-    outputPath: opts.outputPath,
     width: displayTarget?.width ?? result.width,
     height: displayTarget?.height ?? result.height,
     blocks,

@@ -35,12 +35,7 @@ vi.mock('../shared-chat-events.js', () => ({
 vi.mock('./GezelIcon.js', () => ({
   GezelIcon: ({ name }: { name: string }) => <span data-testid="gezel-icon" data-name={name} />,
 }));
-vi.mock('../views/tasks/NewTaskDialog.js', () => ({ NewTaskDialog: () => null }));
 vi.mock('./ProjectTimeline.js', () => ({ ProjectTimeline: () => <div data-testid="timeline" /> }));
-vi.mock('./TerminalComposer.js', () => ({
-  TerminalComposer: () => <div data-testid="terminal" />,
-  queueTerminalCommand: vi.fn(),
-}));
 vi.mock('./ChatReferences.js', () => ({
   ChatReferences: ({
     banner,

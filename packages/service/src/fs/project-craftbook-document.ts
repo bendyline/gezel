@@ -1,5 +1,5 @@
 /** Project books can use the same self-contained document as catalog books. */
-import { readFile, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type Craftbook,
@@ -12,6 +12,7 @@ import {
   serializeCraftbookDoc,
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { readFileIfPresent } from './state-file.js';
 
 export class InvalidProjectCraftbookError extends Error {
   constructor(id: string, errors: CraftbookDocError[]) {
@@ -27,13 +28,8 @@ export async function readProjectCraftbookDocument(
   version: string,
   options: { throwOnInvalid?: boolean } = {},
 ): Promise<Craftbook | null | undefined> {
-  let text: string;
-  try {
-    text = await readFile(join(versionDir, 'craftbook.json'), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  }
+  const text = await readFileIfPresent(join(versionDir, 'craftbook.json'));
+  if (text === null) return undefined;
   const invalid = (errors: CraftbookDocError[]): null => {
     if (options.throwOnInvalid) throw new InvalidProjectCraftbookError(id, errors);
     return null;

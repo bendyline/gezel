@@ -40,12 +40,9 @@ export function MeesterConversation({
   meesterIcon,
   meesterPoppetje,
   meesterIconOverride,
-  emptyPlaceholder,
   setup = null,
   justReady = false,
   helperGezelIds = [],
-  onTurnStarted,
-  onIntroductionShown,
   onAttentionChange,
 }: {
   meesterGezelId: string;
@@ -55,17 +52,12 @@ export function MeesterConversation({
   meesterIcon: string | null;
   meesterPoppetje: PoppetjeStruct | null;
   meesterIconOverride: boolean;
-  emptyPlaceholder?: string;
   /** First run: what the meester still needs before they can start. */
   setup?: WelcomeSetup | null;
   /** First run ended during this visit. */
   justReady?: boolean;
   /** The install-wide helpers (Klerk, Boekwachter) the welcome introduces. */
   helperGezelIds?: ReadonlyArray<string | undefined>;
-  /** The person sent a message from here. */
-  onTurnStarted?: () => void;
-  /** The meester's introduction fills the empty conversation. */
-  onIntroductionShown?: () => void;
   /** What in the conversation is waiting on the person; see ChatTimelineView. */
   onAttentionChange?: (attention: { failedTurn: boolean; latestReplyAt: string | null }) => void;
 }) {
@@ -219,7 +211,6 @@ export function MeesterConversation({
               onWorkspaceSeen={onWorkspaceSeen}
               onOpenReference={onOpenReference}
               onTaskReference={onTaskReference}
-              emptyPlaceholder={emptyPlaceholder}
               // The person reads the ask, the crew and the result here; the
               // workers' transcripts fold into one Working notes line.
               foldWorkingNotes
@@ -239,7 +230,6 @@ export function MeesterConversation({
                     setup={setup}
                     justReady={justReady}
                     helpers={helpers}
-                    onShown={onIntroductionShown}
                     onBrowseForYou={() => setBrowsingForYou(true)}
                   />
                 ) : undefined
@@ -286,9 +276,6 @@ export function MeesterConversation({
               // goes out when the model lands. Only in the meester's own
               // thread, where the welcome makes that promise.
               sendWhenReady={onMeesterThread && canQueueFirstRequest(setup)}
-              onTurnStateChange={(state) => {
-                if (state === 'streaming') onTurnStarted?.();
-              }}
               onToolActivity={onToolActivity}
               recentReferences={recentReferences}
               onOpenReference={onOpenReference}

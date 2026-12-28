@@ -126,7 +126,6 @@ export class DiffpackManager {
       taskRef: string;
       gezelId?: string;
       gezelName?: string;
-      windowKey?: string;
     },
   ): Promise<DiffpackRecord> {
     return this.mutate(projectId, async (packs) => {
@@ -142,7 +141,6 @@ export class DiffpackManager {
         taskRef: init.taskRef,
         ...(init.gezelId ? { gezelId: init.gezelId } : {}),
         ...(init.gezelName ? { gezelName: init.gezelName } : {}),
-        ...(init.windowKey ? { windowKey: init.windowKey } : {}),
         files: [],
         notesPath: `diffpacks/${packId}/notes.md`,
         manifestPath: `diffpacks/${packId}/manifest.json`,
@@ -222,7 +220,7 @@ export class DiffpackManager {
     for (const path of drafted) {
       const after = await this.drafts.read(projectId, packId, path);
       if (after === null) continue;
-      const before = await this.deps.store.readProjectWorkspaceFile(projectId, path);
+      const before = await this.drafts.readWorkspace(projectId, path);
       if (before === after) continue;
       const result = buildWorkspaceEditResult(path, before ?? '', after);
       index += 1;
@@ -241,7 +239,7 @@ export class DiffpackManager {
     }
 
     for (const path of deletions) {
-      const before = await this.deps.store.readProjectWorkspaceFile(projectId, path);
+      const before = await this.drafts.readWorkspace(projectId, path);
       if (before === null) continue;
       files.push({
         path,
@@ -377,6 +375,15 @@ export class DiffpackManager {
     if (record.status !== 'drafting') return out;
     const task = await this.deps.tasks.getByRef?.(record.taskRef).catch(() => null);
     if (!task) return out;
+    if (task.status === 'complete') {
+      // The task finished and its proposal was never sealed: a drafted file
+      // would not open at that moment, or the daemon stopped in between.
+      const sealed = await this.seal(projectId, record.packId).catch((err) => {
+        log.warn(`[diffpack] seal failed for ${record.packId}: ${String(err)}`);
+        return record;
+      });
+      if (sealed.status !== 'drafting') return this.enrich(projectId, sealed, siblings);
+    }
     out.taskStatus = task.status;
     if (task.status === 'paused') out.needsAttention = true;
     return out;
@@ -581,10 +588,11 @@ export class DiffpackManager {
         : { ok: true, results: [] as Array<{ path: string; ok: boolean; error?: string }> };
 
     const applied = { ok: outcome.ok, results: [...outcome.results] };
-    const run = async (path: string, act: () => Promise<void>): Promise<void> => {
+    const run = async (path: string, act: () => Promise<void>): Promise<boolean> => {
       try {
         await act();
         applied.results.push({ path, ok: true });
+        return true;
       } catch (err) {
         applied.ok = false;
         applied.results.push({
@@ -592,6 +600,7 @@ export class DiffpackManager {
           ok: false,
           error: err instanceof Error ? err.message : String(err),
         });
+        return false;
       }
     };
     if (outcome.ok) {
@@ -603,16 +612,36 @@ export class DiffpackManager {
           }),
         );
       }
-      for (const path of deletions) {
-        await run(path, () =>
-          this.deps.store.rmProjectWorkspacePath(projectId, path, { userInitiated: true }),
+      const remove = (path: string) =>
+        this.deps.store.rmProjectWorkspacePath(projectId, path, { userInitiated: true });
+      // A file that is also copied or moved is still needed by that operation,
+      // so its deletion waits until the operation has succeeded. Deleted first,
+      // the file was gone and there was nothing left to copy.
+      const usersOf = (path: string) =>
+        operations.filter(
+          (op) => op.from === path || (op.change === 'copy' && path.startsWith(`${op.from}/`)),
         );
+      for (const path of deletions) {
+        if (usersOf(path).length === 0) await run(path, () => remove(path));
       }
       // In the order drafted, after every edit, and never over an existing
       // file, whatever `allowDrifted` says: drift there means someone put a
       // file where this one would land.
+      const failedOperations = new Set<DiffpackFile>();
       for (const op of operations) {
-        await run(op.path, () => this.applyOperation(projectId, op));
+        const ok = await run(op.path, () => this.applyOperation(projectId, op));
+        if (!ok) failedOperations.add(op);
+      }
+      for (const path of deletions) {
+        const users = usersOf(path);
+        if (users.length === 0) continue;
+        await run(path, async () => {
+          const failed = users.find((op) => failedOperations.has(op));
+          if (failed) {
+            throw new Error(`kept, because the ${failed.change} to ${failed.path} did not finish`);
+          }
+          await remove(path);
+        });
       }
     } else {
       for (const path of [
@@ -871,5 +900,3 @@ export function slugify(path: string): string {
       .slice(0, 48) || 'file'
   );
 }
-
-export type { DiffpackStatus };

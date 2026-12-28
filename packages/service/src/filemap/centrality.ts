@@ -10,16 +10,10 @@
  * no cache, no invalidation surface.
  */
 
-export interface CentralityOptions {
-  damping?: number;
-  maxIter?: number;
-  /** L1 convergence threshold per node. */
-  tolerance?: number;
-}
-
-const DEFAULT_DAMPING = 0.85;
-const DEFAULT_MAX_ITER = 60;
-const DEFAULT_TOLERANCE = 1e-9;
+const DAMPING = 0.85;
+const MAX_ITER = 60;
+/** L1 convergence threshold per node. */
+const TOLERANCE = 1e-9;
 
 /**
  * PageRank, max-normalized to [0, 1] so the top hub is always 1.0 and the
@@ -28,12 +22,7 @@ const DEFAULT_TOLERANCE = 1e-9;
 export function computeImportance(
   paths: readonly string[],
   edges: readonly { src: string; dst: string }[],
-  opts: CentralityOptions = {},
 ): Map<string, number> {
-  const damping = opts.damping ?? DEFAULT_DAMPING;
-  const maxIter = opts.maxIter ?? DEFAULT_MAX_ITER;
-  const tolerance = opts.tolerance ?? DEFAULT_TOLERANCE;
-
   const sorted = [...paths].sort();
   const n = sorted.length;
   const out = new Map<string, number>();
@@ -70,20 +59,20 @@ export function computeImportance(
 
   let rank = new Float64Array(n).fill(1 / n);
   let next = new Float64Array(n);
-  const teleport = (1 - damping) / n;
+  const teleport = (1 - DAMPING) / n;
 
-  for (let iter = 0; iter < maxIter; iter++) {
+  for (let iter = 0; iter < MAX_ITER; iter++) {
     // Dangling nodes (out-degree 0) redistribute their mass uniformly —
     // without this, rank leaks and hubs under-score.
     let danglingMass = 0;
     for (let i = 0; i < n; i++) {
       if (outDegree[i] === 0) danglingMass += rank[i]!;
     }
-    const base = teleport + (damping * danglingMass) / n;
+    const base = teleport + (DAMPING * danglingMass) / n;
     next.fill(base);
     for (let e = 0; e < srcIdx.length; e++) {
       const s = srcIdx[e]!;
-      next[dstIdx[e]!]! += (damping * rank[s]!) / outDegree[s]!;
+      next[dstIdx[e]!]! += (DAMPING * rank[s]!) / outDegree[s]!;
     }
 
     let delta = 0;
@@ -91,7 +80,7 @@ export function computeImportance(
     const tmp = rank;
     rank = next;
     next = tmp;
-    if (delta < tolerance * n) break;
+    if (delta < TOLERANCE * n) break;
   }
 
   let maxRank = 0;

@@ -1,10 +1,14 @@
+import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { resetSuspendClockForTests, startSuspendMonitor } from '@bendyline/gezel';
 import { SessionResumeError } from '@bendyline/gezel-inference/internal/providers/types';
 import type { ToolCallEvent, TurnUsage } from '@bendyline/gezel-inference/internal/providers/types';
 import type { SessionOpts } from '@bendyline/gezel-inference/internal/providers/types';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClaudeReasoningEffort } from './reasoning.js';
 import { ClaudeWorker, type WorkerTurnHooks, claudeSupportsSettingSources } from './worker.js';
 
@@ -15,7 +19,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(dir, { recursive: true, force: true });
+  // A killed fake CLI can still be exiting, and Windows keeps its folder busy until it has.
+  await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
 });
 
 /**
@@ -349,6 +354,93 @@ describe('ClaudeWorker — failure paths', () => {
     expect(worker.claudeSessionId()).toBeNull();
   });
 
+  it('throws SessionResumeError when the CLI answers a dead --resume id with a failed result', async () => {
+    const binPath = await makeFakeClaude({
+      sessionId: 'dead-id',
+      turns: [
+        [
+          {
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            duration_ms: 0,
+            usage: { input_tokens: 0, output_tokens: 0 },
+            session_id: 'dead-id',
+            errors: ['No conversation found with session ID: dead-id'],
+          },
+        ],
+      ],
+    });
+    const worker = buildWorker({ binPath, initialResumeId: 'dead-id' });
+    await worker.start();
+    await expect(worker.sendTurn('hi', makeNoopHooks().hooks)).rejects.toBeInstanceOf(
+      SessionResumeError,
+    );
+    expect(worker.claudeSessionId()).toBeNull();
+    expect(worker.isAlive()).toBe(false);
+  });
+
+  it('says what went wrong when a run fails without a reply', async () => {
+    const binPath = await makeFakeClaude({
+      sessionId: 'cli-sess-failed',
+      turns: [
+        [
+          {
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            duration_ms: 0,
+            errors: ['The model is overloaded'],
+          },
+        ],
+      ],
+    });
+    const worker = buildWorker({ binPath });
+    await worker.start();
+    await expect(worker.sendTurn('hi', makeNoopHooks().hooks)).rejects.toThrow(
+      'The model is overloaded',
+    );
+    await worker.shutdown();
+  });
+
+  it('does not count the time the computer slept against a turn', async () => {
+    vi.useFakeTimers();
+    resetSuspendClockForTests();
+    startSuspendMonitor();
+    try {
+      const child = Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(),
+      });
+      const worker = new ClaudeWorker({
+        binaryPath: 'claude',
+        model: 'sonnet',
+        permissionMode: 'acceptEdits',
+        systemMessage: 'Test',
+        context: { sessionId: 's-1', gezelId: 'g-1', projectId: 'p-1', cwd: dir },
+        runtimeDir: join(dir, 'runtime'),
+        manageRuntimeFiles: false,
+        spawnImpl: (() => child) as never,
+      });
+      await worker.start();
+      const turn = worker.sendTurn('hi', makeNoopHooks().hooks, { timeoutMs: 60_000 });
+      const failure = turn.catch((err: Error) => err.message);
+
+      await vi.advanceTimersByTimeAsync(20_000);
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(child.kill).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await failure).toContain('turn timed out after 60s');
+    } finally {
+      resetSuspendClockForTests();
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects pending turn and fires onCrash when the child dies mid-conversation', async () => {
     const binPath = await makeFakeClaude({
       sessionId: 'cli-sess-crash',
@@ -597,6 +689,33 @@ describe('ClaudeWorker — system prompt delivery', () => {
     } finally {
       await worker.shutdown();
     }
+  });
+
+  it('leaves the MCP config to the worker that replaced it', async () => {
+    const binPath = await makeFakeClaude({ sessionId: 'cli-sess-1', turns: [] });
+    let configPath = '';
+    const spawnWorker = () =>
+      buildCapturingWorker({
+        binPath,
+        systemMessage: 'Test',
+        manageRuntimeFiles: true,
+        sessionId: 'sess-replaced',
+        capture: (args) => {
+          configPath = args[args.indexOf('--mcp-config') + 1]!;
+        },
+        extraMcpServers: [{ id: 'local', command: 'node', args: ['server.js'], env: {} }],
+      });
+    const stopped = spawnWorker();
+    await stopped.start();
+    const replacement = spawnWorker();
+    await replacement.start();
+
+    await stopped.shutdown();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(readFile(configPath, 'utf8')).resolves.toContain('server.js');
+
+    await replacement.shutdown();
+    await expect.poll(() => existsSync(configPath)).toBe(false);
   });
 
   it("passes reasoning effort through Claude Code's supported environment variable", async () => {

@@ -20,8 +20,6 @@ export interface ScaleWorld {
   otherProjectId: string;
   /** A session in the big project that holds no seeded history, for streaming into. */
   streamSessionId: string;
-  /** The gezel that owns `streamSessionId`. */
-  streamGezelId: string;
   messageCount: number;
   projectCount: number;
   gezelCount: number;
@@ -167,7 +165,6 @@ export async function seedScale(
     bigProjectId,
     otherProjectId: projectIds[0]!,
     streamSessionId: stream.id,
-    streamGezelId: world.gezelIds.ada,
     messageCount,
     projectCount: projectIds.length + 2,
     gezelCount: gezelIds.length,

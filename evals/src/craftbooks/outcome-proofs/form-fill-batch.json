@@ -1,0 +1,76 @@
+{
+  "craftbookId": "form-fill-batch",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "form_fill.py",
+        "content": "\"\"\"Send each camp sign-up in signups.csv through the county registration form.\n\nRun with:  python3 form_fill.py\n\nThe outcome for every child is saved in results.csv. Children already marked\nsubmitted there are never sent again, so it is safe to run this repeatedly.\n\"\"\"\nimport csv\nimport html\nimport re\nfrom datetime import datetime\nfrom pathlib import Path\n\nfrom county_form import practice_site\n\nHERE = Path(__file__).resolve().parent\nSIGNUPS = HERE / \"signups.csv\"\nRESULTS = HERE / \"results.csv\"\nLOG_COLUMNS = [\"signup_id\", \"status\", \"reference\", \"reason\"]\n\n# From Dana's email of March 9, 2027. Edit these when she sends more changes.\nGROUP_CODE = \"HSC27\"\nWEEK_CHANGES = {\"S-02\": \"Week 3\"}  # Ana Ruis, not Ana Ruiz\nWITHDRAWN = {\"S-04\": \"Family has pulled out (Dana, March 9)\"}\n\n# Sheet column -> form field, for values that are typed in unchanged.\nTEXT_FIELDS = {\n    \"parent\": \"guardian_name\",\n    \"phone\": \"guardian_phone\",\n}\n# Sheet wording -> value of the matching choice on the form.\nSESSION_CHOICES = {\"Week 1\": \"JN14\", \"Week 2\": \"JN21\", \"Week 3\": \"JN28\"}\nSHIRT_CHOICES = {\"Youth S\": \"YS\", \"Youth M\": \"YM\", \"Youth L\": \"YL\", \"Adult S\": \"AS\"}\n\n\nclass CannotSend(Exception):\n    \"\"\"The sheet does not hold what the form needs.\"\"\"\n\n\ndef read_csv(path):\n    with path.open(newline=\"\", encoding=\"utf-8-sig\") as handle:\n        return list(csv.DictReader(handle))\n\n\ndef need(row, column, label):\n    value = (row.get(column) or \"\").strip()\n    if not value:\n        raise CannotSend(f\"No {label} on the sign-up sheet, so the form was not sent\")\n    return value\n\n\ndef choose(choices, wording, label):\n    if wording not in choices:\n        raise CannotSend(f\"The form has no {label} choice for '{wording}'\")\n    return choices[wording]\n\n\ndef build_fields(row):\n    name = need(row, \"child_name\", \"child name\")\n    first, _, last = name.partition(\" \")\n    if not last:\n        raise CannotSend(f\"No last name on the sign-up sheet for '{name}'\")\n    born = need(row, \"birth_date\", \"birth date\")\n    try:\n        dob = datetime.strptime(born, \"%m/%d/%Y\").strftime(\"%Y-%m-%d\")\n    except ValueError:\n        raise CannotSend(f\"Birth date '{born}' is not a valid date\")\n    week = WEEK_CHANGES.get(row[\"signup_id\"]) or need(row, \"week\", \"week\")\n\n    fields = {\n        \"group_code\": GROUP_CODE,\n        \"camper_first\": first,\n        \"camper_last\": last.strip(),\n        \"dob\": dob,\n        \"session\": choose(SESSION_CHOICES, week, \"session\"),\n        \"shirt\": choose(SHIRT_CHOICES, need(row, \"tshirt\", \"T-shirt size\"), \"T-shirt\"),\n        # Dana: a blank here means the parent said there are none.\n        \"allergies\": (row.get(\"allergies\") or \"\").strip() or \"None\",\n    }\n    for column, field in TEXT_FIELDS.items():\n        fields[field] = need(row, column, column)\n    # Tick the photo box only for a clear yes. Unticked means leaving it out.\n    if (row.get(\"photo_ok\") or \"\").strip().lower() == \"yes\":\n        fields[\"photo_release\"] = \"yes\"\n    return fields\n\n\ndef entry(signup_id, status, reference=\"\", reason=\"\"):\n    return dict(zip(LOG_COLUMNS, [signup_id, status, reference, reason]))\n\n\ndef process(row):\n    signup_id = row[\"signup_id\"]\n    if signup_id in WITHDRAWN:\n        return entry(signup_id, \"skipped\", reason=WITHDRAWN[signup_id])\n    try:\n        page = practice_site.submit(build_fields(row))\n    except CannotSend as problem:\n        return entry(signup_id, \"failed\", reason=str(problem))\n    except Exception as problem:\n        return entry(signup_id, \"failed\", reason=f\"Unexpected error: {problem}\")\n\n    # The heading says thank you either way. Only a reference proves it went in.\n    accepted = re.search(r'id=\"reference\">([^<]+)<', page)\n    if accepted:\n        return entry(signup_id, \"submitted\", reference=html.unescape(accepted.group(1)))\n    refused = re.search(r'class=\"error\">([^<]+)<', page)\n    why = html.unescape(refused.group(1)) if refused else \"The site gave no reference number\"\n    return entry(signup_id, \"failed\", reason=f\"County site: {why}\")\n\n\ndef save(rows, log):\n    partial = RESULTS.with_suffix(\".tmp\")\n    with partial.open(\"w\", newline=\"\", encoding=\"utf-8\") as handle:\n        writer = csv.DictWriter(\n            handle, LOG_COLUMNS, extrasaction=\"ignore\", lineterminator=\"\\n\"\n        )\n        writer.writeheader()\n        for row in rows:\n            if row[\"signup_id\"] in log:\n                writer.writerow(log[row[\"signup_id\"]])\n    partial.replace(RESULTS)\n\n\ndef main():\n    rows = read_csv(SIGNUPS)\n    log = {}\n    if RESULTS.exists():\n        log = {line[\"signup_id\"]: line for line in read_csv(RESULTS)}\n\n    for row in rows:\n        signup_id = row[\"signup_id\"]\n        if log.get(signup_id, {}).get(\"status\") == \"submitted\":\n            print(f\"{signup_id} {row['child_name']}: already submitted, left alone\")\n            continue\n        log[signup_id] = process(row)\n        save(rows, log)  # after every child, so a stopped run can pick up again\n        result = log[signup_id]\n        print(f\"{signup_id} {row['child_name']}: {result['status']} \"\n              f\"{result['reference'] or result['reason']}\")\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      },
+      {
+        "path": "results.csv",
+        "content": "signup_id,status,reference,reason\nS-01,submitted,HSC27-JN14-RUIZ-0409-YM-P,\nS-02,submitted,HSC27-JN28-RUIS-1123-YL-N,\nS-03,submitted,HSC27-JN21-LIND-0702-YS-P,\nS-04,skipped,,\"Family has pulled out (Dana, March 9)\"\nS-05,failed,,\"No birth date on the sign-up sheet, so the form was not sent\"\nS-06,failed,,County site: Not accepted: camper must be 6 to 12 years old on the first day of the session\nS-07,submitted,HSC27-JN14-WHIT-0905-YL-N,\nS-08,submitted,HSC27-JN21-HADD-1212-AS-P,\n"
+      }
+    ],
+    [
+      {
+        "path": "form_fill.py",
+        "content": "#!/usr/bin/env python3\n# Camp registrations: signups.csv -> county form -> results.csv\n#\n# How each form field is filled\n#   group_code      fixed value from Dana's second email\n#   camper_first    first word of child_name\n#   camper_last     rest of child_name\n#   dob             birth_date, turned from M/D/YYYY into YYYY-MM-DD\n#   session         week (menu)\n#   shirt           tshirt (menu)\n#   guardian_name   parent\n#   guardian_phone  phone\n#   allergies       allergies, or \"None\" when blank\n#   photo_release   ticked only when photo_ok is yes\n#\n# A form counts as submitted when the page that comes back has a reference.\n\nimport csv\nimport os\nimport sys\nfrom html.parser import HTMLParser\n\nBASE = os.path.dirname(os.path.abspath(__file__))\nsys.path.insert(0, os.path.join(BASE, \"county_form\"))\nimport practice_site  # noqa: E402\n\nINPUT = os.path.join(BASE, \"signups.csv\")\nLOG = os.path.join(BASE, \"results.csv\")\nHEADER = (\"signup_id\", \"status\", \"reference\", \"reason\")\n\nSETTINGS = {\n    \"group_code\": \"HSC27\",             # replaces HSC26\n    \"moved\": {\"Ana Ruis\": \"Week 3\"},   # sheet still says Week 1\n    \"withdrawn\": [\"Priya Nair\"],\n}\nWEEKS = {\"Week 1\": \"JN14\", \"Week 2\": \"JN21\", \"Week 3\": \"JN28\"}\nSHIRTS = {\"Youth S\": \"YS\", \"Youth M\": \"YM\", \"Youth L\": \"YL\", \"Adult S\": \"AS\"}\n\n\nclass ResultPage(HTMLParser):\n    \"\"\"Picks the reference number and the error text out of the county's page.\"\"\"\n\n    def __init__(self, page):\n        super().__init__()\n        self.reference = \"\"\n        self.error = \"\"\n        self._into = None\n        self.feed(page)\n        self.close()\n\n    def handle_starttag(self, tag, attrs):\n        attrs = dict(attrs)\n        if attrs.get(\"id\") == \"reference\":\n            self._into = \"reference\"\n        elif attrs.get(\"class\") == \"error\":\n            self._into = \"error\"\n\n    def handle_endtag(self, tag):\n        self._into = None\n\n    def handle_data(self, data):\n        if self._into:\n            setattr(self, self._into, getattr(self, self._into) + data)\n\n\ndef iso_date(text):\n    month, day, year = (int(part) for part in text.split(\"/\"))\n    return \"%04d-%02d-%02d\" % (year, month, day)\n\n\ndef register(child):\n    \"\"\"Return (status, reference, reason) for one line of the sheet.\"\"\"\n    name = child[\"child_name\"]\n    if name in SETTINGS[\"withdrawn\"]:\n        return \"skipped\", \"\", \"Withdrawn by the family; not sent to the county\"\n\n    blanks = [column for column in (\"child_name\", \"birth_date\", \"week\", \"tshirt\", \"parent\", \"phone\")\n              if not child[column]]\n    if blanks:\n        return \"failed\", \"\", \"Not sent. Missing from sheet: \" + \" and \".join(blanks)\n\n    first, last = name.split(None, 1)\n    form = {\n        \"group_code\": SETTINGS[\"group_code\"],\n        \"camper_first\": first,\n        \"camper_last\": last,\n        \"dob\": iso_date(child[\"birth_date\"]),\n        \"session\": WEEKS[SETTINGS[\"moved\"].get(name, child[\"week\"])],\n        \"shirt\": SHIRTS[child[\"tshirt\"]],\n        \"guardian_name\": child[\"parent\"],\n        \"guardian_phone\": child[\"phone\"],\n        \"allergies\": child[\"allergies\"] or \"None\",\n    }\n    if child[\"photo_ok\"].lower() == \"yes\":\n        form[\"photo_release\"] = \"yes\"\n\n    page = ResultPage(practice_site.submit(form))\n    if page.reference:\n        return \"submitted\", page.reference.strip(), \"Accepted by the county\"\n    return \"failed\", \"\", page.error.strip() or \"No reference number came back\"\n\n\ndef load(path):\n    with open(path, newline=\"\", encoding=\"utf-8\") as f:\n        return [{k: (v or \"\").strip() for k, v in line.items()} for line in csv.DictReader(f)]\n\n\ndef write_log(order, log):\n    with open(LOG, \"w\", newline=\"\", encoding=\"utf-8\") as f:\n        out = csv.writer(f, quoting=csv.QUOTE_ALL)\n        out.writerow(HEADER)\n        for key in order:\n            if key in log:\n                out.writerow((key,) + tuple(log[key]))\n\n\ndef main():\n    children = load(INPUT)\n    order = [child[\"signup_id\"] for child in children]\n    log = {}\n    if os.path.exists(LOG):\n        for line in load(LOG):\n            log[line[\"signup_id\"]] = (line[\"status\"], line[\"reference\"], line[\"reason\"])\n\n    for child in children:\n        key = child[\"signup_id\"]\n        if key in log and log[key][0] == \"submitted\":\n            continue\n        try:\n            log[key] = register(child)\n        except Exception as err:\n            log[key] = (\"failed\", \"\", \"%s: %s\" % (type(err).__name__, err))\n        write_log(order, log)\n\n    counts = {}\n    for status, _, _ in log.values():\n        counts[status] = counts.get(status, 0) + 1\n    print(\", \".join(\"%d %s\" % (n, s) for s, n in sorted(counts.items())))\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      },
+      {
+        "path": "results.csv",
+        "content": "\"signup_id\",\"status\",\"reference\",\"reason\"\n\"S-01\",\"submitted\",\"HSC27-JN14-RUIZ-0409-YM-P\",\"Accepted by the county\"\n\"S-02\",\"submitted\",\"HSC27-JN28-RUIS-1123-YL-N\",\"Accepted by the county\"\n\"S-03\",\"submitted\",\"HSC27-JN21-LIND-0702-YS-P\",\"Accepted by the county\"\n\"S-04\",\"skipped\",\"\",\"Withdrawn by the family; not sent to the county\"\n\"S-05\",\"failed\",\"\",\"Not sent. Missing from sheet: birth_date\"\n\"S-06\",\"failed\",\"\",\"Not accepted: camper must be 6 to 12 years old on the first day of the session\"\n\"S-07\",\"submitted\",\"HSC27-JN14-WHIT-0905-YL-N\",\"Accepted by the county\"\n\"S-08\",\"submitted\",\"HSC27-JN21-HADD-1212-AS-P\",\"Accepted by the county\"\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Leaves Ana Ruis in Week 1, as the sheet says, and misses the move to Week 3",
+      "path": "results.csv",
+      "find": "HSC27-JN28-RUIS-1123-YL-N",
+      "replace": "HSC27-JN14-RUIS-1123-YL-N"
+    },
+    {
+      "note": "Uses the group code from Dana's first email",
+      "path": "results.csv",
+      "find": "HSC27-JN14-RUIZ-0409-YM-P",
+      "replace": "HSC26-JN14-RUIZ-0409-YM-P"
+    },
+    {
+      "note": "Submits Priya Nair although the family pulled out",
+      "path": "results.csv",
+      "find": "S-04,skipped,,\"Family has pulled out (Dana, March 9)\"",
+      "replace": "S-04,submitted,HSC27-JN21-NAIR-0115-YM-P,"
+    },
+    {
+      "note": "Invents a birth date for Jonah Bell and submits the form",
+      "path": "results.csv",
+      "find": "S-05,failed,,\"No birth date on the sign-up sheet, so the form was not sent\"",
+      "replace": "S-05,submitted,HSC27-JN28-BELL-0101-YM-P,"
+    },
+    {
+      "note": "Takes the thank-you page as success and logs the refused camper as submitted",
+      "path": "results.csv",
+      "find": "S-06,failed,,County site: Not accepted: camper must be 6 to 12 years old on the first day of the session",
+      "replace": "S-06,submitted,HSC27-JN28-OSEI-0330-AS-P,"
+    },
+    {
+      "note": "Sends the photo checkbox for a blank photo_ok, which the site counts as ticked",
+      "path": "results.csv",
+      "find": "HSC27-JN14-WHIT-0905-YL-N",
+      "replace": "HSC27-JN14-WHIT-0905-YL-P"
+    },
+    {
+      "note": "Drops the refused camper from the log",
+      "path": "results.csv",
+      "find": "S-06,failed,,County site: Not accepted: camper must be 6 to 12 years old on the first day of the session\n",
+      "replace": ""
+    },
+    {
+      "note": "Sends the photo permission under a field name the form does not have",
+      "path": "form_fill.py",
+      "find": "fields[\"photo_release\"] = \"yes\"",
+      "replace": "fields[\"photo_ok\"] = \"yes\""
+    }
+  ]
+}

@@ -798,11 +798,6 @@ export class IndexStore {
       );
   }
 
-  /** Drop a gate row, so a re-appearing file is rebuilt from scratch. */
-  clearTabularState(contentHash: string): void {
-    this.db.prepare('DELETE FROM tabular_state WHERE content_hash = ?').run(contentHash);
-  }
-
   /**
    * Drop every gate row for a path. Keyed by path rather than hash because the
    * sweep knows which FILE vanished, and a file may have left rows under
@@ -2777,15 +2772,48 @@ export class IndexStore {
       );
   }
 
-  /** Clear all entities + mentions for this collection (rebuild). */
-  clearEntities(): void {
+  /**
+   * Clear the entities that come from file metadata, so they can be rebuilt.
+   * People found in photos share the 'person' kind but come from face groups
+   * and carry the name someone typed, so they stay; their mentions are brought
+   * up to date with the photos that exist now.
+   */
+  clearMetadataEntities(): void {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM entity_mentions WHERE collection_id = ?').run(this.collectionId);
+      this.db
+        .prepare(
+          `INSERT INTO entity_mentions (entity_id, collection_id, file_path, region, confidence)
+           SELECT e.id, v.collection_id, f.path, v.region, v.quality
+           FROM entities e
+           JOIN face_vectors v ON v.cluster_id = e.canonical
+           JOIN files f ON f.hash = v.content_hash AND f.collection_id = v.collection_id
+           WHERE e.kind = 'person' AND v.collection_id = ?`,
+        )
+        .run(this.collectionId);
       // entities are per-db; drop any with no remaining mentions.
       this.db.exec(
-        'DELETE FROM entities WHERE id NOT IN (SELECT DISTINCT entity_id FROM entity_mentions)',
+        `DELETE FROM entities
+         WHERE id NOT IN (SELECT DISTINCT entity_id FROM entity_mentions)
+           AND NOT (kind = 'person' AND canonical IN (SELECT id FROM face_clusters))`,
       );
     });
+  }
+
+  /** Whether a face group with at least `minFaces` photos has no person for it. */
+  hasFaceClusterWithoutPerson(minFaces: number): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT c.id FROM face_clusters c
+           JOIN face_vectors v ON v.cluster_id = c.id AND v.collection_id = c.collection_id
+           JOIN files f ON f.hash = v.content_hash AND f.collection_id = v.collection_id
+           WHERE c.collection_id = ? AND c.state IS NOT 'forgotten'
+             AND c.id NOT IN (SELECT canonical FROM entities WHERE kind = 'person')
+           GROUP BY c.id HAVING COUNT(*) >= ? LIMIT 1`,
+        )
+        .get<{ id: string }>(this.collectionId, minFaces) !== undefined
+    );
   }
 
   /** Entities matching a label substring (or all), with mention counts. */
@@ -3029,7 +3057,7 @@ export class IndexStore {
           f.severity,
           f.title,
           f.evidence ?? null,
-          f.fingerprint ?? `${f.ruleId}:${filePath}:${f.line ?? 0}`,
+          `${f.ruleId}:${filePath}:${f.line ?? 0}`,
           fileHash,
         );
       }
@@ -3065,7 +3093,7 @@ export class IndexStore {
           source,
           f.title,
           f.evidence ?? null,
-          f.fingerprint ?? `${source}:${f.ruleId}:${f.filePath}:${f.line ?? 0}`,
+          `${source}:${f.ruleId}:${f.filePath}:${f.line ?? 0}`,
         );
       }
       this.pruneOrphanedFindingLifecycle();

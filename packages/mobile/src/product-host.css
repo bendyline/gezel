@@ -92,9 +92,7 @@ html #root > .app {
 html[data-keyboard="open"] {
   --app-safe-bottom: 0px;
 }
-html[data-keyboard="open"]
-  .app-compact
-  :is(.app-header, .home-workshop-greeting, .home-workshop-actions, .chat-rail-banner) {
+html[data-keyboard="open"] .app-compact :is(.app-header, .home-workshop-tabbar, .chat-rail-banner) {
   display: none;
 }
 /* Scroll-container padding is an unshrinkable floor in WebKit flex layouts.

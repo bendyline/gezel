@@ -73,9 +73,6 @@ export interface GildeUpdateManagerOptions {
   bundledVersion?: string;
   /** Test seam; default `bundledGildeDataDir()` (the pinned package's data). */
   bundledDataDir?: string;
-  intervalMs?: number;
-  startupDelayMs?: number;
-  now?: () => Date;
 }
 
 export class GildeUpdateManager {
@@ -83,9 +80,6 @@ export class GildeUpdateManager {
   private readonly store: Pick<ConfigStore, 'readConfig'>;
   private readonly history?: HistoryManager;
   private readonly registry: string | undefined;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
-  private readonly now: () => Date;
   private readonly bundledDataDirFn: () => string;
   /** Null when the installed gilde package could not be resolved — live
    * updates stay off rather than comparing against a made-up pin. */
@@ -109,9 +103,6 @@ export class GildeUpdateManager {
     this.store = opts.store;
     this.history = opts.history;
     this.registry = opts.registry;
-    this.intervalMs = opts.intervalMs ?? CHECK_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.now = opts.now ?? (() => new Date());
     const fixedBundledDataDir = opts.bundledDataDir;
     this.bundledDataDirFn = fixedBundledDataDir ? () => fixedBundledDataDir : bundledGildeDataDir;
     this.bundledVersion = bundledVersion;
@@ -180,13 +171,13 @@ export class GildeUpdateManager {
       void this.checkNow('scheduled').catch((err) =>
         log.warn(`startup check failed: ${flattenErrorMessage(err)}`),
       );
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.checkTimer = setInterval(() => {
       void this.checkNow('scheduled').catch((err) =>
         log.warn(`scheduled check failed: ${flattenErrorMessage(err)}`),
       );
-    }, this.intervalMs);
+    }, CHECK_INTERVAL_MS);
     unref(this.checkTimer);
   }
 
@@ -326,7 +317,7 @@ export class GildeUpdateManager {
       this.state = {
         activeVersion: update.version,
         integrity: update.integrity ?? update.shasum,
-        installedAt: this.now().toISOString(),
+        installedAt: new Date().toISOString(),
         lastCheck: undefined,
       };
       await this.recordCheck({ outcome: 'updated', version: update.version });
@@ -367,12 +358,12 @@ export class GildeUpdateManager {
   private recentlyChecked(): boolean {
     const at = this.state.lastCheck?.at;
     if (!at) return false;
-    const elapsed = this.now().getTime() - Date.parse(at);
+    const elapsed = Date.now() - Date.parse(at);
     return Number.isFinite(elapsed) && elapsed >= 0 && elapsed < MIN_SCHEDULED_GAP_MS;
   }
 
   private async recordCheck(result: Omit<GildeUpdateCheckResult, 'at'>): Promise<void> {
-    this.state = { ...this.state, lastCheck: { at: this.now().toISOString(), ...result } };
+    this.state = { ...this.state, lastCheck: { at: new Date().toISOString(), ...result } };
     await this.writeState();
   }
 

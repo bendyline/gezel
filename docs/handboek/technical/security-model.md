@@ -72,6 +72,11 @@ wrapped in several independent layers:
 The layers deliberately overlap, but they are defense in depth rather than a
 promise that hostile code can never escape.
 
+For a sum or a quick query, a gezel doesn't need a script at all. **Calculations**
+run in a small interpreter inside Gezel that can read the project files the gezel
+could already open, and do nothing else: it can't save a file, start a program or
+go online. Turning off **Execute scripts** turns calculations off too.
+
 Some tools deliberately run with more authority. **Package scripts and
 installed package binaries** (`run_package_script` and `run_npx`) are off
 unless Settings → Security & compliance has **Run package scripts** on, which
@@ -91,6 +96,13 @@ project's `package.json` at all. A script runs later with your whole account,
 from Gezel or from your own terminal, so planting one is treated as its own
 permission. With it off, Gezel can still edit the rest of the file, and
 removing a script is always allowed.
+
+A **plan** can ask to use some tools without checking with you each time. A plan
+saved in a project's folder has to earn that: a gezel can change files there, and
+a folder from someone else can bring plans of its own. The first time you run
+one, Gezel shows you which tools it asks for. Until you choose **Allow without
+asking**, those tools ask you as usual. A plan that asks for more later is
+shown to you again.
 
 Where **Run commands as you** is on, a gezel also gets a **shell of its own**
 (`run_command`): it can run any command line, as your operating-system

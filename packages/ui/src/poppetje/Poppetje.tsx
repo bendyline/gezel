@@ -36,9 +36,6 @@ interface PoppetjeProps {
   whorls?: number;
   title?: string;
   className?: string;
-  /** Skip the ground shadow + base disc. Useful inside tight icon crops. */
-  withShadow?: boolean;
-  withBase?: boolean;
   /**
    * Explicit id namespace for this figure's SVG defs (gradients, filters,
    * clips). `useId` restarts per `renderToStaticMarkup` call, so statically
@@ -134,8 +131,6 @@ function PoppetjeFigure({
   whorls,
   title,
   className,
-  withShadow,
-  withBase,
   svgId,
 }: PoppetjeProps): JSX.Element {
   const reactId = useId();
@@ -282,8 +277,8 @@ function PoppetjeFigure({
 
   // Variant decides the viewBox crop only — content tree is identical.
   // Sizes: icon crops to the head ellipse; headshot includes shoulders;
-  // full is the entire 80×175 viewBox. The withShadow/withBase defaults
-  // also key off the variant — they look wrong on tight head crops.
+  // full is the entire 80×175 viewBox, and the only crop that draws the ground
+  // shadow and base disc: they look wrong on tight head crops.
   const headTop = L.headCY - L.headR;
   const headSize = L.headR * 2;
   const shoulderSpan = (L.baseY - L.shoulderY) * 0.35;
@@ -315,8 +310,8 @@ function PoppetjeFigure({
   const renderW = size;
   const renderH = size * ratio;
 
-  const showShadow = withShadow ?? variant === 'full';
-  const showBase = withBase ?? variant === 'full';
+  const showShadow = variant === 'full';
+  const showBase = variant === 'full';
   // Modeled torso light is a blurred pass; tiny head crops barely show the
   // shoulders, so they keep the plain gradient and skip the filter work.
   const modeledBody = variant !== 'icon' || size >= 36;

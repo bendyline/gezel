@@ -159,6 +159,9 @@ export function BackupRestoreDialog() {
       const { jobId } = await api.startBackup({ outPath: picked.path, excludeWorkspaces });
       poll(jobId, (finished) => {
         if (finished.status === 'done') setDone(`Saved to ${picked.path}`);
+        else if (finished.status === 'error') {
+          setError(finished.error ?? 'The backup did not finish.');
+        }
       });
     } catch (e) {
       setBusy(false);
@@ -302,8 +305,9 @@ export function BackupRestoreDialog() {
             <h3>{tab === 'backup' ? 'Back up your content' : 'Restore from a backup'}</h3>
           </AlertDialog.Title>
           <AlertDialog.Description className="muted small">
-            A backup holds your crew, projects, and documents. Saved credentials are never included
-            — reconnect your services after restoring.
+            A backup holds your crew, projects, and documents, and the scripts, craftbooks, apps,
+            and knowledge you added. Saved credentials are never included — reconnect your services
+            after restoring.
           </AlertDialog.Description>
 
           <div className="gz-backup-tabs" role="tablist">

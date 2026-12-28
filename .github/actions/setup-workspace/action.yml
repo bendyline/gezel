@@ -33,11 +33,6 @@ inputs:
     required: false
     default: 'true'
 
-outputs:
-  cache-hit:
-    description: 'True when the pnpm store was restored from an exact lockfile match.'
-    value: ${{ steps.restore.outputs.cache-hit }}
-
 runs:
   using: composite
   steps:

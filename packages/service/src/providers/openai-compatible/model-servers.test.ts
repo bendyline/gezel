@@ -461,9 +461,7 @@ describe('Test against a self-signed server', () => {
       expect(swapped.needsCertificateConfirmation).toBe(true);
       expect(swapped.probe.stages.at(-1)!.detail).toMatch(/different certificate/);
       const fresh = registry.draftConnection(saved, KEY);
-      const err = (await fresh
-        .listModels(undefined, { fresh: true })
-        .catch((e: unknown) => e)) as Error;
+      const err = (await fresh.listModels().catch((e: unknown) => e)) as Error;
       expect(err.message).toMatch(/different certificate/);
     } finally {
       server.setSecureContext({ key: cert.keyPem, cert: cert.certPem });

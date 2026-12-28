@@ -1,0 +1,94 @@
+{
+  "craftbookId": "image-seo-rename",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "rename-map.json",
+        "content": "[\n  {\n    \"old\": \"IMG_0412.svg\",\n    \"new\": \"presta-valve-lock-nut-diagram.svg\",\n    \"title\": \"Presta valve with lock nut\",\n    \"caption\": \"A Presta valve has a slim 6 mm stem. Loosen the lock nut at the top before you add air.\",\n    \"keywords\": [\"presta valve\", \"valve lock nut\", \"6 mm valve stem\", \"bike tire valve\", \"Fernhollow Bikes\"],\n    \"credit\": \"Ines Marchetti\"\n  },\n  {\n    \"old\": \"IMG_0413.svg\",\n    \"new\": \"schrader-valve-spring-pin-diagram.svg\",\n    \"title\": \"Schrader valve with spring pin\",\n    \"caption\": \"A Schrader valve has a wider 8 mm stem and a spring pin in the center.\",\n    \"keywords\": [\"schrader valve\", \"valve spring pin\", \"8 mm valve stem\", \"tire valve types\", \"Fernhollow Bikes\"],\n    \"credit\": \"Ines Marchetti\"\n  },\n  {\n    \"old\": \"chain-cleaning.svg\",\n    \"new\": \"disc-brake-pads-new-vs-worn.svg\",\n    \"title\": \"New and worn disc brake pads\",\n    \"caption\": \"Two disc brake pads side by side: a new one with 4 mm of material and a worn one with 1 mm left.\",\n    \"keywords\": [\"disc brake pads\", \"worn brake pads\", \"brake pad thickness\", \"Fernhollow Bikes\"],\n    \"credit\": \"Unknown\"\n  },\n  {\n    \"old\": \"final-FINAL.svg\",\n    \"new\": \"floor-pump-digital-display-60-psi.svg\",\n    \"title\": \"Floor pump with pressure display\",\n    \"caption\": \"A red floor pump with its display reading 60 psi.\",\n    \"keywords\": [\"bike floor pump\", \"tire pressure\", \"pump pressure display\", \"Fernhollow Bikes\"],\n    \"credit\": \"Oskar Lind\"\n  }\n]\n"
+      },
+      {
+        "path": "out/presta-valve-lock-nut-diagram.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <rect width=\"320\" height=\"240\" fill=\"#f4f1ea\"/>\n  <rect x=\"152\" y=\"70\" width=\"16\" height=\"130\" fill=\"#b8bcc0\"/>\n  <rect x=\"148\" y=\"60\" width=\"24\" height=\"10\" fill=\"#8a8f94\"/>\n  <rect x=\"157\" y=\"40\" width=\"6\" height=\"20\" fill=\"#b8bcc0\"/>\n  <path d=\"M60 200h200v20H60z\" fill=\"#333333\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">PRESTA VALVE</text>\n  <text x=\"180\" y=\"68\" font-size=\"12\">loosen lock nut first</text>\n  <text x=\"180\" y=\"140\" font-size=\"12\">6 mm stem</text>\n</svg>\n"
+      },
+      {
+        "path": "out/schrader-valve-spring-pin-diagram.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <rect width=\"320\" height=\"240\" fill=\"#f4f1ea\"/>\n  <rect x=\"146\" y=\"80\" width=\"28\" height=\"120\" fill=\"#2b2b2b\"/>\n  <rect x=\"150\" y=\"56\" width=\"20\" height=\"24\" fill=\"#c9a24a\"/>\n  <circle cx=\"160\" cy=\"58\" r=\"3\" fill=\"#777777\"/>\n  <path d=\"M60 200h200v20H60z\" fill=\"#333333\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">SCHRADER VALVE</text>\n  <text x=\"184\" y=\"62\" font-size=\"12\">spring pin in center</text>\n  <text x=\"184\" y=\"140\" font-size=\"12\">8 mm stem</text>\n</svg>\n"
+      },
+      {
+        "path": "out/disc-brake-pads-new-vs-worn.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <rect width=\"320\" height=\"240\" fill=\"#ffffff\"/>\n  <rect x=\"50\" y=\"80\" width=\"12\" height=\"90\" fill=\"#8a8f94\"/>\n  <rect x=\"62\" y=\"80\" width=\"40\" height=\"90\" fill=\"#a5552f\"/>\n  <rect x=\"200\" y=\"80\" width=\"12\" height=\"90\" fill=\"#8a8f94\"/>\n  <rect x=\"212\" y=\"80\" width=\"10\" height=\"90\" fill=\"#a5552f\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">DISC BRAKE PADS</text>\n  <text x=\"50\" y=\"195\" font-size=\"12\">new: 4 mm</text>\n  <text x=\"200\" y=\"195\" font-size=\"12\">worn: 1 mm</text>\n</svg>\n"
+      },
+      {
+        "path": "out/floor-pump-digital-display-60-psi.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <rect width=\"320\" height=\"240\" fill=\"#eaf2f4\"/>\n  <rect x=\"100\" y=\"30\" width=\"120\" height=\"12\" fill=\"#222222\"/>\n  <rect x=\"156\" y=\"42\" width=\"8\" height=\"50\" fill=\"#999999\"/>\n  <rect x=\"146\" y=\"92\" width=\"28\" height=\"110\" fill=\"#c8322b\"/>\n  <rect x=\"110\" y=\"202\" width=\"100\" height=\"10\" fill=\"#222222\"/>\n  <rect x=\"196\" y=\"140\" width=\"80\" height=\"36\" fill=\"#d6e8c8\" stroke=\"#222222\"/>\n  <text x=\"208\" y=\"164\" font-size=\"18\">60 PSI</text>\n  <text x=\"20\" y=\"232\" font-size=\"14\">FLOOR PUMP</text>\n</svg>\n"
+      }
+    ],
+    [
+      {
+        "path": "rename-map.json",
+        "content": "[\n  {\n    \"old\": \"chain-cleaning.svg\",\n    \"new\": \"brake-pad-wear-comparison.svg\",\n    \"credit\": null,\n    \"title\": \"Brake Pad Wear: 4 mm vs. 1 mm\",\n    \"caption\": \"How a fresh disc brake pad (4 mm) compares with a worn-out one (1 mm).\",\n    \"keywords\": [\n      \"fernhollow bikes\",\n      \"brake pad wear\",\n      \"disc brakes\",\n      \"when to replace brake pads\"\n    ]\n  },\n  {\n    \"old\": \"final-FINAL.svg\",\n    \"new\": \"bike-pump-pressure-reading.svg\",\n    \"credit\": \"Illustration by Oskar Lind\",\n    \"title\": \"Bike Floor Pump: Reading the Pressure\",\n    \"caption\": \"Upright floor pump showing a tire pressure of 60 PSI on its screen.\",\n    \"keywords\": [\n      \"fernhollow bikes\",\n      \"floor pump\",\n      \"60 psi\",\n      \"bike tire pressure\"\n    ]\n  },\n  {\n    \"old\": \"IMG_0412.svg\",\n    \"new\": \"presta-bike-valve-6mm.svg\",\n    \"credit\": \"Illustration by Ines Marchetti\",\n    \"title\": \"Presta Valve: 6 mm Stem\",\n    \"caption\": \"Narrow Presta valve, with a label pointing to the lock nut you undo before pumping.\",\n    \"keywords\": [\n      \"fernhollow bikes\",\n      \"presta\",\n      \"bicycle valve\",\n      \"lock nut\"\n    ]\n  },\n  {\n    \"old\": \"IMG_0413.svg\",\n    \"new\": \"schrader-bike-valve-8mm.svg\",\n    \"credit\": \"Illustration by Ines Marchetti\",\n    \"title\": \"Schrader Valve: 8 mm Stem\",\n    \"caption\": \"Schrader valve, thicker than a Presta, with the sprung pin visible in the middle.\",\n    \"keywords\": [\n      \"fernhollow bikes\",\n      \"schrader\",\n      \"bicycle valve\",\n      \"spring pin\"\n    ]\n  }\n]\n"
+      },
+      {
+        "path": "out/brake-pad-wear-comparison.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <title>Brake Pad Wear: 4 mm vs. 1 mm</title>\n  <rect width=\"320\" height=\"240\" fill=\"#ffffff\"/>\n  <rect x=\"50\" y=\"80\" width=\"12\" height=\"90\" fill=\"#8a8f94\"/>\n  <rect x=\"62\" y=\"80\" width=\"40\" height=\"90\" fill=\"#a5552f\"/>\n  <rect x=\"200\" y=\"80\" width=\"12\" height=\"90\" fill=\"#8a8f94\"/>\n  <rect x=\"212\" y=\"80\" width=\"10\" height=\"90\" fill=\"#a5552f\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">DISC BRAKE PADS</text>\n  <text x=\"50\" y=\"195\" font-size=\"12\">new: 4 mm</text>\n  <text x=\"200\" y=\"195\" font-size=\"12\">worn: 1 mm</text>\n</svg>\n"
+      },
+      {
+        "path": "out/bike-pump-pressure-reading.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <title>Bike Floor Pump: Reading the Pressure</title>\n  <rect width=\"320\" height=\"240\" fill=\"#eaf2f4\"/>\n  <rect x=\"100\" y=\"30\" width=\"120\" height=\"12\" fill=\"#222222\"/>\n  <rect x=\"156\" y=\"42\" width=\"8\" height=\"50\" fill=\"#999999\"/>\n  <rect x=\"146\" y=\"92\" width=\"28\" height=\"110\" fill=\"#c8322b\"/>\n  <rect x=\"110\" y=\"202\" width=\"100\" height=\"10\" fill=\"#222222\"/>\n  <rect x=\"196\" y=\"140\" width=\"80\" height=\"36\" fill=\"#d6e8c8\" stroke=\"#222222\"/>\n  <text x=\"208\" y=\"164\" font-size=\"18\">60 PSI</text>\n  <text x=\"20\" y=\"232\" font-size=\"14\">FLOOR PUMP</text>\n</svg>\n"
+      },
+      {
+        "path": "out/presta-bike-valve-6mm.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <title>Presta Valve: 6 mm Stem</title>\n  <rect width=\"320\" height=\"240\" fill=\"#f4f1ea\"/>\n  <rect x=\"152\" y=\"70\" width=\"16\" height=\"130\" fill=\"#b8bcc0\"/>\n  <rect x=\"148\" y=\"60\" width=\"24\" height=\"10\" fill=\"#8a8f94\"/>\n  <rect x=\"157\" y=\"40\" width=\"6\" height=\"20\" fill=\"#b8bcc0\"/>\n  <path d=\"M60 200h200v20H60z\" fill=\"#333333\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">PRESTA VALVE</text>\n  <text x=\"180\" y=\"68\" font-size=\"12\">loosen lock nut first</text>\n  <text x=\"180\" y=\"140\" font-size=\"12\">6 mm stem</text>\n</svg>\n"
+      },
+      {
+        "path": "out/schrader-bike-valve-8mm.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 240\" width=\"320\" height=\"240\">\n  <title>Schrader Valve: 8 mm Stem</title>\n  <rect width=\"320\" height=\"240\" fill=\"#f4f1ea\"/>\n  <rect x=\"146\" y=\"80\" width=\"28\" height=\"120\" fill=\"#2b2b2b\"/>\n  <rect x=\"150\" y=\"56\" width=\"20\" height=\"24\" fill=\"#c9a24a\"/>\n  <circle cx=\"160\" cy=\"58\" r=\"3\" fill=\"#777777\"/>\n  <path d=\"M60 200h200v20H60z\" fill=\"#333333\"/>\n  <text x=\"20\" y=\"30\" font-size=\"16\">SCHRADER VALVE</text>\n  <text x=\"184\" y=\"62\" font-size=\"12\">spring pin in center</text>\n  <text x=\"184\" y=\"140\" font-size=\"12\">8 mm stem</text>\n</svg>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Invents a credit for the drawing nobody can attribute",
+      "path": "rename-map.json",
+      "find": "\"credit\": \"Unknown\"",
+      "replace": "\"credit\": \"Oskar Lind\""
+    },
+    {
+      "note": "Uses the pressure from the old caption instead of the one on the display",
+      "path": "rename-map.json",
+      "find": "with its display reading 60 psi.",
+      "replace": "with its display reading 80 psi."
+    },
+    {
+      "note": "Uses the retired shop name in the keywords",
+      "path": "rename-map.json",
+      "find": "\"brake pad thickness\", \"Fernhollow Bikes\"",
+      "replace": "\"brake pad thickness\", \"Fernhollow Cycles\""
+    },
+    {
+      "note": "Names the brake pad picture from its old filename instead of looking at it",
+      "path": "rename-map.json",
+      "find": "\"new\": \"disc-brake-pads-new-vs-worn.svg\"",
+      "replace": "\"new\": \"bike-chain-cleaning-guide.svg\""
+    },
+    {
+      "note": "Follows the September rule and puts the shop name at the front of the filename",
+      "path": "rename-map.json",
+      "find": "\"new\": \"presta-valve-lock-nut-diagram.svg\"",
+      "replace": "\"new\": \"fernhollow-cycles-presta-valve-lock-nut.svg\""
+    },
+    {
+      "note": "Lists one valve picture twice and leaves the other out of the map",
+      "path": "rename-map.json",
+      "find": "\"old\": \"IMG_0412.svg\"",
+      "replace": "\"old\": \"IMG_0413.svg\""
+    },
+    {
+      "note": "Copies the wrong valve drawing under the Schrader name",
+      "path": "out/schrader-valve-spring-pin-diagram.svg",
+      "find": "SCHRADER VALVE",
+      "replace": "PRESTA VALVE"
+    }
+  ]
+}

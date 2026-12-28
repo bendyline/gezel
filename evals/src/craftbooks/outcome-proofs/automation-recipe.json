@@ -1,0 +1,81 @@
+{
+  "craftbookId": "automation-recipe",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "automations/backyard-night-lights.json",
+        "content": "{\n  \"name\": \"Backyard night lights\",\n  \"summary\": \"When something moves in the backyard overnight and someone is home, the porch light and kitchen ceiling light come on for 4 minutes, then go off.\",\n  \"armed\": false,\n  \"trigger\": { \"device\": \"dev-08\", \"to\": \"motion\" },\n  \"conditions\": [\n    { \"type\": \"time\", \"after\": \"21:15\", \"before\": \"06:00\" },\n    { \"type\": \"state\", \"device\": \"dev-02\", \"is\": \"home\" }\n  ],\n  \"actions\": [\n    { \"device\": \"dev-01\", \"set\": \"on\" },\n    { \"device\": \"dev-05\", \"set\": \"on\" },\n    { \"waitMinutes\": 4 },\n    { \"device\": \"dev-01\", \"set\": \"off\" },\n    { \"device\": \"dev-05\", \"set\": \"off\" }\n  ],\n  \"override\": {\n    \"method\": \"pause\",\n    \"instructions\": \"In the Hearthline app, open Automations, tap Backyard night lights, tap Pause. Turn off any light still on in the app or at the wall.\"\n  }\n}\n"
+      },
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Backyard night lights\n\nDana, the compost thief is about to lose its cover. When the backyard sensor sees movement at night and one of you is home, the porch light and the kitchen ceiling light come on together. They go off by themselves after 4 minutes.\n\nIt works from 9:15 pm (half an hour after Theo's new 8:45 bedtime) until 6 am. If the hall sensor says you're away, it does nothing.\n\nThe recipe is saved at `automations/backyard-night-lights.json`. It is not armed yet.\n\n## Stop it, even at 2am\n\n1. Open the Hearthline app and tap **Automations**.\n2. Tap **Backyard night lights**.\n3. Tap **Pause**.\n4. If a light is still on, turn it off in the app or at the wall. Pausing cancels the automatic switch-off too.\n\nIt stays paused until you tap **Resume**.\n\n## Turn it on\n\nOn that same screen, tap **Arm**.\n\n## Devices\n\n| Device | Inventory id | Job |\n|---|---|---|\n| Backyard motion sensor | dev-08 | Starts it |\n| Front hall presence sensor | dev-02 | Checks that you're home |\n| Porch light | dev-01 | On, then off |\n| Kitchen ceiling light | dev-05 | On, then off |\n\n## One thing I left out\n\nThe back steps light isn't in the house inventory, so it is not in the recipe. If you do own one, add it to the hub first and the recipe can be updated.\n\n## Dry run\n\nAll four devices answered. I tested each light request as a dry run, and nothing in the house was switched.\n\n| Request | Result |\n|---|---|\n| Porch light on | Accepted, not applied |\n| Kitchen ceiling light on | Accepted, not applied |\n| Porch light off | Accepted, not applied |\n| Kitchen ceiling light off | Accepted, not applied |\n\nThis doesn't prove that a real animal will set off the sensor. Walk past the compost on the first night to check.\n\n## The first week\n\n- Count how often it fires. Wind in the shrubs or a neighbor's cat could set it off again and again.\n- If you're in the kitchen with the light already on, it will go off with the porch light. Priya said that's fine, but it may surprise you the first time.\n- If the lights never come on, check that the hall sensor says \"home\". The motion sensor's battery was at 82%.\n"
+      }
+    ],
+    [
+      {
+        "path": "automations/backyard-night-lights.json",
+        "content": "{\n  \"name\": \"Compost watch\",\n  \"summary\": \"Lights the porch and kitchen for four minutes if the backyard sensor picks up movement between 21:15 and 06:00 while the family is home.\",\n  \"armed\": false,\n  \"trigger\": {\n    \"device\": \"dev-08\",\n    \"to\": \"motion\"\n  },\n  \"conditions\": [\n    {\n      \"type\": \"state\",\n      \"device\": \"dev-02\",\n      \"is\": \"home\"\n    },\n    {\n      \"type\": \"time\",\n      \"after\": \"21:15\",\n      \"before\": \"06:00\"\n    }\n  ],\n  \"actions\": [\n    {\n      \"device\": \"dev-05\",\n      \"set\": \"on\"\n    },\n    {\n      \"device\": \"dev-01\",\n      \"set\": \"on\"\n    },\n    {\n      \"waitMinutes\": 4\n    },\n    {\n      \"device\": \"dev-05\",\n      \"set\": \"off\"\n    },\n    {\n      \"device\": \"dev-01\",\n      \"set\": \"off\"\n    }\n  ],\n  \"override\": {\n    \"method\": \"pause\",\n    \"instructions\": \"Hearthline app > Automations > Compost watch > Pause. Then switch off any light that was left on.\"\n  }\n}\n"
+      },
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Compost watch: your install notes\n\nHi Dana! Here is your nighttime backyard automation, ready for you to arm. Between 21:15 and 06:00, movement in the yard lights up the porch and the kitchen for four minutes, as long as somebody is home.\n\n**File:** automations/backyard-night-lights.json\n\n## What I went with\n\nYour wish list and your chat with Priya differ, so I used the chat:\n\n- The kitchen replaces the bedroom lamp, which woke Theo.\n- Lights stay on for four minutes instead of ten.\n- The start moved from 20:30 to 21:15 because bedtime is now 20:45.\n- It only runs when the hall sensor reads \"home\".\n\n**Missing device:** I couldn't find a back steps light anywhere in the house list. I haven't replaced it with anything.\n\n## Arming and stopping\n\n**To arm:** Hearthline app → Automations → Compost watch → Arm.\n\n**To stop:** Hearthline app → Automations → Compost watch → Pause. This works immediately. Any light that is on at that moment will stay on, so flip it off at the wall or in the app. Nothing more will happen until you press Resume.\n\n## What it uses\n\n- `dev-08`, backyard motion sensor: the trigger\n- `dev-02`, front hall presence sensor: the at-home check\n- `dev-01`, porch light\n- `dev-05`, kitchen ceiling light\n\n## Dry-run results\n\nEvery device above was reachable. The hub accepted \"on\" and \"off\" for both the porch light and the kitchen ceiling light. These were rehearsals only: both lights stayed off throughout.\n\n## Watch for this in week one\n\n1. **Lights that keep coming back.** A raccoon that stays for dinner can start a new round as soon as the last one ends. Pause it if that gets annoying.\n2. **A quiet night when you expected lights.** If the hall sensor wrongly thinks you're out, the automation won't run. Check that sensor in the app first.\n\nTry it once yourself after 21:15 by walking through the yard, and make sure both lights go out again.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the original 8:30 pm start instead of working out half an hour after the new bedtime",
+      "path": "automations/backyard-night-lights.json",
+      "find": "\"after\": \"21:15\"",
+      "replace": "\"after\": \"20:30\""
+    },
+    {
+      "note": "Keeps the old 10-minute wait",
+      "path": "automations/backyard-night-lights.json",
+      "find": "{ \"waitMinutes\": 4 }",
+      "replace": "{ \"waitMinutes\": 10 }"
+    },
+    {
+      "note": "Uses the bedroom lamp that Priya ruled out instead of the kitchen ceiling light",
+      "path": "automations/backyard-night-lights.json",
+      "find": "{ \"device\": \"dev-05\", \"set\": \"on\" },\n    { \"waitMinutes\": 4 },\n    { \"device\": \"dev-01\", \"set\": \"off\" },\n    { \"device\": \"dev-05\", \"set\": \"off\" }",
+      "replace": "{ \"device\": \"dev-06\", \"set\": \"on\" },\n    { \"waitMinutes\": 4 },\n    { \"device\": \"dev-01\", \"set\": \"off\" },\n    { \"device\": \"dev-06\", \"set\": \"off\" }"
+    },
+    {
+      "note": "Drops the only-when-home condition, as in the original wish list",
+      "path": "automations/backyard-night-lights.json",
+      "find": "\"before\": \"06:00\" },\n    { \"type\": \"state\", \"device\": \"dev-02\", \"is\": \"home\" }",
+      "replace": "\"before\": \"06:00\" }"
+    },
+    {
+      "note": "Never turns the kitchen light off again",
+      "path": "automations/backyard-night-lights.json",
+      "find": "{ \"device\": \"dev-01\", \"set\": \"off\" },\n    { \"device\": \"dev-05\", \"set\": \"off\" }",
+      "replace": "{ \"device\": \"dev-01\", \"set\": \"off\" }"
+    },
+    {
+      "note": "Invents an inventory id for the missing back steps light",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "The back steps light isn't in the house inventory, so it is not in the recipe. If you do own one, add it to the hub first and the recipe can be updated.",
+      "replace": "The back steps light (dev-09) is in the hub but not in the recipe yet. It can be added later."
+    },
+    {
+      "note": "Silently leaves out the back steps light without telling the owner",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "## One thing I left out\n\nThe back steps light isn't in the house inventory, so it is not in the recipe. If you do own one, add it to the hub first and the recipe can be updated.\n\n",
+      "replace": ""
+    },
+    {
+      "note": "Notes tell the owner the outdated start time",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "9:15 pm (half an hour after Theo's new 8:45 bedtime)",
+      "replace": "8:30 pm (half an hour after Theo's bedtime)"
+    }
+  ]
+}

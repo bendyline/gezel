@@ -61,30 +61,6 @@ describe('craftbook eval audit', () => {
     expect(validationScopeForSpec(spec)).toBe('workflow');
   });
 
-  it('distinguishes artifact validation from proof that the craftbook workflow ran', () => {
-    const template: CraftbookTemplateSummary = {
-      id: 'sample',
-      name: 'Sample',
-      triggers: ['sample'],
-      entryStepId: 'finish',
-      steps: [
-        {
-          id: 'finish',
-          name: 'Finish',
-          suggestedRole: 'developer',
-          prompt:
-            'Finish the workflow only after checking the requested deliverable and recording the verification evidence.',
-          terminal: true,
-        },
-      ],
-    };
-
-    expect(auditCraftbookTemplate(template, 'validated').validationScope).toBe('artifact-only');
-    expect(auditCraftbookTemplate(template, 'validated', 'workflow').validationScope).toBe(
-      'workflow',
-    );
-  });
-
   it('recognizes a valid hook-driven guardrail as an alternative to deliverable gates', () => {
     const guardrail: CraftbookTemplateSummary = {
       id: 'sample-guardrail',

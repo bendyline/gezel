@@ -47,18 +47,13 @@ export function connectStartupHome(
   return () => window.removeEventListener('gezel:startup-mounted', connect);
 }
 
-export function restoreStartupFocus(state: StartupHomeView): void {
-  if (!state.focused) return;
-  const editor = document.querySelector<HTMLElement>(
-    '[data-testid="meester-chat"] [contenteditable="true"]',
-  );
-  editor?.focus({ preventScroll: true });
-  if (editor) {
-    const selection = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    range.collapse(false);
-    selection?.removeAllRanges();
-    selection?.addRange(range);
+/**
+ * Resolves once the live Home is ready to be seen, or after `maxMs`: a
+ * conversation that never settles still beats a screen whose keys are dead.
+ */
+export async function waitForLiveHome(ready: () => boolean, maxMs = 3_000): Promise<void> {
+  const deadline = Date.now() + maxMs;
+  while (!ready() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 40));
   }
 }

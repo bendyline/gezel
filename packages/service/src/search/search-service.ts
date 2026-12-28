@@ -437,9 +437,8 @@ export class SearchService {
         active,
         scorer: this.relevance!.scorer,
         mode: opts.relevance.mode,
-        window: opts.relevance.window ?? RELEVANCE_WINDOW[opts.relevance.surface],
+        window: RELEVANCE_WINDOW[opts.relevance.surface],
         passages: (window) => this.relevancePassages(window),
-        ...(opts.relevance.waitForLoad ? { waitForLoad: true } : {}),
       });
       merged = staged.results;
       report = staged.report;

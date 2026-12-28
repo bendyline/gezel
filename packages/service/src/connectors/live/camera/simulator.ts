@@ -43,11 +43,8 @@ export const SIMULATED_SCENE: ReadonlyArray<{ step: SimulatedStep; seconds: numb
 const SCENE_SECONDS = SIMULATED_SCENE.reduce((s, x) => s + x.seconds, 0);
 
 /** Where in the scene a frame index falls, and how far into that step. */
-export function sceneAt(
-  frameIndex: number,
-  fps = CAPTURE_FPS,
-): { step: SimulatedStep; progress: number } {
-  let t = (frameIndex / fps) % SCENE_SECONDS;
+export function sceneAt(frameIndex: number): { step: SimulatedStep; progress: number } {
+  let t = (frameIndex / CAPTURE_FPS) % SCENE_SECONDS;
   for (const s of SIMULATED_SCENE) {
     if (t < s.seconds) return { step: s.step, progress: t / s.seconds };
     t -= s.seconds;
@@ -170,7 +167,7 @@ export class SimulatedFrameSource implements FrameSource {
   private index = 0;
   private readonly frameListeners = new Set<(f: CameraFrame) => void>();
 
-  constructor(private readonly opts: { fps?: number; startAt?: number } = {}) {
+  constructor(opts: { startAt?: number } = {}) {
     this.index = opts.startAt ?? 0;
   }
 
@@ -184,17 +181,16 @@ export class SimulatedFrameSource implements FrameSource {
   }
 
   /** Produce the next frame now (tests drive the scene by hand). */
-  tick(at = Date.now()): CameraFrame {
+  tick(at = Date.now()): void {
     const gray = simulatedGray(this.index);
     const frame = { at, gray, jpeg: viewJpeg(this.index, gray) };
     this.index++;
     for (const cb of this.frameListeners) cb(frame);
-    return frame;
   }
 
   start(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => this.tick(), 1000 / (this.opts.fps ?? CAPTURE_FPS));
+    this.timer = setInterval(() => this.tick(), 1000 / CAPTURE_FPS);
     this.timer.unref?.();
   }
 

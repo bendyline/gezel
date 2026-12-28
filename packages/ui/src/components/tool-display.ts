@@ -53,6 +53,8 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   run_command: 'Run a command',
   run_nodejs_script: 'Run Node.js script',
   derive_file: 'Compute a data file',
+  calculate: 'Run a calculation',
+  run_sql: 'Run a query',
   list_packages: 'List packages',
   run_playwright_script: 'Run browser script',
 
@@ -60,6 +62,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   list_artifacts: 'List artifacts',
   read_artifact: 'Read artifact',
   write_artifact: 'Write artifact',
+  replace_in_artifact: 'Edit artifact',
   grep_artifact: 'Search inside an artifact',
 
   // Documents (shared library)
@@ -452,6 +455,7 @@ const TOOL_TARGET_LABELS: Record<
   outline_file: { keys: ['path'], label: 'Outline {}', kind: 'path' },
   read_artifact: { keys: ['path'], label: 'Read {}', kind: 'path' },
   write_artifact: { keys: ['path'], label: 'Write {}', kind: 'path' },
+  replace_in_artifact: { keys: ['path'], label: 'Edit {}', kind: 'path' },
   read_document: { keys: ['path'], label: 'Read {}', kind: 'path' },
   write_document: { keys: ['path'], label: 'Write {}', kind: 'path' },
   delete_document: { keys: ['path'], label: 'Delete {}', kind: 'path' },

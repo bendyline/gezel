@@ -45,11 +45,9 @@ export type ModelBundleExportState =
 
 /** Small Models-screen affordance; the global controller owns the file input. */
 export function ImportModelBundleButton({
-  className,
   title,
   onStart,
 }: {
-  className?: string;
   title?: string;
   /** Runs before the file picker opens, e.g. to close the dialog holding this key. */
   onStart?: () => void;
@@ -57,7 +55,6 @@ export function ImportModelBundleButton({
   return (
     <button
       type="button"
-      className={className}
       title={title}
       onClick={() => {
         onStart?.();

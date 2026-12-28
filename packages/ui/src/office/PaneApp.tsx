@@ -223,10 +223,7 @@ export function OfficePane({ ready, host }: { ready: PaneReady; host: OfficeHost
       void resolveProject({ fetch: window.fetch.bind(window), baseUrl }, ready.token, current)
         .then((resolved) => {
           if (resolved.project.id !== project.id) setProject(resolved.project);
-          writeDocChoices(window.localStorage, current, {
-            projectId: resolved.project.id,
-            gezelId,
-          });
+          writeDocChoices(window.localStorage, current, { gezelId });
         })
         .catch(() => undefined);
     };

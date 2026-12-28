@@ -50,7 +50,6 @@ export interface HarnessLauncher {
   /** Absolute path of the Node that runs the launcher, or null when none was found. */
   node: string | null;
   launcherPath: string;
-  entry: string;
 }
 
 /**
@@ -63,11 +62,9 @@ export function resolveHarnessNode(opts: {
   env?: NodeJS.ProcessEnv;
   execPath?: string;
   isElectron?: boolean;
-  platform?: NodeJS.Platform;
 }): string | null {
   const env = opts.env ?? process.env;
-  const platform = opts.platform ?? process.platform;
-  const nodeName = platform === 'win32' ? 'node.exe' : 'node';
+  const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
   const pinned = env.GEZEL_NODE_PATH;
   if (pinned && existsSync(pinned)) return pinned;
   const isElectron = opts.isElectron ?? Boolean(process.versions.electron);
@@ -99,7 +96,7 @@ export async function ensureHarnessLauncher(opts: {
     await writeFileAtomic(pointerPath, pointer);
   }
   const node = opts.node === undefined ? resolveHarnessNode({ home: opts.home }) : opts.node;
-  return { node, launcherPath, entry };
+  return { node, launcherPath };
 }
 
 /**

@@ -72,14 +72,10 @@ export interface CapturedFile {
 export interface PageMetadata {
   title: string;
   description?: string;
-  siteName?: string;
   lang?: string;
-  canonical?: string;
   published?: string;
   modified?: string;
   author?: string;
-  /** Schema.org or Open Graph type (`Article`, `Product`, `website`). */
-  type?: string;
 }
 
 export interface FoundLink {
@@ -103,10 +99,8 @@ export interface CapturedPage {
   /** Visible links on the page, absolute, deduplicated. */
   links: FoundLink[];
   screenshots: CapturedFile[];
-  /** Content images saved from the main text, with their alt text. */
-  images: (CapturedFile & { alt: string; src: string })[];
-  /** Elements dropped because a visitor could not see them. */
-  hiddenElements: number;
+  /** Content images saved from the main text. */
+  images: CapturedFile[];
   /** A visible password field on the page (a sign-in form). */
   passwordField?: boolean;
   /** Validators for the next conditional request. */

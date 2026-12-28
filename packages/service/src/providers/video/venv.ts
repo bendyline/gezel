@@ -29,10 +29,8 @@
 import { exec as nodeExec } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { VideoAccelerator } from '@bendyline/gezel';
-import { createLogger } from '@bendyline/gezel';
 import { windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
 
-const log = createLogger('video');
 const execAsync = promisify(nodeExec);
 
 /** Venv name passed to `UvRuntime.ensureVenv` (and its dir basename). */
@@ -242,10 +240,3 @@ async function hasNvidiaGpu(): Promise<boolean> {
     return false;
   }
 }
-
-/** Whether generation on this accelerator will be painfully slow. */
-export function isSlowAccelerator(accel: VideoAccelerator): boolean {
-  return accel === 'cpu';
-}
-
-export { log as videoVenvLog };

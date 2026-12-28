@@ -1,7 +1,9 @@
 import { createWriteStream } from 'node:fs';
-import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
+import { type FileHandle, lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { pipeline } from 'node:stream/promises';
+import type { Readable } from 'node:stream';
+import { finished, pipeline } from 'node:stream/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BACKUP_MANIFEST_KIND,
   BACKUP_SCHEMA_VERSION,
@@ -13,7 +15,10 @@ import {
 } from '@bendyline/gezel';
 import {
   BACKUP_DERIVED_SUBPATHS,
+  backupEntryPrefix,
   createLogger,
+  decodeProjectGezelId,
+  isSafeEntityId,
   isSharedLibraryProject,
   selectBackupItems,
 } from '@bendyline/gezel';
@@ -21,9 +26,12 @@ import { isPathInside } from '@bendyline/gezel-inference/internal/fs/safe-paths'
 import { checkDiskSpace } from '@bendyline/gezel-inference/internal/utils/disk-space';
 import { gezelDir, gezelPaths, projectStorageDir, userMemoriesDir } from '@bendyline/gezel/paths';
 import * as yazl from 'yazl';
+import { isMissingError } from '../fs/missing-error.js';
+import { isPresent, readDirIfPresent } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
+import { listContentFolders } from './content-folders.js';
 import type { StorageJobManager } from './job-manager.js';
-import { measureTree } from './sizes.js';
+import { type TreeSize, measureTree } from './sizes.js';
 
 const log = createLogger('storage');
 
@@ -69,6 +77,8 @@ interface SourceItem extends BackupPlanItem {
   /** Path prefix inside the archive. */
   entryPrefix: string;
   exclude: string[];
+  /** Archive only these paths under `sourcePath`, '/'-joined. */
+  include?: string[];
 }
 
 /**
@@ -78,9 +88,8 @@ export async function planBackup(
   deps: BackupDeps,
   opts: { destPath?: string; excludeWorkspaces?: boolean } = {},
 ): Promise<BackupPlan> {
-  const items = await collectItems(deps, opts.excludeWorkspaces === true);
+  const { items, warnings } = await collectItems(deps, opts.excludeWorkspaces === true);
   const totalBytes = items.reduce((sum, item) => sum + item.bytes, 0);
-  const warnings: string[] = [];
 
   for (const item of items) {
     if (item.kind === 'project' && item.bytes > LARGE_WORKSPACE_BYTES) {
@@ -107,7 +116,9 @@ export async function planBackup(
   }
 
   return {
-    items: items.map(({ sourcePath: _s, entryPrefix: _e, exclude: _x, ...item }) => item),
+    items: items.map(
+      ({ sourcePath: _s, entryPrefix: _e, exclude: _x, include: _i, ...item }) => item,
+    ),
     totalBytes,
     secretsExcluded: true,
     warnings,
@@ -115,16 +126,46 @@ export async function planBackup(
   };
 }
 
-async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promise<SourceItem[]> {
+async function collectItems(
+  deps: BackupDeps,
+  excludeWorkspaces: boolean,
+): Promise<{ items: SourceItem[]; warnings: string[] }> {
   const { home, store } = deps;
   const external = store.externalFolders;
   const items: SourceItem[] = [];
+  const warnings: string[] = [];
 
-  for (const gezel of await store.listGezels().catch(() => [])) {
+  /**
+   * How much an item holds, or null when that is nothing. An item with a
+   * folder that would not open stays in, however little was counted: the run
+   * then stops at that folder and names it, where leaving the item out made a
+   * backup without it that looked complete.
+   */
+  const measure = async (path: string, exclude?: string[]): Promise<TreeSize | null> => {
+    const unread: string[] = [];
+    const size = await measureTree(path, exclude, (dir) => unread.push(dir));
+    for (const dir of unread) {
+      warnings.push(
+        `${dir} could not be read. Close any program that has it open, or the backup will stop there.`,
+      );
+    }
+    return size.fileCount === 0 && unread.length === 0 ? null : size;
+  };
+  const damaged = (id: string) => {
+    warnings.push(`"${id}" does not open in Gezel. Its files are in this backup as they are.`);
+    return { id, name: id };
+  };
+
+  const crew = await store.listGezels();
+  const crewRoot = gezelPaths(home, external).gezels;
+  for (const gezel of [
+    ...crew,
+    ...(await unlistedRecords(crewRoot, 'gezel.md', crew)).map(damaged),
+  ]) {
     const dir = gezelDir(home, gezel.id, external);
     const exclude = derivedExclusions(dir, 'gezel');
-    const size = await measureTree(dir, exclude);
-    if (size.fileCount === 0) continue;
+    const size = await measure(dir, exclude);
+    if (!size) continue;
     items.push({
       kind: 'gezel',
       id: gezel.id,
@@ -138,15 +179,19 @@ async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promi
     });
   }
 
-  for (const project of await store.listProjects().catch(() => [])) {
+  const projects = await store.listProjects();
+  const projectsRoot = gezelPaths(home).projects;
+  for (const project of [
     // The library travels as its own item so a restore lands the documents
     // in whatever shared project the target install already booted with.
-    if (isSharedLibraryProject(project)) continue;
+    ...projects.filter((project) => !isSharedLibraryProject(project)),
+    ...(await unlistedRecords(projectsRoot, 'project.json', projects)).map(damaged),
+  ]) {
     const dir = projectStorageDir(home, project.id);
     const exclude = [...derivedExclusions(dir, 'project'), join(dir, 'scripts', 'runs')];
     if (excludeWorkspaces) exclude.push(join(dir, 'workspace'));
-    const size = await measureTree(dir, exclude);
-    if (size.fileCount === 0) continue;
+    const size = await measure(dir, exclude);
+    if (!size) continue;
     items.push({
       kind: 'project',
       id: project.id,
@@ -161,8 +206,8 @@ async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promi
   }
 
   const documentsRoot = gezelPaths(home, external).documents;
-  const documentsSize = await measureTree(documentsRoot);
-  if (documentsSize.fileCount > 0) {
+  const documentsSize = await measure(documentsRoot);
+  if (documentsSize) {
     items.push({
       kind: 'document-root',
       id: 'documents',
@@ -182,8 +227,8 @@ async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promi
   const memoryExclude = ['index', 'archive', 'compaction-state.json', 'summary.md'].map((name) =>
     join(memoriesRoot, name),
   );
-  const memoriesSize = await measureTree(memoriesRoot, memoryExclude);
-  if (memoriesSize.fileCount > 0) {
+  const memoriesSize = await measure(memoriesRoot, memoryExclude);
+  if (memoriesSize) {
     items.push({
       kind: 'memory-root',
       id: 'memories',
@@ -197,9 +242,34 @@ async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promi
     });
   }
 
+  const content = await listContentFolders(home);
+  for (const { id, label, root, include } of content.folders) {
+    const size: TreeSize = { bytes: 0, fileCount: 0 };
+    let empty = true;
+    for (const path of include) {
+      const part = await measure(join(root, path));
+      if (!part) continue;
+      empty = false;
+      size.bytes += part.bytes;
+      size.fileCount += part.fileCount;
+    }
+    if (empty) continue;
+    items.push({
+      kind: 'content-folder',
+      id,
+      label,
+      ...size,
+      external: false,
+      sourcePath: root,
+      entryPrefix: backupEntryPrefix({ kind: 'content-folder', id }),
+      exclude: [],
+      include,
+    });
+  }
+
   for (const file of settingsFiles(home)) {
-    const size = await measureTree(file);
-    if (size.fileCount === 0) continue;
+    const size = await measure(file);
+    if (!size) continue;
     items.push({
       kind: 'settings-file',
       id: relative(home, file).split(sep).join('/'),
@@ -213,7 +283,128 @@ async function collectItems(deps: BackupDeps, excludeWorkspaces: boolean): Promi
     });
   }
 
-  return items;
+  return { items, warnings: [...warnings, ...content.warnings] };
+}
+
+/**
+ * Folders under `root` that hold a `record` the listing left out, because it
+ * would not open or does not parse. They are still the person's work.
+ */
+async function unlistedRecords(
+  root: string,
+  record: string,
+  listed: ReadonlyArray<{ id: string }>,
+): Promise<string[]> {
+  const known = new Set(listed.map(({ id }) => id));
+  const out: string[] = [];
+  for (const entry of (await readDirIfPresent(root)) ?? []) {
+    const id = entry.name;
+    if (!entry.isDirectory() || known.has(id)) continue;
+    // A project's own gezel keeps only its face here; its project carries it.
+    if (!isSafeEntityId(id) || decodeProjectGezelId(id)) continue;
+    if (await isPresent(join(root, id, record))) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * The archive while it is being written.
+ *
+ * A home in use changes under a backup: history grows, a draft is deleted,
+ * another program holds a file. The ZIP library reports all of that as an
+ * event, and an error event nobody listens for stops the whole daemon. So
+ * each file is opened and read here, one at a time, and a failure is an
+ * ordinary rejection that names the file.
+ */
+class ArchiveWriter {
+  private readonly zip = new yazl.ZipFile();
+  private readonly output = this.zip.outputStream as Readable;
+  private readonly written: Promise<void>;
+  private failure: unknown;
+  private reading: Readable | null = null;
+  private bytes = 0;
+
+  constructor(path: string) {
+    this.zip.on('error', (err: Error) => this.output.destroy(err));
+    this.written = pipeline(this.output, createWriteStream(path, { flags: 'wx' }));
+    // A full disk ends the output while a file is still being read, and that
+    // read would then wait forever for room to write.
+    this.written.catch((err: Error) => {
+      this.failure = err;
+      this.reading?.destroy(err);
+    });
+  }
+
+  /** Archive one file. Returns the bytes written, or null when it is gone. */
+  async add(path: string, entryName: string): Promise<number | null> {
+    if (this.failure) throw this.failure;
+    const handle = await openToRead(path);
+    if (!handle) return null;
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) return null;
+      const options = {
+        mtime: info.mtime,
+        mode: info.mode,
+        // Model-free content compresses; the office documents and images in
+        // a workspace mostly do not, and trying costs time either way.
+        compress: !isPrecompressed(entryName),
+      };
+      if (info.size === 0) {
+        this.zip.addBuffer(Buffer.alloc(0), entryName, options);
+        return 0;
+      }
+      // Only what was there when it was opened: a log still being written to
+      // would otherwise have no end.
+      const source = handle.createReadStream({ end: info.size - 1, autoClose: false });
+      this.reading = source;
+      this.zip.addReadStream(source, entryName, options);
+      await finished(source);
+      this.bytes += source.bytesRead;
+      return source.bytesRead;
+    } catch (err) {
+      throw err === this.failure ? err : unreadable(path, err);
+    } finally {
+      this.reading = null;
+      await handle.close().catch(() => {});
+    }
+  }
+
+  async finish(manifest: BackupManifest): Promise<void> {
+    this.zip.addBuffer(Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`), 'manifest.json');
+    this.zip.end({ forceZip64Format: this.bytes >= 0xffff_ffff, comment: '' });
+    await this.written;
+  }
+
+  /** Stop writing and let go of the file, so it can be deleted. */
+  async abandon(): Promise<void> {
+    this.output.destroy();
+    await this.written.catch(() => {});
+  }
+}
+
+/** Open a file to archive, or null when it was deleted since it was listed. */
+async function openToRead(path: string): Promise<FileHandle | null> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await open(path, 'r');
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+      // Windows refuses a file for a moment while it is replaced or scanned.
+      const passing = process.platform === 'win32' && ['EBUSY', 'EPERM', 'EACCES'].includes(code);
+      if (!passing || attempt === 5) throw unreadable(path, err);
+      await sleep(20 * 2 ** (attempt - 1));
+    }
+  }
+}
+
+function unreadable(path: string, err: unknown): Error {
+  const code = (err as NodeJS.ErrnoException).code ?? (err as Error).message;
+  return new Error(
+    `No backup was made, because ${path} could not be read (${code}). If another program has it open, close that program and try again.`,
+    { cause: err },
+  );
 }
 
 /**
@@ -233,7 +424,7 @@ export async function runBackup(
   try {
     jobs.setPhase(job.id, 'scan');
     const all = await collectItems(deps, request.excludeWorkspaces === true);
-    const selected = selectBackupItems(all, request.include);
+    const selected = selectBackupItems(all.items, request.include);
     if (selected.length === 0) throw new Error('Nothing selected to back up.');
 
     jobs.update(job.id, {
@@ -241,62 +432,63 @@ export async function runBackup(
       totalBytes: selected.reduce((sum, item) => sum + item.bytes, 0),
     });
 
-    const manifest: BackupManifest = {
-      schemaVersion: BACKUP_SCHEMA_VERSION,
-      kind: BACKUP_MANIFEST_KIND,
-      createdAt: new Date().toISOString(),
-      gezelVersion: deps.version,
-      platform: process.platform,
-      // A replace restore reads this to keep the working files this backup
-      // left out, rather than deleting them.
-      excludedWorkspaces: request.excludeWorkspaces === true,
-      // Recorded for diagnosis only. Restore never applies another machine's
-      // paths — they mean nothing here.
-      externalFolders: deps.store.externalFolders ? { ...deps.store.externalFolders } : null,
-      items: selected.map((item) => ({
-        kind: item.kind,
-        id: item.id,
-        label: item.label,
-        entryPrefix: item.entryPrefix,
-        bytes: item.bytes,
-        fileCount: item.fileCount,
-      })),
-      secretsExcluded: true,
-    };
-
     await mkdir(dirname(resolve(request.outPath)), { recursive: true });
     await rm(partialPath, { force: true });
 
     jobs.setPhase(job.id, 'write');
-    const zip = new yazl.ZipFile();
-    zip.addBuffer(Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`), 'manifest.json');
-
-    let bytesQueued = 0;
-    let itemsDone = 0;
-    for (const item of selected) {
-      jobs.setPhase(job.id, 'write', item.label);
-      for (const file of await walkFiles(item.sourcePath, item.exclude)) {
-        // A single-file item (config.json) already names the entry with its
-        // prefix; only directory items append a path within them.
-        const entryName =
-          file.relative === '' ? item.entryPrefix : `${item.entryPrefix}/${file.relative}`;
-        zip.addFile(file.absolute, entryName, {
-          // Model-free content compresses; the office documents and images in
-          // a workspace mostly do not, and trying costs time either way.
-          compress: !isPrecompressed(entryName),
-        });
-        bytesQueued += file.size;
+    const carried: BackupManifest['items'] = [];
+    const archive = new ArchiveWriter(partialPath);
+    let manifest: BackupManifest;
+    try {
+      let bytesDone = 0;
+      let itemsDone = 0;
+      for (const item of selected) {
+        jobs.setPhase(job.id, 'write', item.label);
+        let bytes = 0;
+        let fileCount = 0;
+        for (const file of await itemFiles(item)) {
+          // A single-file item (config.json) already names the entry with its
+          // prefix; only directory items append a path within them.
+          const entryName =
+            file.relative === '' ? item.entryPrefix : `${item.entryPrefix}/${file.relative}`;
+          const written = await archive.add(file.absolute, entryName);
+          if (written === null) continue;
+          bytes += written;
+          fileCount += 1;
+        }
+        const { kind, id, label, entryPrefix } = item;
+        if (fileCount > 0) carried.push({ kind, id, label, entryPrefix, bytes, fileCount });
+        bytesDone += bytes;
+        itemsDone += 1;
+        jobs.update(job.id, { itemsDone, bytesDone });
       }
-      itemsDone += 1;
-      jobs.update(job.id, { itemsDone, bytesDone: bytesQueued });
+      if (carried.length === 0) throw new Error('Nothing selected to back up.');
+      // Last, so it states what the archive holds: a phone refuses one whose
+      // files do not add up to it.
+      manifest = {
+        schemaVersion: BACKUP_SCHEMA_VERSION,
+        kind: BACKUP_MANIFEST_KIND,
+        createdAt: new Date().toISOString(),
+        gezelVersion: deps.version,
+        platform: process.platform,
+        // A replace restore reads this to keep the working files this backup
+        // left out, rather than deleting them.
+        excludedWorkspaces: request.excludeWorkspaces === true,
+        // Recorded for diagnosis only. Restore never applies another machine's
+        // paths — they mean nothing here.
+        externalFolders: deps.store.externalFolders ? { ...deps.store.externalFolders } : null,
+        items: carried,
+        secretsExcluded: true,
+      };
+      await archive.finish(manifest);
+    } catch (err) {
+      await archive.abandon();
+      throw err;
     }
-
-    zip.end({ forceZip64Format: bytesQueued >= 0xffff_ffff, comment: '' });
-    await pipeline(zip.outputStream, createWriteStream(partialPath, { flags: 'wx' }));
     await rename(partialPath, request.outPath);
 
     jobs.finish(job.id, {});
-    log.info(`[backup] wrote ${request.outPath} (${selected.length} items)`);
+    log.info(`[backup] wrote ${request.outPath} (${carried.length} items)`);
     return { path: request.outPath, manifest };
   } catch (err) {
     await rm(partialPath, { force: true }).catch(() => {});
@@ -316,28 +508,48 @@ interface WalkedFile {
   absolute: string;
   /** '/'-joined path relative to the item root; '' when the item is a file. */
   relative: string;
-  size: number;
+}
+
+async function itemFiles(item: SourceItem): Promise<WalkedFile[]> {
+  if (!item.include) return walkFiles(item.sourcePath, item.exclude);
+  const files: WalkedFile[] = [];
+  for (const path of item.include) {
+    for (const file of await walkFiles(join(item.sourcePath, path), item.exclude)) {
+      files.push({
+        ...file,
+        relative: file.relative === '' ? path : `${path}/${file.relative}`,
+      });
+    }
+  }
+  return files;
 }
 
 /**
  * Collect regular files under `root`, skipping excluded subtrees, symlinks,
- * and the atomic-write debris that is meaningless outside this machine.
+ * and the atomic-write debris that is meaningless outside this machine. Throws
+ * when a folder is there and cannot be read, like {@link openToRead} does for
+ * a file: a backup that leaves something out must not look like a whole one.
  */
 async function walkFiles(root: string, exclude: string[]): Promise<WalkedFile[]> {
   const skip = new Set(exclude.map((p) => resolve(p)));
   const out: WalkedFile[] = [];
 
-  const info = await lstat(root).catch(() => null);
+  const info = await lstat(root).catch((err) => {
+    if (isMissingError(err)) return null;
+    throw unreadable(root, err);
+  });
   if (!info) return out;
   if (info.isSymbolicLink()) return out;
   if (!info.isDirectory()) {
-    return [{ absolute: root, relative: '', size: info.size }];
+    return [{ absolute: root, relative: '' }];
   }
 
   const visit = async (dir: string): Promise<void> => {
     if (skip.has(resolve(dir))) return;
-    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
+    const entries = await readDirIfPresent(dir).catch((err) => {
+      throw unreadable(dir, err);
+    });
+    for (const entry of entries ?? []) {
       const absolute = join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
@@ -347,13 +559,7 @@ async function walkFiles(root: string, exclude: string[]): Promise<WalkedFile[]>
       if (!entry.isFile()) continue;
       // A half-written atomic-write temp file is not content.
       if (entry.name.includes('.tmp-')) continue;
-      const stat = await lstat(absolute).catch(() => null);
-      if (!stat) continue;
-      out.push({
-        absolute,
-        relative: relative(root, absolute).split(sep).join('/'),
-        size: stat.size,
-      });
+      out.push({ absolute, relative: relative(root, absolute).split(sep).join('/') });
     }
   };
   await visit(root);

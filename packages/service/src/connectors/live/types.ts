@@ -43,11 +43,7 @@ export interface LiveAdapter {
 
 /** A failure whose message is already plain language for the person. */
 export class LiveAdapterError extends Error {
-  constructor(
-    message: string,
-    /** Retrying cannot help until the person changes something. */
-    readonly needsAttention = false,
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = 'LiveAdapterError';
   }

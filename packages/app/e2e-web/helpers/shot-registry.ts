@@ -37,15 +37,8 @@ export const SHOT_REGISTRY: Record<ShotArea, string[]> = {
     'engine-pill-ds4',
     'sidebar-project-status-tooltip',
   ],
-  home: ['workshop', 'greeting-band', 'meester-chat', 'research-quick-launch'],
-  chat: [
-    'timeline',
-    'composer',
-    'composer-typed',
-    'user-bubble',
-    'assistant-bubble',
-    'references-pane',
-  ],
+  home: ['workshop', 'greeting', 'meester-chat', 'research-quick-launch'],
+  chat: ['timeline', 'composer', 'composer-typed', 'user-bubble', 'assistant-bubble'],
   terminal: ['wide-output'],
   projects: [
     'ide-chat',

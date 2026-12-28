@@ -85,6 +85,30 @@ export function coerceStringArray<T extends z.ZodTypeAny>(inner: T) {
   }, inner);
 }
 
+/**
+ * Coerce a file name, or several with commas between them, into a list of file
+ * names. A space never separates two files, because it is ordinary inside one.
+ */
+export function coerceFileList<T extends z.ZodTypeAny>(inner: T) {
+  return z.preprocess((v) => {
+    if (typeof v !== 'string') return v;
+    const trimmed = v.trim();
+    if (trimmed.length === 0) return [];
+    if (/^[[{]/.test(trimmed)) {
+      try {
+        return JSON.parse(trimmed);
+      } catch {
+        return v;
+      }
+    }
+    const names = trimmed
+      .split(/[,\n]/)
+      .map((name) => name.trim())
+      .filter(Boolean);
+    return names.every((name) => /\.\w+$/.test(name)) ? names : [trimmed];
+  }, inner);
+}
+
 function splitArgv(input: string): string[] {
   const out: string[] = [];
   let current = '';

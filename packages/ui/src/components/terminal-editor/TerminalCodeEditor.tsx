@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { useEffectiveTheme } from '../../theme.js';
 
 /**
@@ -8,8 +8,8 @@ import { useEffectiveTheme } from '../../theme.js';
  * the `ScriptEditorTabs` mock pattern).
  *
  * The parent (`TerminalComposer`) owns submit/history/queue/error state; this
- * surfaces edits via `onChange` and the few imperative ops (read value on
- * submit, set value on history recall / queued-command seed, focus).
+ * exposes the few imperative ops (read value on submit, set value on history
+ * recall / queued-command seed, focus).
  */
 
 export interface TerminalCodeEditorHandle {
@@ -25,8 +25,6 @@ export interface TerminalCodeEditorProps {
   initialValue: string;
   /** Hint shown (as a content widget) while the buffer is empty. */
   placeholder?: string;
-  className?: string;
-  onChange?(value: string): void;
   /** Enter (no shift) — the parent reads the value here, not from React state. */
   onSubmit(value: string): void;
   /** Up at the first line (suggest widget closed). */
@@ -35,7 +33,6 @@ export interface TerminalCodeEditorProps {
   onHistoryNext(): void;
   /** Leading `@` on a fresh draft — hand control back to an empty chat composer. */
   onChatEscape?(): void;
-  onReady?(): void;
 }
 
 type TerminalSetup = typeof import('./terminal-monaco-setup.js');
@@ -56,41 +53,25 @@ function moveCaretToEnd(editor: StandaloneEditor, model: TextModel): void {
 
 const TerminalCodeEditor = forwardRef<TerminalCodeEditorHandle, TerminalCodeEditorProps>(
   function TerminalCodeEditor(
-    {
-      projectId,
-      initialValue,
-      placeholder,
-      className,
-      onChange,
-      onSubmit,
-      onHistoryPrev,
-      onHistoryNext,
-      onChatEscape,
-      onReady,
-    },
+    { projectId, initialValue, placeholder, onSubmit, onHistoryPrev, onHistoryNext, onChatEscape },
     ref,
   ) {
     const containerRef = useRef<HTMLDivElement | null>(null);
     const monacoRef = useRef<Monaco | null>(null);
     const editorRef = useRef<StandaloneEditor | null>(null);
     const modelRef = useRef<TextModel | null>(null);
-    const [, setReady] = useState(false);
     const theme = useEffectiveTheme();
 
     // Latest-callback refs so handlers registered once at mount never go stale.
-    const onChangeRef = useRef(onChange);
     const onSubmitRef = useRef(onSubmit);
     const onHistoryPrevRef = useRef(onHistoryPrev);
     const onHistoryNextRef = useRef(onHistoryNext);
     const onChatEscapeRef = useRef(onChatEscape);
-    const onReadyRef = useRef(onReady);
     useEffect(() => {
-      onChangeRef.current = onChange;
       onSubmitRef.current = onSubmit;
       onHistoryPrevRef.current = onHistoryPrev;
       onHistoryNextRef.current = onHistoryNext;
       onChatEscapeRef.current = onChatEscape;
-      onReadyRef.current = onReady;
     });
 
     const initialValueRef = useRef(initialValue);
@@ -205,9 +186,7 @@ const TerminalCodeEditor = forwardRef<TerminalCodeEditorHandle, TerminalCodeEdit
             // The sigil is a mode switch here, not chat draft content.
             if (onChatEscapeRef.current && prevLen <= 1 && value.startsWith('@')) {
               onChatEscapeRef.current();
-              return;
             }
-            onChangeRef.current?.(value);
           }),
         );
 
@@ -251,8 +230,6 @@ const TerminalCodeEditor = forwardRef<TerminalCodeEditorHandle, TerminalCodeEdit
         // Move it afterwards so a command staged from a Terminal gallery is
         // ready to extend or run, matching the imperative setValue path.
         moveCaretToEnd(editor, model);
-        setReady(true);
-        onReadyRef.current?.();
       })();
       return () => {
         disposed = true;
@@ -289,11 +266,7 @@ const TerminalCodeEditor = forwardRef<TerminalCodeEditorHandle, TerminalCodeEdit
     );
 
     return (
-      <div
-        ref={containerRef}
-        className={className ?? 'terminal-editor-host'}
-        data-testid="terminal-editor"
-      />
+      <div ref={containerRef} className="terminal-editor-host" data-testid="terminal-editor" />
     );
   },
 );

@@ -126,6 +126,20 @@ describe('memory routes', () => {
     });
   });
 
+  describe('GET /day', () => {
+    it('reads a day, and refuses a day that is really a path', async () => {
+      const readDay = vi.fn(async () => 'Prefers tea.');
+      const app = routesFor(context({ readDay }));
+      const good = await app.request('/day?scope=gezel&id=ada&day=2026-12-25');
+      expect(await good.json()).toEqual({ content: 'Prefers tea.' });
+
+      const climbing = encodeURIComponent('../../../../projects/other/notes');
+      const bad = await app.request(`/day?scope=gezel&id=ada&day=${climbing}`);
+      expect(bad.status).toBe(400);
+      expect(readDay).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('POST /extract', () => {
     const extracted = {
       outcome: 'extracted' as const,

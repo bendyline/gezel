@@ -1,8 +1,4 @@
-import type {
-  CatalogItemSummary,
-  ModelDownloadPreflightResponse,
-  RecoDevice,
-} from '@bendyline/gezel';
+import type { CatalogItemSummary, ModelDownloadPreflightResponse } from '@bendyline/gezel';
 import { isRecommendedModel } from '@bendyline/gezel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
@@ -252,13 +248,6 @@ export function RecommendedMediaDownloads() {
           api.getVideoModelFit().catch(() => null),
         ]);
         if (cancelled) return;
-        const device: RecoDevice = {
-          platform: mem.platform,
-          gpuVramBytes: mem.gpuVramBytes,
-          totalRamBytes: mem.totalRamBytes,
-          usableBytes: mem.usableBytes,
-          ...(mem.budgetBytes !== undefined ? { budgetBytes: mem.budgetBytes } : {}),
-        };
         const out: Reco[] = [];
 
         const img = pickMedia(imageCat.items, mediaFitState(imageFit));
@@ -287,7 +276,7 @@ export function RecommendedMediaDownloads() {
         // Image *reading*, distinct from the image *generation* row above.
         // Highest reco score that the device can hold.
         const reader = [...recogCat.models]
-          .filter((m) => !m.approxSizeBytes || m.approxSizeBytes <= device.usableBytes * 0.5)
+          .filter((m) => !m.approxSizeBytes || m.approxSizeBytes <= mem.usableBytes * 0.5)
           .sort((a, b) => b.recoScore - a.recoScore)[0];
         if (reader) {
           out.push({

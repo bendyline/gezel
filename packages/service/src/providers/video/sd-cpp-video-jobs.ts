@@ -14,7 +14,6 @@ export interface SdVideoJobOutput {
   video: Buffer;
   /** `video/webm`, `image/webp` or `video/x-msvideo`. */
   mimeType: string;
-  outputFormat: string;
   /** The frame rate the clip plays at; sd-server may override a request's. */
   fps: number;
   /** Frames actually decoded: sd-server snaps a request to the model's frame grid. */
@@ -67,7 +66,6 @@ interface JobState {
   status?: string;
   queue_position?: number;
   result?: {
-    output_format?: string;
     mime_type?: string;
     fps?: number;
     frame_count?: number;
@@ -184,7 +182,6 @@ export async function runSdVideoJob(
       return {
         video: Buffer.from(result.b64_json, 'base64'),
         mimeType: result.mime_type ?? 'video/webm',
-        outputFormat: result.output_format ?? 'webm',
         fps: typeof result.fps === 'number' ? result.fps : 0,
         frameCount: typeof result.frame_count === 'number' ? result.frame_count : 0,
       };

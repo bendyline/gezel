@@ -39,6 +39,26 @@ import {
 
 registerSharedDaemon();
 
+/** A fresh home for daemons `connectForTui` starts itself, with none left running after. */
+async function withTuiHome(run: (tuiHome: string) => Promise<void>): Promise<void> {
+  const tuiHome = await mkdtempHomeWithoutRetrieval('gezel-tui-owned-');
+  const previousHome = process.env.GEZEL_HOME;
+  const previousMock = process.env.GEZEL_MOCK_PROVIDER;
+  try {
+    process.env.GEZEL_HOME = tuiHome;
+    process.env.GEZEL_MOCK_PROVIDER = '1';
+    await run(tuiHome);
+  } finally {
+    if (previousHome === undefined) delete process.env.GEZEL_HOME;
+    else process.env.GEZEL_HOME = previousHome;
+    if (previousMock === undefined) delete process.env.GEZEL_MOCK_PROVIDER;
+    else process.env.GEZEL_MOCK_PROVIDER = previousMock;
+    const runtime = await readRuntime(tuiHome).catch(() => null);
+    if (runtime && isProcessAlive(runtime.pid)) await stopProcessByPid(runtime.pid);
+    await rm(tuiHome, { recursive: true, force: true });
+  }
+}
+
 // Every case here crosses a process boundary, and the CLI-entry cases shell
 // out with a 25s `execFile` budget each — more than vitest's 5s default.
 describe('gezeld cross-process integration', { timeout: 30_000 }, () => {
@@ -337,15 +357,8 @@ export async function run({ client, projectId, craftbook, params, runCraftbook }
   });
 
   it('keeps ownership of a TUI-spawned daemon and shuts it down on exit', async () => {
-    const tuiHome = await mkdtemp(join(tmpdir(), 'gezel-cli-tui-owned-'));
-    const previousHome = process.env.GEZEL_HOME;
-    const previousMock = process.env.GEZEL_MOCK_PROVIDER;
-    let stop: (() => Promise<void>) | undefined;
-    try {
-      process.env.GEZEL_HOME = tuiHome;
-      process.env.GEZEL_MOCK_PROVIDER = '1';
-      const connection = await connectForTui({ home: tuiHome });
-      stop = connection.stop;
+    await withTuiHome(async (tuiHome) => {
+      const { stop } = await connectForTui({ home: tuiHome });
       expect(stop).toBeTypeOf('function');
 
       const runtime = await readRuntime(tuiHome);
@@ -354,17 +367,35 @@ export async function run({ client, projectId, craftbook, params, runCraftbook }
 
       await stop?.();
       expect(runtime ? isProcessAlive(runtime.pid) : true).toBe(false);
-    } finally {
-      if (stop) await stop().catch(() => {});
-      if (previousHome === undefined) delete process.env.GEZEL_HOME;
-      else process.env.GEZEL_HOME = previousHome;
-      if (previousMock === undefined) delete process.env.GEZEL_MOCK_PROVIDER;
-      else process.env.GEZEL_MOCK_PROVIDER = previousMock;
-      const runtime = await readRuntime(tuiHome).catch(() => null);
-      if (runtime && isProcessAlive(runtime.pid)) await stopProcessByPid(runtime.pid);
-      await rm(tuiHome, { recursive: true, force: true });
-    }
+    });
   });
+
+  it(
+    'keeps a terminal session working after the daemon restarts',
+    { timeout: 60_000 },
+    async () => {
+      await withTuiHome(async (tuiHome) => {
+        const owner = await connectForTui({ home: tuiHome });
+        const adopted = await connectForTui({ home: tuiHome });
+        expect(adopted.stop).toBeUndefined();
+        const before = await readRuntime(tuiHome);
+
+        await owner.stop?.();
+        const nextOwner = await connectForTui({ home: tuiHome });
+        try {
+          expect((await readRuntime(tuiHome))?.token).not.toBe(before?.token);
+          await expect(adopted.client.getConfig()).resolves.toBeTruthy();
+          await expect(adopted.client.updateConfig({ provider: 'copilot' })).resolves.toMatchObject(
+            {
+              provider: 'copilot',
+            },
+          );
+        } finally {
+          await nextOwner.stop?.();
+        }
+      });
+    },
+  );
 
   it('persists config writes across HTTP requests', async () => {
     const before = await client.getConfig();

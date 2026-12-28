@@ -61,7 +61,6 @@ export interface ModelFitnessManagerOptions {
   sleep?: (ms: number) => Promise<void>;
   deferRetryMs?: number;
   deferBudgetMs?: number;
-  quietMs?: number;
   now?: () => number;
 }
 
@@ -154,7 +153,7 @@ export class ModelFitnessManager {
   private async headroomAvailable(provider: FitnessEngine, modelId: string): Promise<boolean> {
     const snapshot = await this.opts.engineStatus().catch(() => null);
     if (!snapshot) return true;
-    const quietSince = this.now() - (this.opts.quietMs ?? QUIET_MS);
+    const quietSince = this.now() - QUIET_MS;
     const others = snapshot.entries.filter(
       (e) => !(e.provider === provider && e.modelId === modelId),
     );

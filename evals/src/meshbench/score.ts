@@ -32,17 +32,11 @@ export interface ScoredOutcome {
   readonly caseId: string;
   readonly family: string;
   readonly tier: number;
-  readonly trial: number;
   readonly usable: boolean;
   /** A verdict exists (or the outcome is unusable, which needs none). */
   readonly judged: boolean;
   readonly identified: boolean;
   readonly checklist: number;
-  readonly axes: {
-    readonly proportions: number;
-    readonly construction: number;
-    readonly appearance: number;
-  };
   /** Mean axis over 4, 0–1. */
   readonly craft: number;
   readonly acceptable: boolean;
@@ -50,8 +44,6 @@ export interface ScoredOutcome {
   /** Weighted lint score of the final attempt, 0–1 (diagnostic). */
   readonly lint: number;
   readonly lintFailures: readonly string[];
-  readonly rounds: number;
-  readonly finalRound: number | null;
   readonly outputTokens: number;
   readonly seconds: number;
   readonly stage: string;
@@ -82,11 +74,8 @@ export function scoreOutcome(
     caseId: outcome.caseId,
     family: meta.family,
     tier: meta.tier,
-    trial: outcome.trial,
     lint: outcome.usable ? lint.score : 0,
     lintFailures: outcome.usable ? lint.failures : [],
-    rounds: outcome.trace?.length ?? outcome.calls.length,
-    finalRound: typeof outcome.metrics?.finalRound === 'number' ? outcome.metrics.finalRound : null,
     outputTokens: tokens,
     seconds: outcome.ms / 1000,
     stage: outcome.usable ? 'built' : (outcome.trace?.at(-1)?.stage ?? 'no answer'),
@@ -98,7 +87,6 @@ export function scoreOutcome(
       judged: true,
       identified: false,
       checklist: 0,
-      axes: { proportions: 0, construction: 0, appearance: 0 },
       craft: 0,
       acceptable: false,
       defects: [],
@@ -112,7 +100,6 @@ export function scoreOutcome(
       judged: false,
       identified: false,
       checklist: 0,
-      axes: { proportions: 0, construction: 0, appearance: 0 },
       craft: 0,
       acceptable: false,
       defects: [],
@@ -128,7 +115,6 @@ export function scoreOutcome(
     judged: record?.identification !== undefined,
     identified,
     checklist,
-    axes: verdict.axes,
     craft,
     acceptable:
       identified &&
@@ -314,7 +300,6 @@ export interface ContrastResult {
   readonly model: string;
   readonly control: string;
   readonly treatment: string;
-  readonly metric: MetricName;
   /** Cases both contestants answered. */
   readonly cases: number;
   readonly meanDelta: number | null;
@@ -337,12 +322,11 @@ export function contrasts(
     model: string;
     control: string;
     treatment: string;
-    metric?: MetricName;
   }[],
   rowsFor: (contestant: string) => readonly ScoredOutcome[],
 ): ContrastResult[] {
   const results = specs.map((spec) => {
-    const metric = METRICS[spec.metric ?? 'acceptable'];
+    const metric = METRICS.acceptable;
     const byCase = (rows: readonly ScoredOutcome[]) => {
       const cases = new Map<string, { family: string; values: number[] }>();
       for (const row of rows) {
@@ -367,7 +351,6 @@ export function contrasts(
       model: spec.model,
       control: spec.control,
       treatment: spec.treatment,
-      metric: spec.metric ?? 'acceptable',
       cases: shared.length,
       meanDelta: effect.meanDelta,
       ci: effect.bootstrap ? ([effect.bootstrap.low, effect.bootstrap.high] as const) : null,

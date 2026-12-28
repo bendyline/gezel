@@ -86,11 +86,8 @@ export const EDIT_MIDTASK_KICKOFF_TEMPLATE = [
  * the "rewrote the failing step's prompt" milestone. Whitespace-trimmed
  * so codec round-trip framing doesn't matter. Exported for unit tests.
  */
-export function seededPromptStillPresent(
-  stepPrompts: ReadonlyArray<string | undefined>,
-  seededPrompt: string = SEEDED_POLISH_PROMPT,
-): boolean {
-  const seeded = seededPrompt.trim();
+export function seededPromptStillPresent(stepPrompts: ReadonlyArray<string | undefined>): boolean {
+  const seeded = SEEDED_POLISH_PROMPT.trim();
   return stepPrompts.some((prompt) => (prompt ?? '').trim() === seeded);
 }
 

@@ -50,7 +50,7 @@ export interface UsePromptDraftOptions {
   /** Read the live editor source. */
   getText: () => string;
   /** The loaded draft differs from what is on screen — swap the editor to it. */
-  onLoaded: (markdown: string, meta: PromptDraftSummary) => void;
+  onLoaded: (markdown: string) => void;
 }
 
 export interface PromptDraftAutosave {
@@ -402,7 +402,7 @@ export function usePromptDraft(options: UsePromptDraftOptions): PromptDraftContr
       // this whole feature exists to prevent.
       const cached = readDraftText(id);
       if (cached !== undefined && !getTextRef.current().trim() && cached !== getTextRef.current()) {
-        onLoadedRef.current(cached, { id } as unknown as PromptDraftSummary);
+        onLoadedRef.current(cached);
       }
       try {
         // The last surface's closing flush may still be on the wire; a read
@@ -420,8 +420,7 @@ export function usePromptDraft(options: UsePromptDraftOptions): PromptDraftContr
           setDraftId(null);
           setMeta(null);
           onDraftIdChangeRef.current?.(undefined);
-          if (getTextRef.current() === draft.content)
-            onLoadedRef.current('', { id: '' } as unknown as PromptDraftSummary);
+          if (getTextRef.current() === draft.content) onLoadedRef.current('');
           return;
         }
         hasFilesRef.current = draft.hasFiles;
@@ -434,7 +433,7 @@ export function usePromptDraft(options: UsePromptDraftOptions): PromptDraftContr
         const lane = laneFor(id);
         if (lane.getSnapshot().dirty) return;
         const shown = lane.hydrate(draft.content);
-        if (shown !== getTextRef.current()) onLoadedRef.current(shown, draft);
+        if (shown !== getTextRef.current()) onLoadedRef.current(shown);
       } catch (err) {
         if (generationRef.current !== generation) return;
         if (isNotFound(err)) {
@@ -566,7 +565,7 @@ export function usePromptDraft(options: UsePromptDraftOptions): PromptDraftContr
     // leave the typing alone, and the next keystroke files it under the new
     // slot. Only a slot the user had genuinely nothing in gets cleared.
     if (!first && !carriedText.trim()) {
-      onLoadedRef.current('', { id: '' } as unknown as PromptDraftSummary);
+      onLoadedRef.current('');
     }
 
     // A draft the last surface for this slot was still creating when it left.

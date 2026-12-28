@@ -57,4 +57,12 @@ export class PackageScriptEditDeniedError extends Error {
   }
 }
 
+/** Thrown when a rename the person asked for would replace another file. Mapped to 409. */
+export class WorkspacePathExistsError extends Error {
+  constructor(path: string) {
+    super(`${path} already exists`);
+    this.name = 'WorkspacePathExistsError';
+  }
+}
+
 export { WorkspaceEditError, type WorkspaceEditFailureCode } from '@bendyline/gezel';

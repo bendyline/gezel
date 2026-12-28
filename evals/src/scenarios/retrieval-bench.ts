@@ -292,7 +292,6 @@ async function setup(ctx: EvalContext): Promise<void> {
     });
     const recommendation = recommendThresholds({
       turn: dev('turn'),
-      references: dev('references'),
       search: dev('search'),
       baselines: { turn: floor('turn'), references: floor('references'), search: floor('search') },
     });

@@ -10,6 +10,7 @@
  * required input has been read in the send; it never blocks the write
  * itself, so a missing input cannot deadlock the step.
  */
+import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import {
   completeWorkspaceReadPaths,
   normalizeWorkspacePathForCompare,
@@ -91,6 +92,31 @@ export function promptReadInputs(prompt: string): RequiredInput[] {
     }
   }
   return [...inputs.values()];
+}
+
+/**
+ * What a turn must open before it may be narrowed to a write: the step's
+ * declared inputs and the files its prompt asks to read, never the file the
+ * turn is there to create. "If `server.mjs` already exists, re-read
+ * `server.mjs`" listed a turn's own output, so the turn never became a write
+ * turn and never ended: the finished server was called unchanged and every
+ * later file refused (bookstore-openapi, Mistral 5 Nano, 2026-12-23).
+ */
+export function turnRequiredInputs(
+  declared: ReadonlyArray<RequiredInput> | undefined,
+  prompt: string,
+  intent?: FileTurnIntent,
+): RequiredInput[] {
+  const output = intent
+    ? intent.kind === 'create-file'
+      ? intent.path
+      : null
+    : (/write_file\s*\(\s*\{\s*path\s*:\s*["']([^"']+)["']/i.exec(prompt)?.[1] ?? null);
+  const outputPath = output === null ? null : normalizeWorkspacePathForCompare(output);
+  return [
+    ...(declared ?? []),
+    ...promptReadInputs(prompt).filter((input) => input.path !== outputPath),
+  ];
 }
 
 /**

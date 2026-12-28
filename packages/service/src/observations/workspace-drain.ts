@@ -30,7 +30,6 @@ import {
   removeWorkspaceTable,
   renderTableCard,
   sourceRelPathFromCorpusDir,
-  tabularCorpusDir,
 } from './workspace-tables.js';
 import { materializeWorkbook } from './workspace-xlsx.js';
 
@@ -250,9 +249,4 @@ export async function sweepOrphanedTables(store: IndexStore, storageDir: string)
     store.clearTabularStateForPath(row.filePath);
   }
   return swept;
-}
-
-/** True when a corpus dir belongs to a workspace-derived table. */
-export function isWorkspaceTableCorpus(corpusDir: string): boolean {
-  return tabularCorpusDir(corpusDir) !== null || corpusDir.startsWith('tabular/');
 }

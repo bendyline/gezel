@@ -81,6 +81,7 @@ describe('downgradeReasoningDepthKwargs', () => {
     expect(constrainedTurnReasoningDepth(undefined)).toBe('low');
     expect(constrainedTurnReasoningDepth('inkling2-mini-26b-nvfp4')).toBe('minimal');
     expect(constrainedTurnReasoningDepth('qwen4-35b-a3b-q4')).toBe('off');
+    expect(constrainedTurnReasoningDepth('mistral-5-nano-95b-a7b-mxfp4')).toBe('low');
   });
 
   it('pins Qwen4 to off, the only effort its template renders with thinking off', () => {
@@ -204,6 +205,16 @@ describe('alignReasoningDepthWithThinkingSwitch', () => {
   it('tolerates a body with no model or no kwargs', () => {
     expect(alignReasoningDepthWithThinkingSwitch({ max_tokens: 1 })).toEqual([]);
     expect(alignReasoningDepthWithThinkingSwitch({ model: 'qwen4-35b-a3b-q4' })).toEqual([]);
+  });
+
+  it('turns Mistral 5 down to low when thinking is off', () => {
+    // Its template honors enable_thinking=false only when no effort came with it.
+    const body: Record<string, unknown> = {
+      model: 'mistral-5-nano-95b-a7b-mxfp4',
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'high' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual(['reasoning_effort']);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false, reasoning_effort: 'low' });
   });
 });
 

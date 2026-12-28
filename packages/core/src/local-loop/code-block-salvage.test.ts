@@ -243,3 +243,19 @@ function startGame() { state.score = 0; }
     expect(blocks[0]!.content).toContain('function startGame');
   });
 });
+
+describe('inlining a script that holds dollar signs', () => {
+  const script = "el.textContent = '$' + total + '$&' + \"$`\" + '$1.00';";
+
+  it.each([
+    ['its own tag', '<!DOCTYPE html><html><body><script src="game.js"></script></body></html>'],
+    ['the end of the body', '<!DOCTYPE html><html><body><p>Hi</p></body></html>'],
+  ])('writes it as the model did at %s', (_name, html) => {
+    const [page] = inlineCompanionAssets([
+      { filename: 'index.html', lang: 'html', content: html },
+      { filename: 'game.js', lang: 'javascript', content: script },
+    ]);
+    expect(page!.content).toContain(`<script>\n${script}\n</script>`);
+    expect(page!.content.match(/<\/html>/g)).toHaveLength(1);
+  });
+});

@@ -20,7 +20,14 @@ interface HabitFile {
 }
 
 const input = gezel.input as InferredInput<typeof meta>;
-const raw = await gezel.fs.read('habits.json').catch(() => '{"habits":[]}');
+// Start fresh only when there is no file yet. After any other failed read the
+// habits are still there, and saving would replace them.
+const raw = await gezel.fs.read('habits.json').catch((err: unknown) => {
+  if (/\bnot found\b/i.test(err instanceof Error ? err.message : String(err))) {
+    return '{"habits":[]}';
+  }
+  throw err;
+});
 const data = JSON.parse(raw) as HabitFile;
 let logged = '';
 if (input.action === 'add' && input.name && !data.habits.some((h) => h.name === input.name)) {

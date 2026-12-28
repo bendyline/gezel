@@ -70,7 +70,7 @@ describe('ToolsetsEditor community tier', () => {
   it('warns before a community toolset collects keys', async () => {
     render(<ToolsetsEditor scope={{ kind: 'shared' }} subject="everyone" />);
     await waitFor(() => expect(api.listCatalogItems).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: '+ Add toolset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add toolset' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Install' }));
     expect(await screen.findByText(COMMUNITY_SECRETS_WARNING)).toBeInTheDocument();
   });
@@ -160,7 +160,7 @@ describe('ToolsetsEditor custom MCP import', () => {
     await waitFor(() => expect(api.listInstalledToolsets).toHaveBeenCalled());
 
     expect(screen.getByText('Additional project toolsets')).toBeInTheDocument();
-    const addToolsetButton = screen.getByRole('button', { name: '+ Add toolset' });
+    const addToolsetButton = screen.getByRole('button', { name: 'Add toolset' });
     expect(addToolsetButton).not.toHaveClass('gz-link-button');
     fireEvent.click(addToolsetButton);
     fireEvent.click(screen.getByRole('tab', { name: 'Custom MCP' }));
@@ -233,7 +233,7 @@ it('shows the shipped DocBlocks runtime as included instead of offering installa
   expect(await screen.findByText('DocBlocks')).toBeVisible();
   expect(screen.getByText('Included with Gezel')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '+ Add toolset' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add toolset' }));
   expect(await screen.findByRole('button', { name: 'Included with Gezel' })).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Install' })).not.toBeInTheDocument();
 });

@@ -127,10 +127,6 @@ function sniffRatio(facts: TrialFacts): number | null {
   return facts.outcome.success ? 1 : null;
 }
 
-export function qualityProfileForScenario(scenarioId: string): QualityProfile {
-  return { ...(BUILTIN_QUALITY_PROFILES[scenarioId] ?? {}) };
-}
-
 function scoreCompletion(facts: TrialFacts): AxisScore {
   const baseEvidence = [factsEvidence('outcome.success', facts.outcome.success)];
   if (facts.outcome.success) {
@@ -409,8 +405,8 @@ function bandFor(composite: number): RubricBand {
 export function scoreTrialFacts(
   facts: TrialFacts,
   result: TrialResultMetadata = {},
-  profile: QualityProfile = qualityProfileForScenario(facts.scenarioId),
 ): FixedRubricScore {
+  const profile = BUILTIN_QUALITY_PROFILES[facts.scenarioId] ?? {};
   const completion = scoreCompletion(facts);
   const quality = scoreQuality(facts, profile);
   const efficiency = scoreEfficiency(facts);

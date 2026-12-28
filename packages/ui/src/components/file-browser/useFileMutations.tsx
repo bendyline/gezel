@@ -5,6 +5,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { apiErrorMessage } from '../../api-error.js';
 import { flushSerializedAutosave } from '../../hooks/useSerializedAutosave.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
 import type { FileEntry } from '../FileTree.js';
@@ -105,12 +106,6 @@ export function useFileMutations(options: {
   selectedPath: string | null;
   onSelectPath: (path: string | null) => void;
   refresh: () => Promise<void>;
-  /**
-   * Extension the New file dialog appends. Defaults to `.md` for the
-   * documents library (a markdown library names files for you) and to nothing
-   * for a project tree, which holds whatever the work needs.
-   */
-  newFileSuffix?: string;
 }): FileMutations {
   const { source, entries, selectedPath, onSelectPath, refresh } = options;
   // A document library names files for you; a combined tree does where the
@@ -118,6 +113,7 @@ export function useFileMutations(options: {
   const isDocumentsAt = (prefix: string) => ownerOf(source, prefix).source.kind === 'documents';
   const [status, setStatus] = useState('');
   const [showNewFile, setShowNewFile] = useState(false);
+  const [newFileError, setNewFileError] = useState<string | null>(null);
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [newPathPrefix, setNewPathPrefix] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
@@ -209,18 +205,20 @@ export function useFileMutations(options: {
       ) {
         throw new Error('Keep the Markdown extension when renaming this document.');
       }
+      if (entries.some((candidate) => candidate.path === toPath)) {
+        throw new Error('A file or folder with that name already exists.');
+      }
       if (
         nextCompanionDirectory &&
         entries.some(
           (candidate) =>
-            candidate.path === toPath ||
-            ((candidate.path === nextCompanionDirectory ||
+            (candidate.path === nextCompanionDirectory ||
               candidate.path.startsWith(`${nextCompanionDirectory}/`)) &&
-              !(
-                oldCompanionDirectory &&
-                (candidate.path === oldCompanionDirectory ||
-                  candidate.path.startsWith(`${oldCompanionDirectory}/`))
-              )),
+            !(
+              oldCompanionDirectory &&
+              (candidate.path === oldCompanionDirectory ||
+                candidate.path.startsWith(`${oldCompanionDirectory}/`))
+            ),
         )
       ) {
         throw new Error('A document or companion folder with that name already exists.');
@@ -313,7 +311,7 @@ export function useFileMutations(options: {
         setRenameTarget(null);
         setRenameError(null);
       } catch (err) {
-        setRenameError((err as Error).message || 'Rename failed.');
+        setRenameError(apiErrorMessage(err) || 'Rename failed.');
       }
     },
     [moveEntry, renameTarget, source.rename],
@@ -331,7 +329,7 @@ export function useFileMutations(options: {
         await moveEntry(entry, toPath);
         setStatus(`Moved ${entry.name} to ${destination.path}.`);
       } catch (err) {
-        setStatus(`move failed: ${(err as Error).message || 'Unknown error.'}`);
+        setStatus(`move failed: ${apiErrorMessage(err) || 'Unknown error.'}`);
       }
     },
     [moveEntry, source.rename],
@@ -342,13 +340,13 @@ export function useFileMutations(options: {
       const clean = path.trim();
       if (!clean) return;
       try {
-        await source.write(clean, '');
+        await source.write(clean, '', { createOnly: true });
         setShowNewFile(false);
         await refresh();
         onSelectPath(clean);
         announce('created', clean);
       } catch (err) {
-        setStatus(`create failed: ${(err as Error).message}`);
+        setNewFileError(apiErrorMessage(err));
       }
     },
     [announce, onSelectPath, refresh, source],
@@ -452,7 +450,7 @@ export function useFileMutations(options: {
   );
 
   const newIsDocument = isDocumentsAt(newPathPrefix);
-  const newFileSuffix = options.newFileSuffix ?? (newIsDocument ? '.md' : undefined);
+  const newFileSuffix = newIsDocument ? '.md' : undefined;
   const dialogs = useMemo(
     () => (
       <>
@@ -473,6 +471,7 @@ export function useFileMutations(options: {
           // project tree holds whatever the work needs — appending `.md` there
           // would turn `main.ts` into `main.ts.md`.
           suffix={newFileSuffix}
+          error={newFileError}
           onSubmit={handleCreateFile}
           onCancel={() => setShowNewFile(false)}
         />
@@ -523,6 +522,7 @@ export function useFileMutations(options: {
       deleteTarget,
       handleCreateFile,
       handleCreateFolder,
+      newFileError,
       newFileSuffix,
       newIsDocument,
       newPathPrefix,
@@ -540,6 +540,7 @@ export function useFileMutations(options: {
     newFile: writable
       ? (parentPath = '') => {
           setNewPathPrefix(parentPath);
+          setNewFileError(null);
           setShowNewFile(true);
         }
       : undefined,

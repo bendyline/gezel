@@ -16,25 +16,21 @@ export interface RawExchange {
   bodyOmitted?: 'binary' | 'too-large';
 }
 
-export interface CaptureLimits {
-  /** Largest body kept, in bytes (default 256 KiB). */
-  maxBodyBytes?: number;
-  /** Exchanges kept per capture (default 200); later ones pass through unrecorded. */
-  maxExchanges?: number;
-}
+/** Largest body kept, in bytes. */
+const MAX_BODY_BYTES = 256 * 1024;
+/** Exchanges kept per capture; later ones pass through unrecorded. */
+const MAX_EXCHANGES = 200;
 
 const TEXTUAL = /^(?:text\/|application\/(?:[a-z.+-]*json|[a-z.+-]*xml|x-www-form-urlencoded))/i;
 
-export function captureFetch(
-  inner: typeof fetch,
-  limits: CaptureLimits = {},
-): { fetch: typeof fetch; exchanges: RawExchange[] } {
-  const maxBody = limits.maxBodyBytes ?? 256 * 1024;
-  const maxExchanges = limits.maxExchanges ?? 200;
+export function captureFetch(inner: typeof fetch): {
+  fetch: typeof fetch;
+  exchanges: RawExchange[];
+} {
   const exchanges: RawExchange[] = [];
   const recording: typeof fetch = async (input, init) => {
     const response = await inner(input, init);
-    if (exchanges.length >= maxExchanges) return response;
+    if (exchanges.length >= MAX_EXCHANGES) return response;
     const url = input instanceof Request ? input.url : String(input);
     const method = (
       init?.method ?? (input instanceof Request ? input.method : 'GET')
@@ -48,7 +44,7 @@ export function captureFetch(
     const declared = Number(headers['content-length'] ?? Number.NaN);
     if (type && !TEXTUAL.test(type)) {
       entry.bodyOmitted = 'binary';
-    } else if (Number.isFinite(declared) && declared > maxBody) {
+    } else if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
       entry.bodyOmitted = 'too-large';
     } else {
       const text = await response
@@ -56,7 +52,7 @@ export function captureFetch(
         .text()
         .catch(() => undefined);
       if (text === undefined) entry.bodyOmitted = 'binary';
-      else if (Buffer.byteLength(text) > maxBody) entry.bodyOmitted = 'too-large';
+      else if (Buffer.byteLength(text) > MAX_BODY_BYTES) entry.bodyOmitted = 'too-large';
       else entry.bodyText = text;
     }
     exchanges.push(entry);

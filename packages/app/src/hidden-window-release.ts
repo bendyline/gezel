@@ -28,10 +28,8 @@ export function createHiddenWindowRelease(opts: {
   isHeld: () => boolean;
   release: () => void;
   now?: () => number;
-  tickMs?: number;
 }): HiddenWindowRelease {
   const releaseAfterMs = opts.releaseAfterMs ?? HIDDEN_WINDOW_RELEASE_MS;
-  const tickMs = opts.tickMs ?? TICK_MS;
   const now = opts.now ?? Date.now;
   let timer: ReturnType<typeof setInterval> | null = null;
   let awakeHidden = 0;
@@ -43,7 +41,7 @@ export function createHiddenWindowRelease(opts: {
   };
   const tick = () => {
     const at = now();
-    awakeHidden += Math.max(0, Math.min(at - lastTick, 2 * tickMs));
+    awakeHidden += Math.max(0, Math.min(at - lastTick, 2 * TICK_MS));
     lastTick = at;
     if (awakeHidden < releaseAfterMs || opts.isHeld()) return;
     stop();
@@ -55,7 +53,7 @@ export function createHiddenWindowRelease(opts: {
       if (timer) return;
       awakeHidden = 0;
       lastTick = now();
-      timer = setInterval(tick, Math.min(tickMs, releaseAfterMs));
+      timer = setInterval(tick, Math.min(TICK_MS, releaseAfterMs));
     },
     shown: stop,
   };

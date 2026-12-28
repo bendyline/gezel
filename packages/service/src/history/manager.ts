@@ -476,7 +476,6 @@ export class HistoryManager {
         if (!this.matchesSessionTime(entry, filter)) continue;
         if (filter.q && !this.sessionMatchesQuery(entry, filter.q)) continue;
         out.push(entry);
-        this.trimNewest(out, filter.limit, (item) => item.lastActivityAt);
       } catch {
         /* skip */
       }
@@ -485,14 +484,10 @@ export class HistoryManager {
   }
 
   /** Keep memory bounded while scanning append-only files for a limited query. */
-  private trimNewest<T>(
-    items: T[],
-    limit: number | undefined,
-    at: (item: T) => string = (item) => (item as { at?: string }).at ?? '',
-  ): void {
-    if (!limit || items.length <= limit * 2) return;
-    items.sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
-    items.length = limit;
+  private trimNewest(events: HistoryEvent[], limit: number | undefined): void {
+    if (!limit || events.length <= limit * 2) return;
+    events.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+    events.length = limit;
   }
 
   private matches(ev: HistoryEvent, filter: HistoryFilter): boolean {
@@ -534,5 +529,3 @@ export class HistoryManager {
     );
   }
 }
-
-export type { HistoryEventKind } from '@bendyline/gezel';

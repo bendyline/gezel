@@ -67,7 +67,7 @@ export const StartupHomeSnapshotSchema = z.object({
 export type StartupHomeSnapshot = z.infer<typeof StartupHomeSnapshotSchema>;
 
 export const StartupHomeViewSchema = z.object({
-  tab: z.enum(['greeting', 'night', 'tour', 'chat']).default('greeting'),
+  tab: z.enum(['greeting', 'chat', 'night', 'tour']).default('greeting'),
   article: z.number().int().min(0).max(20).default(0),
   scroll: z.number().finite().min(0).max(1_000_000).default(0),
   draft: z.string().max(32_000).default(''),

@@ -1489,20 +1489,6 @@ export class NativeEngineSupervisor {
     this.healthTimer.unref?.();
   }
 
-  /**
-   * Accelerator pressure this engine is currently sitting inside, or null when
-   * there is none. Read by callers that want to explain a symptom the engine
-   * itself cannot see — a turn whose throughput collapsed has no way to know
-   * the card is oversubscribed, and "the engine is slow" is the wrong story.
-   */
-  memoryPressureHeld(): { sinceAwakeMs: number; heldMs: number } | null {
-    if (this.pressureHeldSince === undefined) return null;
-    return {
-      sinceAwakeMs: this.pressureHeldSince,
-      heldMs: Math.max(0, awakeNow() - this.pressureHeldSince),
-    };
-  }
-
   private engineBusy(): boolean {
     try {
       return this.activeRequests > 0 || this.isBusy?.() === true;
@@ -1845,22 +1831,6 @@ function isAbsoluteProcessPath(value: string): boolean {
   // launch value itself is authoritative, and cross-platform fixtures exercise
   // Windows paths on Unix CI and Unix paths on Windows CI.
   return value.startsWith('/') || /^(?:[A-Za-z]:[\\/]|\\\\)/.test(value);
-}
-
-/** Parse the portable `ps -axo pid=,ppid=,command=` shape. */
-export function parseNativeProcessSnapshot(stdout: string): NativeProcessSnapshot[] {
-  const out: NativeProcessSnapshot[] = [];
-  for (const rawLine of stdout.split('\n')) {
-    const line = rawLine.trimStart();
-    if (!line) continue;
-    const m = line.match(/^(\d+)\s+(\d+)\s+(.*)$/);
-    if (!m) continue;
-    const pid = Number.parseInt(m[1]!, 10);
-    const ppid = Number.parseInt(m[2]!, 10);
-    if (!Number.isFinite(pid) || !Number.isFinite(ppid)) continue;
-    out.push({ pid, ppid, command: m[3]! });
-  }
-  return out;
 }
 
 /** `code` stamped on every engine-launch failure. See {@link isEngineLaunchError}. */

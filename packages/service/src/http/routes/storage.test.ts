@@ -2,11 +2,14 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { StorageJobSchema, StorageSummarySchema } from '@bendyline/gezel';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../fs/store.js';
+import { type PairedRemote, createRemotesRegistry } from '../../remotes/registry.js';
+import { KeyringSecretStore } from '../../secrets/keyring-store.js';
 import { StorageJobManager } from '../../storage/job-manager.js';
 import { invalidateStorageSummary } from '../../storage/summary.js';
 import type { ServiceContext } from '../context.js';
+import { createTokenStore } from '../token-store.js';
 import { storageRoutes } from './storage.js';
 
 let home: string;
@@ -142,6 +145,66 @@ describe('POST /api/storage/cleanup', () => {
     const { jobId } = (await response.json()) as { jobId: string };
     await settle(jobId);
     expect(await store.listGezels()).toEqual([]);
+  });
+
+  it('removes saved credentials from the keychain, their backup copies and memory', async () => {
+    const keychain = new Map<string, string>();
+    const secrets = new KeyringSecretStore({
+      entryFactory: (_service, account) => ({
+        getPassword: () => keychain.get(account) ?? null,
+        setPassword: (value) => void keychain.set(account, value),
+        deletePassword: () => void keychain.delete(account),
+      }),
+    });
+    await secrets.set({ kind: 'providerCredential', name: 'openaiApiKey' }, 'sk-live');
+    const remotes = await createRemotesRegistry({ home });
+    await remotes.add({ remoteId: 'r1', baseUrl: 'https://lab:1', token: 't' } as PairedRemote);
+    const tokenStore = await createTokenStore({ home, rootToken: 'ROOT' });
+    const app = await tokenStore.issue({ appId: 'pad', appName: 'Pad', scopes: ['openai'] });
+    const reset = vi.fn(async () => {});
+
+    const response = await post(
+      '/cleanup',
+      { categories: ['secrets'], confirmUserContent: true },
+      {
+        secrets,
+        remotes,
+        tokenStore,
+        chat: { listInflight: () => [], resetClient: reset } as unknown as ServiceContext['chat'],
+        imageProvider: { reset } as unknown as ServiceContext['imageProvider'],
+      },
+    );
+    const { jobId } = (await response.json()) as { jobId: string };
+    expect(await settle(jobId)).toMatchObject({ status: 'done' });
+
+    expect(keychain.size).toBe(0);
+    expect(reset).toHaveBeenCalledTimes(2);
+    expect(remotes.list()).toEqual([]);
+    expect(tokenStore.lookup(app.token)).toBeNull();
+    for (const name of ['remotes.json', 'tokens.json']) {
+      expect(await exists(join(home, name)), name).toBe(false);
+      expect(await exists(join(home, `${name}.bak`)), name).toBe(false);
+    }
+    expect((await createRemotesRegistry({ home })).list()).toEqual([]);
+  });
+
+  it('fails the cleanup when the keychain will not give up its keys', async () => {
+    const secrets = {
+      clear: async () => {
+        throw new Error('OS keychain is unavailable');
+      },
+    } as unknown as ServiceContext['secrets'];
+    await writeFile(join(home, 'remotes.json'), '{}');
+    const response = await post(
+      '/cleanup',
+      { categories: ['secrets'], confirmUserContent: true },
+      { secrets },
+    );
+    const { jobId } = (await response.json()) as { jobId: string };
+    const job = await settle(jobId);
+    expect(job.status).toBe('error');
+    expect(job.error).toMatch(/could not be removed.*keychain is unavailable/);
+    expect(await exists(join(home, 'remotes.json'))).toBe(true);
   });
 
   it('rejects categories the daemon runs from', async () => {

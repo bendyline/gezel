@@ -87,7 +87,6 @@ export interface MlxPromptCacheSweepOptions {
   totalBudgetBytes: number;
   /** Folders never removed; defaults to every folder this process started. */
   protectedDirs?: ReadonlySet<string>;
-  maxIdleMs?: number;
   now?: number;
 }
 
@@ -131,7 +130,6 @@ export function queueMlxPromptCacheSweep(
 
 interface Folder {
   path: string;
-  fingerprint: string;
   mtimeMs: number;
   bytes: number;
   protected: boolean;
@@ -143,7 +141,6 @@ export async function sweepMlxPromptCache(
   const base = resolve(opts.base);
   const isProtected = (path: string) => (opts.protectedDirs ?? launched).has(path);
   const now = opts.now ?? Date.now();
-  const maxIdleMs = opts.maxIdleMs ?? MLX_PROMPT_CACHE_MAX_IDLE_MS;
   const result: MlxPromptCacheSweepResult = {
     legacyEntriesRemoved: 0,
     legacyBytesRemoved: 0,
@@ -196,7 +193,7 @@ export async function sweepMlxPromptCache(
       if (!isProtected(path)) {
         if (opts.installed && !opts.installed.has(entry.name)) {
           if (await remove(path, 'orphan', bytes)) continue;
-        } else if (now - before.mtimeMs > maxIdleMs) {
+        } else if (now - before.mtimeMs > MLX_PROMPT_CACHE_MAX_IDLE_MS) {
           if (await remove(path, 'idle', bytes)) continue;
         } else if ((await listDir(path)).length === 0) {
           if (await remove(path, 'empty', 0)) continue;
@@ -204,7 +201,6 @@ export async function sweepMlxPromptCache(
       }
       survivors.push({
         path,
-        fingerprint: entry.name,
         mtimeMs: before.mtimeMs,
         bytes,
         protected: isProtected(path),

@@ -250,7 +250,6 @@ export interface SweepRecommendation {
 
 export function recommendThresholds(args: {
   turn: SurfaceSweep | null;
-  references: SurfaceSweep | null;
   search: SurfaceSweep | null;
   baselines: Partial<Record<RetrievalTraceSurface, BaselineFloor>>;
 }): SweepRecommendation {

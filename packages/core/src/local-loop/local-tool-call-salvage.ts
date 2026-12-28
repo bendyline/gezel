@@ -1,5 +1,6 @@
 import { parseExactToolEnvelope } from '../tools/envelope.js';
 import { parseXmlFunctionParams } from '../tools/xml-function-call.js';
+import { RESEND_WHOLE_FILE } from './wrappers/source-write-guard.js';
 /**
  * Tool-call salvage helpers shared across local providers (MLX,
  * llama.cpp, Ollama). Two failure modes covered:
@@ -316,6 +317,15 @@ function lastMisclosedStringBoundary(rest: string): { start: number; end: number
   return null;
 }
 
+/** What a one-letter JSON escape stands for, where it isn't the letter itself. */
+const JSON_ESCAPES: Readonly<Record<string, string>> = {
+  n: '\n',
+  t: '\t',
+  r: '\r',
+  b: '\b',
+  f: '\f',
+};
+
 /**
  * Char-by-char parser for Gemma 4's native tool-call argument format.
  * Public types this file already imports.
@@ -441,7 +451,13 @@ class GemmaNativeBodyParser {
       const ch = this.text[this.pos]!;
       if (ch === '\\' && this.pos + 1 < this.text.length) {
         const next = this.text[this.pos + 1]!;
-        out += next === 'n' ? '\n' : next === 't' ? '\t' : next === 'r' ? '\r' : next;
+        const code = next === 'u' ? this.text.slice(this.pos + 2, this.pos + 6) : '';
+        if (/^[0-9a-fA-F]{4}$/.test(code)) {
+          out += String.fromCharCode(Number.parseInt(code, 16));
+          this.pos += 6;
+          continue;
+        }
+        out += JSON_ESCAPES[next] ?? next;
         this.pos += 2;
         continue;
       }
@@ -548,6 +564,12 @@ export function parseGemmaToolCall(
   body: string,
   knownToolNames: ReadonlySet<string>,
 ): ParsedGemmaToolCall | null {
+  const asSent = body.match(/^\s*(?:call\s*:\s*)?([a-zA-Z_][a-zA-Z0-9_-]*)\s*(\{[\s\S]*\})\s*$/);
+  if (asSent) {
+    const args = parseJsonObject(asSent[2]!);
+    const name = args && resolveToolNameAlias(asSent[1]!, knownToolNames);
+    if (args) return name ? { name, arguments: args } : null;
+  }
   const cleaned = stripGemmaSpecialTokens(body);
   // Envelope: optional whitespace, optional `call:` prefix, name, then
   // an optionally parens-wrapped `{...}` args block. The `call:` prefix
@@ -785,6 +807,8 @@ function parseProseArgs(inside: string): Record<string, unknown> | null {
   const trimmed = inside.trim();
   if (trimmed.length === 0) return {};
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const asSent = parseJsonObject(trimmed);
+    if (asSent) return asSent;
     // Stage 1: standard fixups.
     const base = quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(trimmed)));
     try {
@@ -1387,13 +1411,26 @@ const CLAUDE_FUNCTION_CALLS_WRAPPER_RE = /<function_calls\s*>\s*<\/function_call
 const XML_FUNCTION_RE =
   /<function\s+name="([a-zA-Z_][a-zA-Z0-9_-]*)"\s*>([\s\S]*?)<\/function\s*>/g;
 
+/** Arguments whose text lands in a file or is matched against one, so every space counts. */
+const VERBATIM_ARGS = new Set(['content', 'find', 'replace', 'diff']);
+
 /**
- * Coerce a `<parameter>` text body the same way XML attributes are
- * coerced — bare numbers and `true`/`false` get unquoted, everything
- * else stays a string. Whitespace is trimmed because the model
- * commonly indents parameter content; tools want the raw value.
+ * Coerce the text between a parameter's tags: bare numbers and `true`/`false`
+ * get unquoted, everything else stays a string. Whitespace is trimmed because
+ * models commonly indent the value; a file's own text loses only the line break
+ * the markup puts on each side. A value the stream cut off keeps its last one.
  */
-function coerceClaudeParameterValue(s: string): unknown {
+function coerceMarkupValue(
+  key: string,
+  s: string,
+  endedBy: 'its closer' | 'the next tag' | 'the stream' = 'its closer',
+): unknown {
+  if (VERBATIM_ARGS.has(key)) {
+    const body = s.replace(/^[ \t]*\r?\n/, '');
+    const markupEndsLine =
+      endedBy === 'the next tag' || (endedBy === 'its closer' && body.length < s.length);
+    return markupEndsLine ? body.replace(/\r?\n[ \t]*$/, '') : body;
+  }
   const trimmed = s.trim();
   if (trimmed === 'true') return true;
   if (trimmed === 'false') return false;
@@ -1448,7 +1485,7 @@ export function findClaudeInvokeToolCallSpans(
     for (const pm of body.matchAll(CLAUDE_PARAMETER_RE)) {
       const key = pm[1]!;
       const val = pm[2] ?? '';
-      args[key] = coerceClaudeParameterValue(val);
+      args[key] = coerceMarkupValue(key, val);
     }
     out.push({ name, arguments: args, start: m.index, end: m.index + m[0].length });
   }
@@ -1532,24 +1569,11 @@ export interface GlmToolCallSpan {
   truncated?: boolean;
 }
 
-/**
- * Coerce a GLM `<arg_value>` body the same way Claude `<parameter>` /
- * shell / XML attribute values are coerced — bare numbers and
- * `true`/`false` get unquoted, everything else stays a trimmed string.
- */
-function coerceGlmArgValue(s: string): unknown {
-  const trimmed = s.trim();
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  return trimmed;
-}
-
 function parseGlmArgPairs(body: string): Record<string, unknown> {
   const args: Record<string, unknown> = {};
   for (const pm of body.matchAll(GLM_ARG_PAIR_RE)) {
     const key = (pm[1] ?? '').trim();
-    if (key) args[key] = coerceGlmArgValue(pm[2] ?? '');
+    if (key) args[key] = coerceMarkupValue(key, pm[2] ?? '');
   }
   return args;
 }
@@ -1605,7 +1629,8 @@ export function findGlmToolCallSpans(
           if (keyOpen >= 0) {
             const key = body.slice(keyOpen + '<arg_key>'.length, keyClose).trim();
             if (key) {
-              args[key] = coerceGlmArgValue(body.slice(lastValOpen + '<arg_value>'.length));
+              const partial = body.slice(lastValOpen + '<arg_value>'.length);
+              args[key] = coerceMarkupValue(key, partial, 'the stream');
               truncated = true;
             }
           }
@@ -1851,19 +1876,6 @@ export interface HermesFunctionToolCallSpan {
 }
 
 /**
- * Coerce a Hermes-style `<parameter>` body the same way XML attribute
- * values and Claude `<parameter>` bodies are coerced — bare numbers
- * and `true`/`false` get unquoted; everything else stays a string.
- */
-function coerceHermesParameterValue(s: string): unknown {
-  const trimmed = s.trim();
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) return Number(trimmed);
-  return trimmed;
-}
-
-/**
  * Salvage Hermes-2-Pro / Functionary tool-call markup. Wild-caught on
  * Qwen 3.6 27B emitting it INSIDE its canonical `<tool_call>` wrapper
  * — a sign the model has been trained on multiple tool-use corpora
@@ -1880,8 +1892,8 @@ function coerceHermesParameterValue(s: string): unknown {
  * stripper below adds a one-liner pattern to clean it up.
  *
  * Strict gating: `<function=NAME>` must resolve to a known tool.
- * Parameter values are trimmed of leading/trailing whitespace
- * because Qwen-Hermes hybrids sometimes wrap the value in newlines:
+ * Parameter values go through {@link coerceMarkupValue} because
+ * Qwen-Hermes hybrids sometimes wrap the value in newlines:
  *
  *   <parameter=url>
  *   https://example.com
@@ -1902,7 +1914,7 @@ export function findHermesFunctionToolCallSpans(
     for (const pm of body.matchAll(HERMES_PARAMETER_RE)) {
       const key = pm[1]!;
       const val = pm[2] ?? '';
-      args[key] = coerceHermesParameterValue(val);
+      args[key] = coerceMarkupValue(key, val);
     }
     out.push({ name, arguments: args, start: m.index, end: m.index + m[0].length });
   }
@@ -1971,9 +1983,9 @@ export function findHermesFunctionToolCallSpansLenient(
     const bodyEnd = closerIdx === -1 ? after.length : closerIdx;
     const body = after.slice(0, bodyEnd);
     // Parameter list — open-only, value runs to next opener or close.
-    const paramOpens: Array<{ name: string; valueStart: number }> = [];
+    const paramOpens: Array<{ name: string; start: number; valueStart: number }> = [];
     for (const pm of body.matchAll(HERMES_PARAMETER_OPEN_RE)) {
-      paramOpens.push({ name: pm[1]!, valueStart: pm.index + pm[0].length });
+      paramOpens.push({ name: pm[1]!, start: pm.index, valueStart: pm.index + pm[0].length });
     }
     if (paramOpens.length === 0) continue;
     const args: Record<string, unknown> = {};
@@ -1981,11 +1993,14 @@ export function findHermesFunctionToolCallSpansLenient(
     for (let j = 0; j < paramOpens.length; j++) {
       const pOpen = paramOpens[j]!;
       const isLast = j + 1 >= paramOpens.length;
-      const nextValEnd = isLast ? body.length : paramOpens[j + 1]!.valueStart;
+      const nextValEnd = isLast ? body.length : paramOpens[j + 1]!.start;
       const valChunk = body.slice(pOpen.valueStart, nextValEnd);
       const valCloserIdx = valChunk.search(HERMES_PARAMETER_CLOSE_RE);
       const raw = valCloserIdx === -1 ? valChunk : valChunk.slice(0, valCloserIdx);
-      args[pOpen.name] = coerceHermesParameterValue(raw);
+      const reachesEnd = isLast && closerIdx === -1 && nextOpenStart === text.length;
+      const endedBy =
+        valCloserIdx !== -1 ? 'its closer' : reachesEnd ? 'the stream' : 'the next tag';
+      args[pOpen.name] = coerceMarkupValue(pOpen.name, raw, endedBy);
       // Truncation signal: the LAST parameter has no `</parameter>`
       // closer AND the surrounding function/tool_call block also had
       // no closer (closerIdx < 0). Either of those alone could be a
@@ -2382,19 +2397,11 @@ export function parseJsonEnvelopeToolCall(
     const name = resolveToolNameAlias(rawName, knownToolNames);
     if (!name) continue;
     if (!ARGS_KEY.test(slice)) continue;
-    const cleaned = quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(slice)));
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch {
-      continue;
-    }
-    if (!isPlainObject(parsed)) continue;
-    const args =
-      (parsed as Record<string, unknown>).args ??
-      (parsed as Record<string, unknown>).arguments ??
-      (parsed as Record<string, unknown>).parameters ??
-      (parsed as Record<string, unknown>).input;
+    const parsed =
+      parseJsonObject(slice) ??
+      parseJsonObject(quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(slice))));
+    if (!parsed) continue;
+    const args = parsed.args ?? parsed.arguments ?? parsed.parameters ?? parsed.input;
     if (!isPlainObject(args)) continue;
     return { name, arguments: args, matchStart: i, matchEnd: closeIdx + 1 };
   }
@@ -2541,14 +2548,14 @@ export function findTruncatedProseToolCall(
  * args, but flagging it lets the caller surface a "the last call was
  * cut off" warning instead of silently dropping it.
  *
- * Returns the wanted tool name (best effort) and the source position
- * where the broken envelope started, or null when no truncation is
- * detected. Walks back-to-front and checks the LAST plausible opening
- * brace — earlier completed envelopes are not considered.
+ * Returns the wanted tool name and the source position where the broken
+ * envelope started, or null when no truncation is detected. The name must be
+ * a wired tool: callers cut the reply from `matchStart` on, and an unfinished
+ * `{ "name": "demo"` in a reply about a `package.json` is the person's text.
  */
 export interface TruncatedJsonEnvelopeMatch {
-  /** Tool name extracted from the `name`/`tool`/`function` key, or null when absent. */
-  wanted: string | null;
+  /** Tool name extracted from the `name`/`tool`/`function` key. */
+  wanted: string;
   /** Source offset where the unmatched opening `{` is. */
   matchStart: number;
   /**
@@ -2559,26 +2566,35 @@ export interface TruncatedJsonEnvelopeMatch {
   partialArgs: Record<string, unknown>;
 }
 
-export function findTruncatedJsonEnvelope(text: string): TruncatedJsonEnvelopeMatch | null {
-  if (!text) return null;
-  const NAME_KEY = /"(?:tool|name|function)"\s*:\s*"([a-zA-Z_][a-zA-Z0-9_]*)"/;
-  // Walk every `{` from left to right, find ones whose matching close
-  // doesn't exist (truncated). Among those, only flag if we see a
-  // recognizable name-key inside — otherwise it's just an unfinished
-  // string, not necessarily a tool call.
-  for (let i = 0; i < text.length; i++) {
+export function findTruncatedJsonEnvelope(
+  text: string,
+  knownToolNames: ReadonlySet<string>,
+): TruncatedJsonEnvelopeMatch | null {
+  const nameKeys = [
+    ...text.matchAll(/"(?:tool|name|function)"\s*:\s*"([a-zA-Z_][a-zA-Z0-9_]*)"/g),
+  ].filter((m) => resolveToolNameAlias(m[1]!, knownToolNames) !== null);
+  let next = 0;
+  // The unclosed `{` nearest before a name key is the call it belongs to.
+  let owner = -1;
+  for (let i = 0; i < text.length && next < nameKeys.length; i++) {
+    if (i === nameKeys[next]!.index) {
+      if (owner >= 0) break;
+      next++;
+    }
     if (text[i] !== '{') continue;
     const closeIdx = findMatchingBrace(text, i);
     if (closeIdx >= 0) {
       // Skip past completed envelopes — they're handled elsewhere.
       i = closeIdx;
+      while (next < nameKeys.length && nameKeys[next]!.index <= i) next++;
       continue;
     }
-    // Unmatched open brace. Is there a tool-name key inside the
-    // truncated body? If so, this is a truncated tool call.
-    const tail = text.slice(i);
-    const m = tail.match(NAME_KEY);
-    if (!m) continue;
+    // In `{"type":"function","function":{"name":…` the outer brace opens the call.
+    if (owner < 0 || !/"\w+"\s*:\s*\[?\s*$/.test(text.slice(owner, i))) owner = i;
+  }
+  const m = nameKeys[next];
+  if (m && owner >= 0) {
+    const tail = text.slice(owner);
     // Look for an args sub-object opener (`"args":` or alias). If
     // present, extract partial args from inside that block; else
     // extract from the envelope body (minus the name key).
@@ -2596,7 +2612,7 @@ export function findTruncatedJsonEnvelope(text: string): TruncatedJsonEnvelopeMa
       // only collect string-valued keys with content-shaped names.
       partialArgs = extractPartialArgs(tail);
     }
-    return { wanted: m[1] ?? null, matchStart: i, partialArgs };
+    return { wanted: m[1]!, matchStart: owner, partialArgs };
   }
   return null;
 }
@@ -2949,6 +2965,22 @@ export function foldPreToolPreamble(opts: {
 export { extractReasoning, stripReasoningTags } from '../transform/reasoning.js';
 
 /**
+ * The object `text` spells when it is already valid JSON, otherwise null.
+ * Every reader tries this before its repairs, which are only safe on a body
+ * that isn't: {@link stripGemmaSpecialTokens} turns the end of a code comment
+ * into a quote, so a file with a doc comment failed to parse and fell to a
+ * looser reader (Mistral 5 Nano, 2026-12-23).
+ */
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Convert JS-style single-quoted strings to JSON-compatible
  * double-quoted strings, leaving content inside double-quoted
  * strings alone. Small models often emit `{ name: 'X' }` instead of
@@ -3040,7 +3072,8 @@ function findMatchingBrace(text: string, openIdx: number): number {
       }
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    // An apostrophe inside a word (`// here's the name`) opens nothing.
+    if (ch === '"' || (ch === "'" && !/\w/.test(text[i - 1] ?? ''))) {
       inString = true;
       stringChar = ch;
       continue;
@@ -3128,9 +3161,8 @@ function escapeControlCharsInStrings(json: string): string {
 function stripGemmaSpecialTokens(body: string): string {
   // `<|"|>` → `"` (literal Gemma special token for the quote glyph).
   // `*/`    → `"` (Gemma's close-quote-end-of-string special token).
-  // The substitutions are unambiguous in tool-call body context:
-  // both sequences only appear in the leaked-marker space, not in
-  // legitimate JSON arg values that the model would write.
+  // `*/` also ends every block comment in the code a call may carry, so this
+  // runs only on a body that did not parse as it was sent.
   return body.replace(/<\|"\|>/g, '"').replace(/\*\//g, '"');
 }
 
@@ -3281,6 +3313,7 @@ const WRITE_SHAPED_TOOL_NAMES = new Set(['write_file', 'append_to_file']);
 const PAYLOAD_MUTATION_TOOL_NAMES = new Set([
   ...WRITE_SHAPED_TOOL_NAMES,
   'write_artifact',
+  'replace_in_artifact',
   'insert_at_marker',
   'replace_in_file',
   'replace_lines',
@@ -3346,7 +3379,7 @@ export function salvageWriteShapedTruncation(
   };
   if (!turnContent) return empty;
 
-  const envCandidate = findTruncatedJsonEnvelope(turnContent);
+  const envCandidate = findTruncatedJsonEnvelope(turnContent, knownToolNames);
   const proseCandidate = findTruncatedProseToolCall(turnContent, knownToolNames);
   const cand = envCandidate?.wanted ? envCandidate : proseCandidate;
   if (!cand?.wanted) {
@@ -3504,9 +3537,12 @@ export function appendCapTruncationHintToRejectedWrite(
   const capLabel = maxTokens !== null ? ` (max_tokens=${maxTokens})` : '';
   const target = path ? ` for \`${path}\`` : '';
   const what = path ? 'the file body' : 'the payload';
-  const head = `${toolResult}\n\n[runtime] Your \`${toolName}\` call${target} hit the per-turn output token cap${capLabel} mid-content — ${what} never finished, the write was rejected, and the file on disk is unchanged.`;
+  const head = `${toolResult.replace(RESEND_WHOLE_FILE, '')}\n\n[runtime] Your \`${toolName}\` call${target} hit the per-turn output token cap${capLabel} mid-content — ${what} never finished, the write was rejected, and the file on disk is unchanged.`;
   const diagnosis = `${head} Re-emitting the whole file WILL hit the same cap again; do not retry a full rewrite.`;
   const roster = opts?.availableToolNames;
+  if (ARTIFACT_PAYLOAD_TOOL_NAMES.has(toolName) && roster?.has('replace_in_artifact')) {
+    return `${head} ${artifactCapRecovery(toolName, path, roster)}`;
+  }
   const remedies = capRecoveryRemedies(toolName, roster);
   if (
     remedies.length === 0 &&
@@ -3519,6 +3555,16 @@ export function appendCapTruncationHintToRejectedWrite(
     // rewrite converges where "stop retrying" strands the step. Shorten the
     // sections rather than drop them: the step's gate checks their headings.
     return `${head} Sending the same content again WILL hit the same cap. No incremental edit tool is wired this turn, so write a condensed version that fits under the cap: keep every section the step requires, shorten each one, and drop repeated material. Send it as one \`${toolName}\` call. ${capBlockerEscalation(roster, { taskStep: true, afterCondensed: true })}`;
+  }
+  if (
+    remedies.length === 0 &&
+    !opts?.taskStep &&
+    toolName === 'write_file' &&
+    roster?.has(toolName)
+  ) {
+    // A chat or handoff turn narrowed to `write_file`. A step keeps the
+    // blocker exit below: its gate, not the model, says what may be cut.
+    return `${head} Sending the same content again WILL be cut again. Write a shorter complete version with one \`write_file\` call: keep everything the request names, cut decoration and repeated markup, and move long styles or scripts into files of their own. Do not narrate the failure — emit the call directly.`;
   }
   if (remedies.length === 0) {
     // No incremental path exists for this drawer. Retrying is the one thing
@@ -3533,7 +3579,12 @@ export function appendCapTruncationHintToRejectedWrite(
   const how = path
     ? remedies.map((remedy) => remedy.example(path)).join(' or ')
     : `(${remedies.map((remedy) => `\`${remedy.tool}\``).join(' or ')}), naming the target file explicitly,`;
-  return `${diagnosis} Apply the change as a sequence of smaller targeted edits instead: ${how} using several calls if needed, each well under the cap. Do not narrate the failure — emit the first corrective edit call directly.`;
+  // Edits need a file to edit, and the refused write may have been the first.
+  const firstVersion =
+    toolName === 'write_file' && path && (!roster || roster.has(toolName))
+      ? ` If \`${path}\` does not exist yet, first save a shorter complete version of it with one \`write_file\` call, then extend that.`
+      : '';
+  return `${diagnosis} Apply the change as a sequence of smaller targeted edits instead: ${how} using several calls if needed, each well under the cap.${firstVersion} Do not narrate the failure — emit the first corrective edit call directly.`;
 }
 
 /**
@@ -3542,12 +3593,12 @@ export function appendCapTruncationHintToRejectedWrite(
  * would edit a different file than the one that failed — or, on a writes-off
  * project, name a tool that does not exist at all.
  */
-const ARTIFACT_PAYLOAD_TOOL_NAMES = new Set(['write_artifact']);
+const ARTIFACT_PAYLOAD_TOOL_NAMES = new Set(['write_artifact', 'replace_in_artifact']);
 
 /**
  * Incremental edit tools, most surgical first. All of these address the
- * WORKSPACE; the artifacts drawer has no incremental writer today, which is
- * why an over-cap `write_artifact` has no remedy to offer.
+ * WORKSPACE; the artifacts drawer has one of its own, `replace_in_artifact`,
+ * whose remedy is {@link artifactCapRecovery}.
  */
 const INCREMENTAL_EDIT_REMEDIES: ReadonlyArray<{
   tool: string;
@@ -3566,6 +3617,28 @@ const INCREMENTAL_EDIT_REMEDIES: ReadonlyArray<{
     example: (path) => `\`append_to_file(path="${path}", content="...the next chunk...")\``,
   },
 ];
+
+/**
+ * How a report that does not fit one call gets saved: short and complete
+ * first, then extended by edits. `replace_in_artifact` needs a file to edit,
+ * and the refused write may have been the first one, so the edits alone are
+ * not a remedy the way they are for a workspace file that already exists.
+ */
+function artifactCapRecovery(
+  toolName: string,
+  path: string | null,
+  roster: ReadonlySet<string>,
+): string {
+  const edit = path
+    ? `\`replace_in_artifact(path="${path}", find="...", replace="...")\``
+    : '`replace_in_artifact`, naming the file explicitly,';
+  if (toolName === 'replace_in_artifact') {
+    return `Sending the same edit again WILL hit the same cap. Split it into several ${edit} calls, each well under the cap. Do not narrate the failure — emit the first smaller edit directly.`;
+  }
+  const revise = `If an earlier version is already saved, leave it and change only the parts that need it with ${edit}, one part per call.`;
+  if (!roster.has(toolName)) return revise;
+  return `Sending the same content again WILL hit the same cap. ${revise} Otherwise save a shorter complete version with one \`${toolName}\` call (every section the work requires, each one brief), then lengthen it section by section with \`replace_in_artifact\`, each call well under the cap. Do not narrate the failure — emit the first call directly.`;
+}
 
 function capRecoveryRemedies(
   toolName: string,

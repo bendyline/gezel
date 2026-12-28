@@ -11,7 +11,10 @@ async function activeStep(
   return (await store.getTask(ref))?.activeStepId;
 }
 
-async function setup(generate?: PortableInference['generate']) {
+async function setup(
+  generate?: PortableInference['generate'],
+  host?: ConstructorParameters<typeof PortableProductService>[3],
+) {
   const { store, files } = portableFixture();
   let selected = 'model-a';
   let models = ['model-a', 'model-b'];
@@ -44,7 +47,7 @@ async function setup(generate?: PortableInference['generate']) {
     },
     cancel: async () => {},
   };
-  const service = new PortableProductService(store, inference, 'test');
+  const service = new PortableProductService(store, inference, 'test', host);
   await service.initialize();
   await store.writeConfig({
     modelContextOverrides: { 'llama-cpp:model-a': 8192, 'llama-cpp:model-b': 8192 },
@@ -176,6 +179,39 @@ describe('offline product workflows through the ordinary client', () => {
     await reopened.initialize();
     expect(calls).toBe(3);
     expect((await f.store.getTask('weekend-notes/1'))?.status).toBe('complete');
+  });
+  it('works out a number in a chat, and the model reads the answer', async () => {
+    const signals: Array<AbortSignal | undefined> = [];
+    const f = await setup(
+      async (request) => {
+        const last = request.messages.at(-1)!.content;
+        if (last.includes('2356.99'))
+          return { text: 'October came to 2356.99.', stopReason: 'stop' };
+        return tool('calculate', { code: "readCsv('oct.csv').length" });
+      },
+      {
+        compute: {
+          maxFileChars: 1000,
+          calculate: async (_code, options) => {
+            signals.push(options.signal);
+            await options.readFile('oct.csv');
+            return { ok: true, output: '2356.99', filesRead: ['oct.csv'], notes: [] };
+          },
+          sql: async () => ({ ok: true, output: '', notes: [] }),
+        },
+      },
+    );
+    await f.store.writeFile('workspace', 'default', 'oct.csv', 'amount\n1200.10\n1156.89\n');
+    const gezel = await f.store.createGezel({ name: 'Noor', role: 'Researcher' });
+    const session = await f.client.createChatSession({ gezelId: gezel.id });
+    await f.client.sendToChatSession(session.id, { message: 'What did October come to?' });
+    await idle(f.service);
+    const reply = (await f.store.getSession(gezel.id, session.id))!.messages.at(-1)!;
+    expect(reply.content).toBe('October came to 2356.99.');
+    expect(reply.toolCalls).toMatchObject([{ name: 'calculate', success: true }]);
+    expect(f.requests).toHaveLength(2);
+    // Stopping the turn has to reach a calculation that is still running.
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
   });
   it('enforces the same role kit: a Meester cannot write workspace files', async () => {
     let calls = 0;

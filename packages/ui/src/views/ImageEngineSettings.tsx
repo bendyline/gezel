@@ -7,10 +7,6 @@ import { ImageModelManager } from '../components/ImageModelManager.js';
 import { CodexImageSettings } from './CodexImageSettings.js';
 import { CopilotImageSettings } from './CopilotImageSettings.js';
 
-interface Props {
-  onModelsChanged?: () => void;
-}
-
 type ProbeState =
   | { kind: 'idle' | 'probing' }
   | { kind: 'ready'; status: ImageEngineStatusResponse }
@@ -28,7 +24,7 @@ type ProviderChoice = NonNullable<ConfigResponse['imageProvider']>;
  * and decide whether each cloud generation should prompt for
  * confirmation.
  */
-export function ImageEngineSettings({ onModelsChanged }: Props) {
+export function ImageEngineSettings() {
   const [probe, setProbe] = useState<ProbeState>({ kind: 'idle' });
   const [refreshTick, setRefreshTick] = useState(0);
   const [config, setConfig] = useState<ConfigResponse | null>(null);
@@ -249,10 +245,7 @@ export function ImageEngineSettings({ onModelsChanged }: Props) {
             onSetActiveModel={onActiveModelChange}
             {...(config?.imageFastMode ? { fastMode: config.imageFastMode } : {})}
             onFastModeChange={onFastModeChange}
-            onModelsChanged={() => {
-              setRefreshTick((n) => n + 1);
-              onModelsChanged?.();
-            }}
+            onModelsChanged={() => setRefreshTick((n) => n + 1)}
           />
         </>
       )}

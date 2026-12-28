@@ -1,6 +1,8 @@
 import {
   CONDENSED_TOOL_OUTPUT_NOTICE,
   FOLDED_TURN_STEPS_NOTICE,
+  resetSuspendClockForTests,
+  startSuspendMonitor,
   turnCancelledMessage,
 } from '@bendyline/gezel';
 import type { TurnUsage } from '@bendyline/gezel-inference/internal/providers/types';
@@ -243,6 +245,93 @@ describe('OllamaProvider chat turn', () => {
   });
 });
 
+describe('OllamaSession when one reply makes several tool calls', () => {
+  // Ollama streams each call in a chunk of its own. Each chunk replaced the
+  // calls before it, so only the last one ran.
+  const call = (name: string, args: Record<string, unknown>) => ({
+    message: {
+      role: 'assistant',
+      content: '',
+      tool_calls: [{ function: { name, arguments: args } }],
+    },
+  });
+
+  function stubReplies(replies: unknown[][]) {
+    const bodies: Array<{ messages: Array<Record<string, unknown>> }> = [];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+      bodies.push(JSON.parse(String(init?.body)));
+      return ndjsonResponse(replies[bodies.length - 1]!);
+    }) as typeof fetch;
+    return bodies;
+  }
+
+  it('runs every one, in order, and keeps them all in the conversation', async () => {
+    const bodies = stubReplies([
+      [
+        call('read_file', { path: 'a.ts' }),
+        call('read_file', { path: 'b.ts' }),
+        call('list_files', {}),
+        { message: { role: 'assistant', content: '' }, done: true },
+      ],
+      [{ message: { role: 'assistant', content: 'Read both.' }, done: true }],
+    ]);
+    const ran: Array<[string, Record<string, unknown>]> = [];
+    vi.spyOn(McpBridgePool, 'fromSessionOpts').mockResolvedValue({
+      isEmpty: () => false,
+      getOpenAITools: () =>
+        ['read_file', 'list_files'].map((name) => ({
+          type: 'function',
+          name,
+          description: '',
+          parameters: { type: 'object' },
+        })),
+      hasTool: () => true,
+      callTool: async (name: string, args: Record<string, unknown>) => {
+        ran.push([name, args]);
+        return `result ${ran.length}`;
+      },
+      stop: async () => {},
+    } as unknown as McpBridgePool);
+
+    const session = await new OllamaProvider({ baseUrl: 'http://ollama.test' }).createSession({
+      systemMessage: 'sys',
+      model: 'qwen3',
+    });
+    await expect(session.sendAndWait('Read a.ts and b.ts.')).resolves.toBe('Read both.');
+
+    expect(ran).toEqual([
+      ['read_file', { path: 'a.ts' }],
+      ['read_file', { path: 'b.ts' }],
+      ['list_files', {}],
+    ]);
+    const [assistant, ...results] = bodies[1]!.messages.slice(-4);
+    expect(assistant?.tool_calls).toHaveLength(3);
+    expect(results.map((m) => m.content)).toEqual(['result 1', 'result 2', 'result 3']);
+  });
+
+  it('hands every one to a caller that runs its own tools', async () => {
+    stubReplies([
+      [
+        call('get_weather', { city: 'Delft' }),
+        call('get_weather', { city: 'Gouda' }),
+        { message: { role: 'assistant', content: '' }, done: true },
+      ],
+    ]);
+    const session = await new OllamaProvider({ baseUrl: 'http://ollama.test' }).createSession({
+      systemMessage: 'sys',
+      model: 'qwen3',
+      externalTools: [{ name: 'get_weather', description: '', parameters: { type: 'object' } }],
+    });
+    await session.sendAndWait('Weather in Delft and Gouda?');
+    expect(session.capturedToolCalls?.().map((c) => JSON.parse(c.arguments))).toEqual([
+      { city: 'Delft' },
+      { city: 'Gouda' },
+    ]);
+  });
+});
+
 describe("OllamaSession folds a long turn's own steps", () => {
   it('replaces older steps with a record once one tool loop outgrows the window', async () => {
     // Results under the 400 characters worth shortening: only a fold makes room.
@@ -304,6 +393,169 @@ describe("OllamaSession folds a long turn's own steps", () => {
       if (m.role === 'tool') expect(['assistant', 'tool']).toContain(last[index - 1]?.role);
     });
     expect(warnings.filter((w) => w === FOLDED_TURN_STEPS_NOTICE)).toHaveLength(1);
+  });
+});
+
+describe('OllamaSession when a typed write_file call is cut off', () => {
+  it.each([
+    ['JSON', '{"tool":"write_file","args":{"path":"notes.md","lines":3,"content":"# Notes\\nFirst'],
+    [
+      'Hermes markup',
+      '<function=write_file><parameter=path>notes.md</parameter><parameter=content>\n# Notes\nFirst',
+    ],
+  ])(
+    'saves the part that arrived and tells the model it is not finished (%s)',
+    async (_n, typed) => {
+      const bodies: Array<{ messages: Array<Record<string, unknown>> }> = [];
+      globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+        bodies.push(JSON.parse(String(init?.body)));
+        const content = bodies.length === 1 ? typed : 'finished';
+        return ndjsonResponse([{ message: { role: 'assistant', content }, done: true }]);
+      }) as typeof fetch;
+      const written: Array<Record<string, unknown>> = [];
+      vi.spyOn(McpBridgePool, 'fromSessionOpts').mockResolvedValue({
+        isEmpty: () => false,
+        getOpenAITools: () => [
+          { type: 'function', name: 'write_file', description: '', parameters: { type: 'object' } },
+        ],
+        hasTool: (name: string) => name === 'write_file',
+        callTool: async (_name: string, args: Record<string, unknown>) => {
+          written.push(args);
+          return 'Wrote notes.md';
+        },
+        stop: async () => {},
+      } as unknown as McpBridgePool);
+
+      const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+      const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen3' });
+      await expect(session.sendAndWait('Write the notes.')).resolves.toBe('finished');
+
+      expect(written).toEqual([{ path: 'notes.md', content: '# Notes\nFirst' }]);
+      const result = bodies[1]!.messages.find((m) => m.role === 'tool');
+      expect(String(result?.content)).toContain('append_to_file');
+    },
+  );
+});
+
+describe('OllamaSession on a slow turn', () => {
+  const encoder = new TextEncoder();
+  const line = (value: unknown) => encoder.encode(`${JSON.stringify(value)}\n`);
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /** An Ollama whose chat reply is written by `reply`, one line at a time. */
+  function slowOllama(reply: (send: (value: unknown) => void) => Promise<void>): typeof fetch {
+    return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input).includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+      if (String(input).includes('/api/ps')) return new Response(JSON.stringify({ models: [] }));
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          async start(ctrl) {
+            init?.signal?.addEventListener('abort', () =>
+              ctrl.error(new DOMException('aborted', 'AbortError')),
+            );
+            await reply((value) => ctrl.enqueue(line(value)));
+            if (!init?.signal?.aborted) ctrl.close();
+          },
+        }),
+      );
+    }) as typeof fetch;
+  }
+
+  it('shows separate thinking as reasoning and does not take it for a stall', async () => {
+    vi.useFakeTimers();
+    try {
+      const provider = new OllamaProvider({
+        baseUrl: 'http://ollama.test',
+        preFirstByteIdleMs: 60_000,
+        streamingIdleMs: 60_000,
+        think: true,
+        fetchImpl: slowOllama(async (send) => {
+          for (const thinking of ['First, ', 'the date. ', 'Then the place.']) {
+            await wait(40_000);
+            send({ message: { role: 'assistant', content: '', thinking }, done: false });
+          }
+          send({ message: { role: 'assistant', content: 'Tuesday, in Delft.' }, done: true });
+        }),
+      });
+      const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen3' });
+      const reasoning: string[] = [];
+      session.onReasoningDelta?.((chunk) => reasoning.push(chunk));
+      const reply = session.sendAndWait('When and where?', { timeoutMs: 600_000 });
+      await vi.advanceTimersByTimeAsync(130_000);
+
+      await expect(reply).resolves.toBe('Tuesday, in Delft.');
+      expect(reasoning.join('')).toBe('First, the date. Then the place.');
+      expect(session.getLastTurnReasoning?.()).toBe('First, the date. Then the place.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not count the time the computer slept against the turn', async () => {
+    vi.useFakeTimers();
+    resetSuspendClockForTests();
+    startSuspendMonitor();
+    try {
+      const provider = new OllamaProvider({
+        baseUrl: 'http://ollama.test',
+        fetchImpl: slowOllama(async (send) => {
+          await wait(40_000);
+          send({ message: { role: 'assistant', content: 'Still here.' }, done: true });
+        }),
+      });
+      const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen3' });
+      const reply = session.sendAndWait('hi', { timeoutMs: 60_000 });
+      await vi.advanceTimersByTimeAsync(20_000);
+      vi.setSystemTime(Date.now() + 15 * 60_000);
+      await vi.advanceTimersByTimeAsync(25_000);
+      await expect(reply).resolves.toBe('Still here.');
+    } finally {
+      resetSuspendClockForTests();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps waiting on a build that reports something new each time', async () => {
+    let polls = 0;
+    let requests = 0;
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      if (String(input).includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+      requests += 1;
+      return ndjsonResponse([
+        requests <= 4
+          ? {
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  { function: { name: 'read_command_output', arguments: { runId: 'run-1' } } },
+                ],
+              },
+              done: true,
+            }
+          : { message: { role: 'assistant', content: 'The build passed.' }, done: true },
+      ]);
+    }) as typeof fetch;
+    vi.spyOn(McpBridgePool, 'fromSessionOpts').mockResolvedValue({
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        {
+          type: 'function',
+          name: 'read_command_output',
+          description: '',
+          parameters: { type: 'object' },
+        },
+      ],
+      hasTool: () => true,
+      callTool: async () => `compiled ${++polls * 10} of 40 files`,
+      stop: async () => {},
+    } as unknown as McpBridgePool);
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen3' });
+    await expect(session.sendAndWait('Build it.')).resolves.toBe('The build passed.');
+    expect(polls).toBe(4);
   });
 });
 
@@ -574,7 +826,6 @@ describe('ollama tool-loop bail', () => {
   const entry = (name: string, args: unknown): ToolCallEntry => ({
     name,
     argsKey: stableArgsKey(args),
-    argsRaw: args,
   });
 
   it('detectRepeatCall returns null for diverse, legitimate exploration', () => {
@@ -671,8 +922,6 @@ describe('ollama tool-loop bail', () => {
       debugOn: false,
       repeat: {
         name: 'read_file',
-        argsKey: stableArgsKey({ path: 'a' }),
-        argsRaw: { path: 'a' },
         count: 3,
       },
     });

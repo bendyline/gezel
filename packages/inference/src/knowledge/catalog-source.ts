@@ -8,9 +8,8 @@
 
 import type {
   KnowledgeCatalogHuggingfaceSource,
-  KnowledgeCatalogItemManifest,
+  TrustedKnowledgeCoordinate,
 } from '@bendyline/gezel';
-import type { TrustedKnowledgeCoordinate } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
 
 /** Test seam: an e2e run points this at a local server. */
@@ -28,11 +27,9 @@ export function huggingfaceDatasetResolveUrl(
 }
 
 export interface ResolvedKnowledgeCatalogSource {
-  item: KnowledgeCatalogItemManifest;
   url: string;
   sha256: string;
   archiveBytes: number;
-  uncompressedBytes: number;
   coordinate: TrustedKnowledgeCoordinate;
 }
 
@@ -45,11 +42,9 @@ export async function resolveKnowledgeCatalogSource(
   if (!detail || detail.manifest.kind !== 'knowledge-catalog') return null;
   const item = detail.manifest;
   return {
-    item,
     url: huggingfaceDatasetResolveUrl(item.huggingface),
     sha256: item.sha256,
     archiveBytes: item.archiveBytes,
-    uncompressedBytes: item.uncompressedBytes,
     coordinate: {
       publisherId: item.publisherId,
       catalogId: item.id,

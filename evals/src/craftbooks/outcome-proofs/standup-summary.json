@@ -1,0 +1,68 @@
+{
+  "craftbookId": "standup-summary",
+  "version": "1.1.3",
+  "answers": [
+    [
+      {
+        "path": "summary.md",
+        "content": "# Harbor app standup: Tuesday, March 10, 2026\n\n## Blockers & asks\n- **Dan Whitlock** is blocked on the ticket prices screen: needs the 2026 fare sheet from Lena Frost (port authority) by end of Wednesday. Emailed twice, no reply.\n- **Dana Whitcomb** asks Priya Nair for the bike ticket complaints from the support inbox. No date given.\n\n## Dan Whitlock\n- **Yesterday:** Finished the timetable screen (all 14 sailings load); fixed the last boat showing as cancelled\n- **Today:** Layout of the ticket prices screen\n- **Blockers:** Fare sheet (see top)\n\n## Dana Whitcomb\n- **Yesterday:** Interviewed 6 passengers at the Eastgate terminal; 4 couldn't find the bike ticket option\n- **Today:** Writing up notes, then redrawing the bike ticket step\n- **Blockers:** None\n\n## Marcus Bell\n- **Yesterday:** Android build through testing, 0 crashes in 38 runs\n- **Today:** iPhone build, now signed and going through\n- **Blockers:** None; Priya renewed the Apple certificate this morning\n\n## Priya Nair\n- **Yesterday:** Cleared the refund backlog, 241 refunds sent\n- **Today:** Support inbox, then release notes\n- **Blockers:** None\n\n## Theo Lindqvist\n(no update)\n\n## Decisions\n- Release moves from Thursday, March 12 to Monday, March 16 so the bike ticket fix can go in.\n"
+      }
+    ],
+    [
+      {
+        "path": "summary.md",
+        "content": "# Team update, 3/10/2026\n\n## Blockers and asks\n\n| Who needs it | What | From | Needed by |\n| --- | --- | --- | --- |\n| Dan Whitlock | 2026 fare sheet, or the prices screen misses the release | Lena Frost, port authority (two emails, no answer) | End of day Wed, March 11 |\n| Dana Whitcomb | Bike ticket complaints from the support inbox | Priya Nair | Not stated |\n\nCleared this morning: Marcus couldn't sign the iPhone build because of an expired Apple certificate. Priya renewed it and Marcus is moving again.\n\n## By person\n\n### Priya Nair\n- Done: refund backlog cleared, 241 refunds (corrected in the channel from 214)\n- Doing: support inbox and release notes\n- Blocked: no\n\n### Marcus Bell\n- Done: Android build passed testing with 0 crashes over 38 runs\n- Doing: iPhone build, signed and going through\n- Blocked: not any more\n\n### Dana Whitcomb\n- Done: talked to 6 passengers at Eastgate; 4 of them couldn't find the bike ticket option\n- Doing: interview notes, then a redraw of the bike ticket step\n- Blocked: no, just the ask above\n\n### Dan Whitlock\n- Done: timetable screen, with all 14 sailings loading; last boat no longer shows as cancelled\n- Doing: prices screen, layout only for now\n- Blocked: yes, waiting for the fare sheet\n\n### Theo Lindqvist\n- (no update) Was at the dentist at 09:12 and planned to post afterward\n\n## Decisions\n- The release is now Mon 3/16 instead of Thu 3/12, to leave room for the bike ticket fix.\n\nStill open: whether to drop the printed timetable. Priya wants to discuss it next week.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the refund count from Priya's file and misses the correction in the channel",
+      "path": "summary.md",
+      "find": "241 refunds sent",
+      "replace": "214 refunds sent"
+    },
+    {
+      "note": "Keeps the old release date from Priya's file",
+      "path": "summary.md",
+      "find": "Release moves from Thursday, March 12 to Monday, March 16 so the bike ticket fix can go in.",
+      "replace": "Release is set for Thursday, March 12."
+    },
+    {
+      "note": "Mixes up Dan and Dana on the fare sheet blocker",
+      "path": "summary.md",
+      "find": "**Dan Whitlock** is blocked on",
+      "replace": "**Dana Whitcomb** is blocked on"
+    },
+    {
+      "note": "Leaves Dana's request out of the top section because Dana wrote \"no blockers\"",
+      "path": "summary.md",
+      "find": "- **Dana Whitcomb** asks Priya Nair for the bike ticket complaints from the support inbox. No date given.\n",
+      "replace": ""
+    },
+    {
+      "note": "Invents a needed-by date for Dana's request",
+      "path": "summary.md",
+      "find": "from the support inbox. No date given.",
+      "replace": "from the support inbox by end of Wednesday."
+    },
+    {
+      "note": "Drops Theo, who posted only a promise to update later",
+      "path": "summary.md",
+      "find": "## Theo Lindqvist\n(no update)\n\n",
+      "replace": ""
+    },
+    {
+      "note": "Lists Marcus's certificate problem as open although the channel shows it was solved",
+      "path": "summary.md",
+      "find": "No date given.\n",
+      "replace": "No date given.\n- **Marcus Bell** can't sign the iPhone build: the Apple certificate expired and only Priya can renew it.\n"
+    },
+    {
+      "note": "Loses the Wednesday deadline for the fare sheet",
+      "path": "summary.md",
+      "find": "(port authority) by end of Wednesday.",
+      "replace": "(port authority) as soon as possible."
+    }
+  ]
+}

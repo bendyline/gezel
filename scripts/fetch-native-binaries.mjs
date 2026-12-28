@@ -47,14 +47,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  constants,
-  accessSync,
-  createReadStream,
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-} from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -620,69 +613,9 @@ function requireKeys(platformKeys, platform) {
 
 function pickPlatformKey(platform, variant) {
   // Mac is single-variant (Metal). Linux/Windows have cpu / vulkan / cuda
-  // variants for llama-cpp. With an explicit variant, just stamp it.
-  // Without — fall through to the host probe (matches the supervisor's
-  // own auto-detect in packages/app/src/supervisor/llama-backend.ts) so
-  // the lone-variant fetch lands in the directory the supervisor will
-  // look in. The default-all path doesn't go through here.
+  // variants for llama-cpp.
   if (platform.startsWith('darwin')) return platform;
-  return `${platform}-${variant ?? autoDetectBackend(platform)}`;
-}
-
-/**
- * Mirror of `detectLinuxOrWin` from the supervisor's llama-backend.ts.
- * CUDA driver → 'cuda'; Vulkan loader → 'vulkan'; else 'cpu'. Pure
- * filesystem check; no GPU workload. Duplicated rather than imported
- * because the supervisor module sits inside packages/app and a
- * root-level script shouldn't depend on a built workspace package.
- */
-function autoDetectBackend(platform) {
-  const fileExists = (p) => {
-    try {
-      accessSync(p, constants.F_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  if (platform === 'win32-x64') {
-    const sys32 = process.env.SYSTEMROOT
-      ? join(process.env.SYSTEMROOT, 'System32')
-      : 'C:\\Windows\\System32';
-    if (fileExists(join(sys32, 'nvcuda.dll')) || fileExists(join(sys32, 'nvml.dll'))) {
-      console.log('  auto-detected backend: cuda (found nvcuda.dll / nvml.dll)');
-      return 'cuda';
-    }
-    if (fileExists(join(sys32, 'vulkan-1.dll'))) {
-      console.log('  auto-detected backend: vulkan (found vulkan-1.dll)');
-      return 'vulkan';
-    }
-  } else if (platform.startsWith('linux-')) {
-    const cudaPaths = [
-      '/usr/lib/x86_64-linux-gnu/libcuda.so.1',
-      '/usr/lib/aarch64-linux-gnu/libcuda.so.1',
-      '/usr/lib64/libcuda.so.1',
-      '/usr/lib/libcuda.so.1',
-      '/lib/x86_64-linux-gnu/libcuda.so.1',
-      '/lib/aarch64-linux-gnu/libcuda.so.1',
-    ];
-    if (cudaPaths.some(fileExists)) {
-      console.log('  auto-detected backend: cuda (found libcuda.so.1)');
-      return 'cuda';
-    }
-    const vkPaths = [
-      '/usr/lib/x86_64-linux-gnu/libvulkan.so.1',
-      '/usr/lib/aarch64-linux-gnu/libvulkan.so.1',
-      '/usr/lib64/libvulkan.so.1',
-      '/usr/lib/libvulkan.so.1',
-    ];
-    if (vkPaths.some(fileExists)) {
-      console.log('  auto-detected backend: vulkan (found libvulkan.so.1)');
-      return 'vulkan';
-    }
-  }
-  console.log('  auto-detected backend: cpu (no CUDA driver, no Vulkan loader)');
-  return 'cpu';
+  return `${platform}-${variant}`;
 }
 
 function parseArgs(argv) {

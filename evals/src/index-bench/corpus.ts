@@ -51,8 +51,6 @@ export interface CorpusManifest {
 }
 
 export interface CorpusSourceResolutionOptions {
-  /** Explicit checkout path. Relative paths resolve from `cwd`. */
-  sourceDir?: string;
   /** Injectable locations keep resolution deterministic in tests. */
   repoDir?: string;
   cwd?: string;
@@ -87,7 +85,7 @@ export function corpusSourceCandidates(
 ): string[] {
   const env = opts.env ?? process.env;
   const cwd = opts.cwd ?? process.cwd();
-  const explicit = opts.sourceDir ?? env[CORPUS_SOURCE_DIR_ENV];
+  const explicit = env[CORPUS_SOURCE_DIR_ENV];
   if (explicit?.trim()) return [absoluteCandidate(explicit.trim(), cwd)];
 
   const root = opts.repoDir ?? tryRepoRoot();
@@ -256,7 +254,6 @@ export async function seedCorpusIntoProject(
     /** Paths to seed FIRST when limiting (golden files), so even smoke runs
      *  can measure a retrieval lift instead of zero-by-construction. */
     priorityPaths?: string[];
-    concurrency?: number;
     log?: (line: string) => void;
   } = {},
 ): Promise<{ seeded: number }> {
@@ -266,7 +263,7 @@ export async function seedCorpusIntoProject(
     files = [...files.filter((f) => priority.has(f)), ...files.filter((f) => !priority.has(f))];
     files = files.slice(0, Math.max(opts.limitFiles, priority.size));
   }
-  const concurrency = opts.concurrency ?? 6;
+  const concurrency = 6;
   let next = 0;
   let seeded = 0;
   const worker = async (): Promise<void> => {

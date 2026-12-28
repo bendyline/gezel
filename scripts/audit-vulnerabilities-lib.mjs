@@ -1,6 +1,9 @@
 const ENDPOINT = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk';
 const TRANSIENT_STATUSES = new Set([408, 425, 429]);
 const SEVERITY_ORDER = ['info', 'low', 'moderate', 'high', 'critical'];
+const MAX_ATTEMPTS = 3;
+const TIMEOUT_MS = 30_000;
+const BASE_DELAY_MS = 1_000;
 
 /**
  * Query npm's advisory API with a small, bounded retry budget.
@@ -14,20 +17,13 @@ export async function requestAdvisories(
   packages,
   {
     fetchImpl = fetch,
-    maxAttempts = 3,
-    timeoutMs = 30_000,
-    baseDelayMs = 1_000,
     sleep = (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)),
     random = Math.random,
     warn = console.warn,
   } = {},
 ) {
-  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
-    throw new Error('maxAttempts must be a positive integer');
-  }
-
   let lastError;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
       const response = await fetchImpl(ENDPOINT, {
         method: 'POST',
@@ -38,7 +34,7 @@ export async function requestAdvisories(
         },
         body: JSON.stringify(packages),
         redirect: 'error',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
       });
 
       if (!response.ok) {
@@ -55,17 +51,17 @@ export async function requestAdvisories(
       lastError = error;
     }
 
-    if (attempt < maxAttempts) {
-      const delayMs = retryDelayMs(baseDelayMs, attempt, random);
+    if (attempt < MAX_ATTEMPTS) {
+      const delayMs = retryDelayMs(BASE_DELAY_MS, attempt, random);
       warn(
-        `npm advisory request attempt ${attempt}/${maxAttempts} failed (${describeError(lastError)}); retrying in ${delayMs} ms`,
+        `npm advisory request attempt ${attempt}/${MAX_ATTEMPTS} failed (${describeError(lastError)}); retrying in ${delayMs} ms`,
       );
       await sleep(delayMs);
     }
   }
 
   throw new Error(
-    `npm bulk advisory request failed after ${maxAttempts} attempts: ${describeError(lastError)}`,
+    `npm bulk advisory request failed after ${MAX_ATTEMPTS} attempts: ${describeError(lastError)}`,
     { cause: lastError },
   );
 }

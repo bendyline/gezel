@@ -190,11 +190,11 @@ describe('MlxProvider with an Inkling model', () => {
     return new Response(frames.join(''), { headers: { 'content-type': 'text/event-stream' } });
   }
 
-  async function turn(text: string, opts: { inklingMessages: boolean; tools?: boolean }) {
+  async function turn(text: string, opts: { inkling: boolean; tools?: boolean }) {
     const provider = new MlxProvider({
       baseUrl: 'http://engine.test',
       fetchImpl: vi.fn().mockResolvedValue(stream(text)) as unknown as typeof fetch,
-      ...(opts.inklingMessages ? { inklingMessages: true } : {}),
+      ...(opts.inkling ? { messageFormat: 'inkling' as const } : {}),
     });
     const session = await provider.createSession({
       systemMessage: 'Be brief.',
@@ -234,14 +234,14 @@ describe('MlxProvider with an Inkling model', () => {
   }
 
   it('shows only the answer, with the thinking on the reasoning channel', async () => {
-    const out = await turn(ANSWER, { inklingMessages: true });
+    const out = await turn(ANSWER, { inkling: true });
     expect(out.visible).toBe('391');
     expect(out.reasoning).toBe(THOUGHT);
     expect(out.reply).toBe('391');
   });
 
   it('captures the tool call without streaming any of its markup', async () => {
-    const out = await turn(CALL, { inklingMessages: true, tools: true });
+    const out = await turn(CALL, { inkling: true, tools: true });
     expect(out.visible).toBe('');
     expect(out.reasoning).toBe(CALL_THOUGHT);
     expect(out.calls).toHaveLength(1);
@@ -250,7 +250,7 @@ describe('MlxProvider with an Inkling model', () => {
   });
 
   it('leaves other models alone', async () => {
-    const out = await turn('<think>Plain.</think>Hello!', { inklingMessages: false });
+    const out = await turn('<think>Plain.</think>Hello!', { inkling: false });
     expect(out.visible).toBe('Hello!');
     expect(out.reply).toBe('Hello!');
   });

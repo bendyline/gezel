@@ -249,6 +249,26 @@ const PACKAGE_SPECIFIER_RE =
   /^@[a-z0-9][\w.~-]*\/[a-z0-9][\w.~-]*(?:\/[\w.~/-]*)?(?:@[\w.^~<>=*-]+)?$/i;
 
 /**
+ * A pinned action or package written `owner/name@version`, such as
+ * `actions/checkout@v6` in a review of a CI workflow. A name with a file
+ * extension before the `@` is a file at a revision, and stays a citation.
+ */
+const PINNED_RELEASE_RE = /^[a-z0-9][\w-]*(?:\/[a-z0-9][\w-]*)+@v?\d[\w.-]*$/i;
+
+/**
+ * A path that can name no file: a device (`/dev/null` in a quoted command), an
+ * HTTP route (`/v1/exports`), or a template with a slot in it
+ * (`/v1/reports/:id.csv`, `exports/{id}.csv`). Reviews and specs of a service
+ * backtick these on nearly every page, and a correct implementation spec was
+ * called fabricated five times for its own API. Forgiven only when it does not
+ * resolve, so `/src/app.ts` is still a citation that must exist.
+ */
+function namesNoFile(cite: string): boolean {
+  if (/(?:^|\/)(?::[a-z]\w*|\{\w+\})/i.test(cite)) return true;
+  return cite.startsWith('/') && !/\.\w+(?:[:#].*)?$/.test(cite);
+}
+
+/**
  * Comparison key for "the same file, named shorter": the cited-path decoration
  * `cleanCitedPath` strips (`:line`, `#anchor`, `./`), then the known-path
  * normalization.
@@ -450,7 +470,9 @@ export async function citationsResolve(
       known.has(normalizeForKnownMatch(c)) ||
       globMatchesKnown(c, known) ||
       proposed.has(normalizeForKnownMatch(c)) ||
-      PACKAGE_SPECIFIER_RE.test(c)
+      PACKAGE_SPECIFIER_RE.test(c) ||
+      PINNED_RELEASE_RE.test(c) ||
+      namesNoFile(c)
     ) {
       forgiven.push(c);
     } else unresolved.push(c);

@@ -41,7 +41,7 @@ import {
   encodeDnsMessage,
   sameDnsName,
 } from './dns-sd.js';
-import { type LanAddress, listLanAddresses } from './lan-addresses.js';
+import { listLanAddresses } from './lan-addresses.js';
 
 const log = createLogger('lan-discovery');
 
@@ -446,20 +446,18 @@ export interface LanBrowser {
   close(): Promise<void>;
 }
 
+/** Close the browse socket after this long without a browse. */
+const BROWSE_IDLE_MS = 60_000;
+
 export function createLanBrowser(
   opts: {
     /** Test seam: query this address instead of the mDNS group. */
     target?: { address: string; port: number };
-    interfaces?: () => LanAddress[];
-    /** Close the socket after this long without a browse. */
-    idleMs?: number;
     requeryMs?: number;
     /** Forget a server not heard from for this long. */
     expireMs?: number;
   } = {},
 ): LanBrowser {
-  const interfaces = opts.interfaces ?? (() => listLanAddresses());
-  const idleMs = opts.idleMs ?? 60_000;
   const requeryMs = opts.requeryMs ?? 2_500;
   const expireMs = opts.expireMs ?? 20_000;
   const found = new Map<string, DiscoveredServer>();
@@ -499,14 +497,14 @@ export function createLanBrowser(
     if (idleTimer) return;
     idleTimer = setTimeout(function check() {
       const idleFor = Date.now() - lastBrowseAt;
-      if (idleFor >= idleMs) {
+      if (idleFor >= BROWSE_IDLE_MS) {
         idleTimer = null;
         void close();
         return;
       }
-      idleTimer = setTimeout(check, idleMs - idleFor);
+      idleTimer = setTimeout(check, BROWSE_IDLE_MS - idleFor);
       idleTimer.unref?.();
-    }, idleMs);
+    }, BROWSE_IDLE_MS);
     idleTimer.unref?.();
   };
 
@@ -540,7 +538,7 @@ export function createLanBrowser(
     await sendMulticast(
       active,
       buf,
-      interfaces().map((a) => a.address),
+      listLanAddresses().map((a) => a.address),
     );
   };
 

@@ -1091,6 +1091,29 @@ describe('evaluateGate', () => {
     expect(res.pass).toBe(true);
   });
 
+  it('unsupportedClaims grounds a drawer report in workspace sources', async () => {
+    const check = {
+      kind: 'unsupportedClaims' as const,
+      file: 'tasks/1/scan.md',
+      artifact: true,
+      sourceFiles: ['source/market.md'],
+      patterns: [{ pattern: 'forecast', label: 'avoid invented forecasts' }],
+    };
+    const surfaces = (report: string, source: string) => ({
+      ...reader({ 'source/market.md': source }),
+      readArtifact: async (f: string) => (f === 'tasks/1/scan.md' ? report : null),
+      listArtifacts: async () => ['tasks/1/scan.md'],
+    });
+    const passes = await evaluateGate(
+      [check],
+      surfaces('The forecast is 4%.', 'The forecast is 4%.'),
+    );
+    expect(passes.pass).toBe(true);
+    const invented = await evaluateGate([check], surfaces('The forecast is 4%.', 'No outlook.'));
+    expect(invented.pass).toBe(false);
+    expect(invented.failures[0]).toContain('avoid invented forecasts');
+  });
+
   it('jsParses: passes clean inline JS, fails broken JS with the parse error', async () => {
     const clean = reader({
       'index.html': '<canvas></canvas><script>function tick(){ if (a) { run(); } }</script></body>',

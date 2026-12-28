@@ -10,6 +10,7 @@ const TUI_APPROVAL_INTENTS = new Set<QuestionIntentKind>([
   'image-generation-approval',
   'video-generation-approval',
   'schedule-approval',
+  'plan-tools-approval',
 ]);
 
 /**
@@ -37,6 +38,8 @@ export function choicesForQuestion(question: Question): string[] {
       return ['Allow once', 'Always allow', 'Decline'];
     case 'schedule-approval':
       return ['Enable schedule', 'Keep paused'];
+    case 'plan-tools-approval':
+      return ['Allow without asking', 'Keep asking me'];
     default:
       return [];
   }
@@ -62,6 +65,8 @@ export function questionHeading(question: Question, askerLabel: string): string 
       return 'Video generation approval';
     case 'schedule-approval':
       return 'Schedule approval';
+    case 'plan-tools-approval':
+      return 'Plan tools approval';
     default:
       return `${askerLabel} asks`;
   }

@@ -585,8 +585,7 @@ function hashSniffFailure(
   const assetHandoff = opts.assetHandoff
     ? `${opts.assetHandoff.jobTitle}:${opts.assetHandoff.filePath}:${opts.assetHandoff.message}`
     : '';
-  const sourceRevision = '';
-  return `${ladderFileKey(filePath, opts)}::missing:${missing}::failReason:${failReason}::imageSrcs:${imageSrcs}::brokenImageSrcs:${brokenImageSrcs}::repair:${repairDirective}::dedupe:${dedupeToken}::expected:${expectedDeliverable}::postReadMutationTarget:${postReadMutationTarget}::target:${targetGezelId}::targeted:${targetedEditsOnly}::asset:${assetHandoff}::source:${sourceRevision}`;
+  return `${ladderFileKey(filePath, opts)}::missing:${missing}::failReason:${failReason}::imageSrcs:${imageSrcs}::brokenImageSrcs:${brokenImageSrcs}::repair:${repairDirective}::dedupe:${dedupeToken}::expected:${expectedDeliverable}::postReadMutationTarget:${postReadMutationTarget}::target:${targetGezelId}::targeted:${targetedEditsOnly}::asset:${assetHandoff}`;
 }
 
 /**
@@ -1176,9 +1175,6 @@ function formatFullRewriteNudge(
 }
 
 function formatCoordinatorCopy(filePath: string, opts: SniffFeedbackOptions): string {
-  if (opts.expectedDeliverable === null && opts.postReadMutationTarget) {
-    return `[scenario coordinator copy] The direct implementer may be in a long turn. This repair must read its authoritative sources first and then mutate exactly \`${opts.postReadMutationTarget}\`. If you take it over, complete the required \`read_file\` calls before using \`write_file\`, \`replace_in_file\`, or \`replace_lines\` on that exact path. Do not write a similarly named file, only write a task note, queue a plain message, or call ask_specialist for this repair.`;
-  }
   if (opts.expectedDeliverable === null) {
     return `[scenario coordinator copy] The direct implementer may be in a long turn. This repair likely needs a non-write_file tool before the HTML patch. If you are coordinating this project and \`generate_image\` is available, generate the missing asset now (for petshop, save it as \`assets/logo.png\`), then patch \`${filePath}\` to reference it. If you need a handoff, ensure an Image Generator for \`assets/logo.png\` first, then a Builder/Developer for \`${filePath}\`. Do not only write a task note, queue a plain message, or call ask_specialist for this file.`;
   }
@@ -1407,11 +1403,25 @@ function sourceParseRepairHints(filePath: string, sourceText: string): string[] 
     { find: 'board[c]]', replace: 'board[c]', occurrence: 'all' },
   ];
   return candidates
-    .filter((candidate) => sourceText.includes(candidate.find))
+    .filter(
+      (candidate) =>
+        sourceText.includes(candidate.find) && !containsLongerMatch(sourceText, candidate.find),
+    )
     .slice(0, 4)
     .map((candidate) =>
       formatReplaceInFileCall(filePath, candidate.find, candidate.replace, candidate.occurrence),
     );
+}
+
+/**
+ * The edit replaces every match, so one match inside a longer name (`ctx.fillStyle`)
+ * or an index (`cells[board[b]]`) means it would break code that is right.
+ */
+function containsLongerMatch(sourceText: string, find: string): boolean {
+  return sourceText
+    .split(find)
+    .slice(0, -1)
+    .some((before) => /[\w$[]$/.test(before));
 }
 
 function formatReplaceInFileCall(
@@ -2202,13 +2212,4 @@ function isSourceFile(filePath: string): boolean {
   return /\.(?:html?|css|mjs|cjs|jsx?|tsx?|json|ya?ml|toml|py|rb|go|rs|java|cs|c|cc|cpp|h|hpp)$/i.test(
     filePath,
   );
-}
-
-/**
- * Test-only escape hatch: clear the dedup memory for a context.
- */
-export function _resetSniffNudgeMemoryForTests(ctx: EvalContext): void {
-  nudgeMemory.delete(ctx);
-  permanentNudgeFailureMemory.delete(ctx);
-  escalationMemory.delete(ctx);
 }

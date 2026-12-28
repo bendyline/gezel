@@ -131,6 +131,21 @@ describe('AnthropicCliSession — façade contract', () => {
     expect(session.providerState()).toEqual({ claudeCliSessionId: 'cli-sess-AAA' });
   });
 
+  it('resumes a first turn that was stopped, whose worker is already gone', async () => {
+    const ctrl = makeMockPool();
+    const session = buildSession(ctrl.pool);
+    ctrl.nextRunTurn = () => {
+      ctrl.lastHooks!.onSessionId!('cli-first');
+      throw new Error('aborted');
+    };
+    await expect(session.sendAndWait('a long job')).rejects.toThrow('aborted');
+    expect(session.providerState()).toEqual({ claudeCliSessionId: 'cli-first' });
+
+    ctrl.nextRunTurn = () => 'carrying on';
+    await session.sendAndWait('continue');
+    expect(ctrl.runTurnCalls[1]!.spec.initialResumeId).toBe('cli-first');
+  });
+
   it('passes initialResumeId through to the worker spec', async () => {
     const ctrl = makeMockPool();
     const session = buildSession(ctrl.pool, 'cli-sess-resumed');
@@ -239,6 +254,12 @@ describe('isResumeFailureSignal', () => {
     expect(isResumeFailureSignal({ stderr: 'session not found', exitCode: 1 })).toBe(true);
     expect(isResumeFailureSignal({ stderr: 'No such session.', exitCode: 1 })).toBe(true);
     expect(isResumeFailureSignal({ stderr: 'session has expired', exitCode: 1 })).toBe(true);
+    expect(
+      isResumeFailureSignal({
+        stderr: 'No conversation found with session ID: 0f0e-dead',
+        exitCode: null,
+      }),
+    ).toBe(true);
     expect(isResumeFailureSignal({ stderr: 'unrelated network blip', exitCode: 1 })).toBe(false);
   });
 });

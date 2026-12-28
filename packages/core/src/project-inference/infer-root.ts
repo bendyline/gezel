@@ -65,7 +65,6 @@ export interface InferInput {
 
 interface Candidate {
   dir: string;
-  level: number;
   score: CandidateScore;
 }
 
@@ -213,11 +212,6 @@ async function scoreSiblingShape(
   return 2;
 }
 
-type ClimbResult =
-  | { kind: 'marker'; candidate: Candidate }
-  | { kind: 'best'; candidate: Candidate }
-  | null;
-
 /**
  * Walk up from `start` (inclusive) toward `ceiling` (exclusive, when given),
  * never past a forbidden folder, an oversized/unreadable folder, or a folder
@@ -231,7 +225,7 @@ async function climb(
   listing: ListingCache,
   policy: InferencePolicy,
   markersOnly: boolean,
-): Promise<ClimbResult> {
+): Promise<Candidate | null> {
   const { ctx } = input;
   const platform = ctx.platform;
   const candidates: Candidate[] = [];
@@ -244,14 +238,7 @@ async function climb(
     const entries = await listing.list(dir);
     if (!entries) break;
     if (entries.some((e) => isStrongProjectMarker(e.name))) {
-      return {
-        kind: 'marker',
-        candidate: {
-          dir,
-          level,
-          score: { marker: 3, shape: 0, container: 0, depth: 0, total: 3 },
-        },
-      };
+      return { dir, score: { marker: 3, shape: 0, container: 0, depth: 0, total: 3 } };
     }
     if (!markersOnly) {
       const marker = scoreMarker(entries);
@@ -263,7 +250,6 @@ async function climb(
       const depth = scoreDepth(level);
       candidates.push({
         dir,
-        level,
         score: { marker, shape, container, depth, total: marker + shape + container + depth },
       });
     }
@@ -275,7 +261,7 @@ async function climb(
     if (c.score.total < policy.scoreThreshold) continue;
     if (!best || c.score.total > best.score.total) best = c;
   }
-  return best ? { kind: 'best', candidate: best } : null;
+  return best;
 }
 
 export async function inferProjectRoot(input: InferInput, fs: FsProbe): Promise<InferOutcome> {
@@ -333,9 +319,9 @@ export async function inferProjectRoot(input: InferInput, fs: FsProbe): Promise<
     if (found) {
       return {
         matchedBy: 'climb',
-        root: found.candidate.dir,
-        name: basenameOf(found.candidate.dir, platform),
-        score: found.candidate.score,
+        root: found.dir,
+        name: basenameOf(found.dir, platform),
+        score: found.score,
         folder,
         warnings: [],
       };
@@ -349,9 +335,9 @@ export async function inferProjectRoot(input: InferInput, fs: FsProbe): Promise<
   if (found) {
     return {
       matchedBy: 'climb',
-      root: found.candidate.dir,
-      name: basenameOf(found.candidate.dir, platform),
-      score: found.candidate.score,
+      root: found.dir,
+      name: basenameOf(found.dir, platform),
+      score: found.score,
       warnings: [],
     };
   }

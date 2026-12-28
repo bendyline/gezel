@@ -3,6 +3,7 @@ import { setTheme } from '../e2e-web/helpers/determinism.js';
 import { expectHandboekArticle, openFirstHandboekArticle } from '../e2e-web/helpers/handboek.js';
 import { gotoHome, openAreaView } from '../e2e-web/helpers/nav.js';
 import { shot } from '../e2e-web/helpers/shot.js';
+import { openChatTab } from '../e2e/helpers/greeting.js';
 import { expectNear } from '../e2e/helpers/layout.js';
 
 test('Handboek renders its article in both themes', async ({ page }) => {
@@ -35,6 +36,7 @@ test('composer supports a typed draft in both themes', async ({ page }) => {
   if (page.viewportSize()!.width < 700) {
     await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
   }
+  await openChatTab(page);
   const chat = page.getByTestId('meester-chat');
   await expect(chat.locator('.msg-assistant').first()).toContainText('Mock reply');
   const composer = chat.getByTestId('chat-composer');

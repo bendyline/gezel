@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   RootTurnInvocationCache,
-  invocationSignature,
   rootTurnIdFromMessages,
   rootTurnInvocationKey,
 } from './craftbook-invocation-idempotency.js';
@@ -77,12 +76,6 @@ describe('RootTurnInvocationCache', () => {
       cacheResult: (value) => value !== 'setup-required',
     });
     expect(blocked).toHaveBeenCalledTimes(2);
-  });
-
-  it('canonicalizes nested invocation argument order', () => {
-    expect(invocationSignature({ z: 1, params: { b: 2, a: 1 } })).toBe(
-      invocationSignature({ params: { a: 1, b: 2 }, z: 1 }),
-    );
   });
 
   it('treats a re-emitted call that only changes the title or description as the same work', async () => {

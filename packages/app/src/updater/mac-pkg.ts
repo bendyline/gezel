@@ -30,7 +30,6 @@
  * without a network, a spawn, or a real 450 MB package.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -177,7 +176,6 @@ export interface StageDeps extends VerifyDeps {
   /** Directory to stage into. Must be user-writable — never GEZEL_HOME, which
    *  is the root-owned system directory on a machine-service install. */
   stagingDir: string;
-  arch?: string;
 }
 
 export interface StagedPkg {
@@ -192,7 +190,7 @@ export interface StagedPkg {
  * surfaces the message to the user.
  */
 export async function stageVerifiedMacPkg(version: string, deps: StageDeps): Promise<StagedPkg> {
-  const assetName = macPkgAssetName(version, deps.arch ?? 'arm64');
+  const assetName = macPkgAssetName(version);
   const sumsUrl = releaseAssetUrl(version, 'SHA256SUMS');
   const pkgUrl = releaseAssetUrl(version, assetName);
 
@@ -331,11 +329,4 @@ function retryLine(info: {
   reason: string;
 }): string {
   return `[updater] download failed (${info.reason}); retrying in ${info.delayMs}ms (attempt ${info.attempt}/${info.maxAttempts})`;
-}
-
-/** Digest of a file already on disk. Split out so tests can reuse it. */
-export async function sha256File(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex');
 }

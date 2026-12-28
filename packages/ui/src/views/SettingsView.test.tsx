@@ -22,10 +22,8 @@ vi.mock('./MicrophoneSettings.js', () => ({
 }));
 vi.mock('./OllamaSettings.js', () => ({
   OllamaSettings: stub('ollama-settings'),
-  TimeoutRow: stub('timeout-row'),
 }));
 
-vi.mock('../components/CacheControlsPanel.js', () => ({ CacheControlsPanel: () => null }));
 vi.mock('../components/CatalogBrowser.js', () => ({ CatalogBrowser: () => null }));
 vi.mock('../components/ConfirmDialog.js', () => ({
   ConfirmDialog: ({
@@ -45,8 +43,6 @@ vi.mock('../components/ConfirmDialog.js', () => ({
 }));
 vi.mock('../components/CopilotLoginCommand.js', () => ({ CopilotLoginCommand: () => null }));
 vi.mock('../components/GezelIcon.js', () => ({ GezelIcon: () => null }));
-vi.mock('../components/GithubDeviceCodeModal.js', () => ({ GitHubDeviceCodeModal: () => null }));
-vi.mock('../components/GithubSignInChip.js', () => ({ GitHubSignInChip: () => null }));
 vi.mock('../components/HealthStrip.js', () => ({ HealthStrip: () => null }));
 vi.mock('../components/InstallModelTuningEditor.js', () => ({
   InstallModelTuningEditor: () => null,
@@ -74,7 +70,6 @@ vi.mock('../components/ModelPicker.js', async () => {
     ),
   };
 });
-vi.mock('../components/ProviderModelSelect.js', () => ({ ProviderModelSelect: () => null }));
 
 const { SettingsView, copilotIsInUse } = await import('./SettingsView.js');
 const { peekPendingSettingsSection, requestSettingsSection } = await import('../settings-nav.js');

@@ -45,6 +45,16 @@ function restoreDeps(ctx: ServiceContext) {
   return { home: ctx.store.homePath, store: ctx.store, jobs: ctx.storageJobs };
 }
 
+/** What cleaning up saved credentials takes from the running service itself. */
+async function forgetCredentials(ctx: ServiceContext): Promise<void> {
+  await ctx.secrets.clear();
+  for (const remote of ctx.remotes.list()) await ctx.remotes.remove(remote.remoteId);
+  await ctx.tokenStore.revokeSaved();
+  // Open provider sessions were built with the old keys.
+  await ctx.chat.resetClient();
+  await ctx.imageProvider.reset();
+}
+
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -94,6 +104,7 @@ export function storageRoutes(ctx: ServiceContext): Hono {
         jobs: ctx.storageJobs,
         listInflight: () => ctx.chat?.listInflight() ?? [],
         invalidateModelsCache: ctx.invalidateModelsCache,
+        forgetCredentials: () => forgetCredentials(ctx),
       },
       request,
       job,

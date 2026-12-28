@@ -26,7 +26,7 @@ test.beforeEach(async ({ world, daemon }) => {
   await client.updateConfig({ showAdvancedFeatures: true });
   // The split-grip test opens a task from the threads bar, which a project
   // shows only when it turned the bar on.
-  await client.updateProject(world!.projectId, {
+  await client.updateProject(world.projectId, {
     projectTypeId: TERMINAL_PROJECT_TYPE_ID,
     threadsBarVisible: true,
   });
@@ -39,7 +39,7 @@ test.afterEach(async ({ world, daemon }) => {
   // output-pane choice is cleared too: the split-grip test opens the pane, and
   // a persisted open pane narrows every later test's chat rail into compact.
   await client
-    .updateProject(world!.projectId, {
+    .updateProject(world.projectId, {
       projectTypeId: null,
       outputPaneVisible: null,
       threadsBarVisible: false,
@@ -138,7 +138,7 @@ async function openTerminal(page: import('@playwright/test').Page, projectId: st
 }
 
 test('keeps terminal composer geometry aligned with chat', async ({ page, world }) => {
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
 
   const shell = page.locator('.project-chat-compose-shell');
   const frame = shell.locator('.project-chat-compose-main');
@@ -286,11 +286,11 @@ test('aligns the output and reference split grips', async ({ page, world }) => {
   // wide enough that the output pane's 62% default still leaves the rail that
   // much, so both resize grips are expected to render.
   await page.setViewportSize({ width: 2800, height: 900 });
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
 
   await page
     .getByRole('button', {
-      name: `Task ${world!.taskRefs[0]}: Wire up the landing page`,
+      name: `Task ${world.taskRefs[0]}: Wire up the landing page`,
     })
     .click();
 
@@ -316,7 +316,7 @@ test('aligns the output and reference split grips', async ({ page, world }) => {
 });
 
 test('themes the backing behind output preview scrollbar trays', async ({ page, world }) => {
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
 
   const colors = await page.evaluate(() => {
     const root = document.documentElement;
@@ -346,7 +346,7 @@ test('themes the backing behind output preview scrollbar trays', async ({ page, 
 });
 
 test('mounts, submits on Enter, newlines on Shift+Enter', async ({ page, world }) => {
-  const editor = await openTerminal(page, world!.projectId);
+  const editor = await openTerminal(page, world.projectId);
   await expect(page.locator('.terminal-editor-placeholder')).toBeVisible();
 
   await editor.click();
@@ -371,7 +371,7 @@ test('keeps keyboard focus while switching between terminal and blank chat', asy
   page,
   world,
 }) => {
-  const terminalEditor = await openTerminal(page, world!.projectId);
+  const terminalEditor = await openTerminal(page, world.projectId);
   await expect(terminalEditor.locator('textarea.inputarea')).toBeFocused();
   await page.keyboard.type('@');
 
@@ -414,7 +414,7 @@ test('lets ordinary-height output flow while preserving a horizontal scrollbar',
   page,
   world,
 }) => {
-  await openTerminal(page, world!.projectId);
+  await openTerminal(page, world.projectId);
   // Keep the synthetic directory listing comfortably wider than the desktop
   // chat bubble. The previous 136-character separator landed at exactly the
   // viewport width under one font metric, so there was no overflow for the
@@ -513,7 +513,7 @@ test('places the caret after a craftbook staged from the Terminal Tasks gallery'
   world,
   daemon,
 }) => {
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
 
   const craftbook = await page.evaluate(
     async ([projectId, token]) => {
@@ -542,7 +542,7 @@ test('places the caret after a craftbook staged from the Terminal Tasks gallery'
             : (item.manifest.id as string),
       };
     },
-    [world!.projectId, daemon.token] as const,
+    [world.projectId, daemon.token] as const,
   );
   test.skip(!craftbook, 'no parameterless craftbook available to stage');
 
@@ -564,7 +564,7 @@ test('places the caret after a craftbook staged from the Terminal Tasks gallery'
 });
 
 test('autocompletes craftbooks', async ({ page, world }) => {
-  const editor = await openTerminal(page, world!.projectId);
+  const editor = await openTerminal(page, world.projectId);
   await page.waitForTimeout(1500); // craftbook fetch
   await editor.click();
   await page.keyboard.type('a');
@@ -577,10 +577,10 @@ test('lists, completes, and runs project-wide MCP tools', async ({ page, world, 
   const terminalEventsReady = page.waitForResponse(
     (response) =>
       response.request().method() === 'GET' &&
-      new URL(response.url()).pathname === `/api/projects/${world!.projectId}/terminals/events`,
+      new URL(response.url()).pathname === `/api/projects/${world.projectId}/terminals/events`,
     { timeout: 30_000 },
   );
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
   // A successful run is delivered to the timeline over this project-scoped
   // stream. Wait for the subscription itself instead of relying on a fixed
   // delay that becomes unreliable when the full suite runs four workers.
@@ -593,7 +593,7 @@ test('lists, completes, and runs project-wide MCP tools', async ({ page, world, 
       const b = r.ok ? await r.json() : null;
       return { ok: r.ok, count: b?.tools?.length ?? 0 };
     },
-    [world!.projectId, daemon.token] as const,
+    [world.projectId, daemon.token] as const,
   );
   test.skip(!probe.ok || probe.count === 0, 'project tool bridge unavailable in this env');
 
@@ -615,7 +615,7 @@ test('lists, completes, and runs project-wide MCP tools', async ({ page, world, 
   const runResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
-      new URL(response.url()).pathname === `/api/projects/${world!.projectId}/terminals/run`,
+      new URL(response.url()).pathname === `/api/projects/${world.projectId}/terminals/run`,
     { timeout: 30_000 },
   );
   await page.keyboard.press('Enter');
@@ -628,7 +628,7 @@ test('lists, completes, and runs project-wide MCP tools', async ({ page, world, 
 });
 
 test('autocompletes workspace file paths', async ({ page, world, daemon }) => {
-  await gotoProject(page, world!.projectId);
+  await gotoProject(page, world.projectId);
   // Force a scan, then poll until the file index populates.
   const probe = await page.evaluate(
     async ([pid, token]) => {
@@ -646,7 +646,7 @@ test('autocompletes workspace file paths', async ({ page, world, daemon }) => {
       }
       return [] as string[];
     },
-    [world!.projectId, daemon.token] as const,
+    [world.projectId, daemon.token] as const,
   );
   const target = probe.find((p) => /^[a-z]/i.test(p)) ?? probe[0];
   test.skip(!target, 'no indexed files in this fixture');

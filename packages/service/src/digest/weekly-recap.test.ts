@@ -24,7 +24,6 @@ function fakeDeps(opts: {
     deps: {
       store: {
         listProjects: async () => (opts.projects ?? []) as Project[],
-        getProject: async () => null,
         readProjectArtifact: async (id: string, path: string) =>
           artifacts.get(`${id}:${path}`) ?? null,
         writeProjectArtifact: async (id: string, path: string, body: string) => {

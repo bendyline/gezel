@@ -32,8 +32,6 @@
  * proper picker UI lands.
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import {
@@ -64,7 +62,6 @@ import {
 } from '../../models/native-context-window.js';
 import {
   type IncompleteModelDownloadInfo,
-  MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
   type UnrecognizedModelInfo,
   assertModelStorePathSafe,
@@ -257,8 +254,6 @@ export interface MlxModelManagerOptions {
   /** Test seam. */
   fetchImpl?: typeof fetch;
 }
-
-const PROGRESS_INTERVAL_MS = 250;
 
 /**
  * How many of a model's files to download at once. MLX models ship as
@@ -509,18 +504,8 @@ export class MlxModelManager {
     return unpinnedChatModel(await this.listInstalled()) ?? null;
   }
 
-  async resolveDefaultModelPath(): Promise<string | null> {
-    const model = await this.resolveDefaultModel();
-    return model?.modelDir ?? null;
-  }
-
   async resolveModel(id: string): Promise<InstalledMlxModel | null> {
     return this.loadInstalled(id);
-  }
-
-  async resolveModelPath(id: string): Promise<string | null> {
-    const summary = await this.loadInstalled(id);
-    return summary?.modelDir ?? null;
   }
 
   async delete(id: string): Promise<void> {
@@ -1418,10 +1403,4 @@ function isSafeId(id: string): boolean {
   if (id.length === 0 || id.length > 64) return false;
   if (id.includes('/') || id.includes('\\') || id.startsWith('.')) return false;
   return /^[a-z0-9][a-z0-9.\-:]{0,63}$/i.test(id);
-}
-
-interface ReadableStreamLike<T> {
-  getReader(): {
-    read(): Promise<{ value: T | undefined; done: boolean }>;
-  };
 }

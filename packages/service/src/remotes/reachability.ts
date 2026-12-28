@@ -34,8 +34,6 @@ import { inspectRemoteIdentity, normalizeRemoteBaseUrl, remoteBaseUrlMatches } f
 import type { PairedRemote, RemotesRegistry } from './registry.js';
 import { isRemoteUnreachableError } from './unreachable.js';
 
-export { RemoteUnreachableError, isRemoteUnreachableError } from './unreachable.js';
-
 const log = createLogger('remote-reachability');
 
 export type RemoteStatus = 'online' | 'offline' | 'unknown';

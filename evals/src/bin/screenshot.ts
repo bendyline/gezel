@@ -29,7 +29,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { extractInlineScripts, validateScriptSyntax } from '../html-validation.ts';
 
@@ -221,6 +221,3 @@ main().catch((err) => {
   console.error('[screenshot] fatal:', err);
   process.exit(2);
 });
-
-// silence unused-import lint when bundlers strip the helper
-void fileURLToPath;

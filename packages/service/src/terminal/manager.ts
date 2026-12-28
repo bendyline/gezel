@@ -4,7 +4,6 @@ import {
   KeyedLock,
   type TerminalFileReference,
   type TerminalMessage,
-  type TerminalThread,
   createLogger,
   nowIso,
 } from '@bendyline/gezel';
@@ -53,8 +52,6 @@ export interface TerminalManagerOptions {
   workspaceIndex: WorkspaceIndexManager;
   events: TerminalEventBus;
   history?: HistoryManager;
-  /** Override the default 5-min wall-clock budget per command. */
-  timeoutMs?: number;
   /**
    * Test seam: inject a custom (e.g. mocked) shell pool. Production
    * code leaves this undefined and the manager constructs a default
@@ -110,7 +107,6 @@ export class TerminalManager {
   private readonly workspaceIndex: WorkspaceIndexManager;
   private readonly events: TerminalEventBus;
   private readonly history?: HistoryManager;
-  private readonly timeoutMs?: number;
   /**
    * Per-thread queue: each map entry holds the tail of an
    * in-flight chain of runs so a new run waits for its predecessors
@@ -121,12 +117,12 @@ export class TerminalManager {
   private readonly shellPool: PersistentShellPool;
   /**
    * Live runs that can still be cancelled. Key: `runId`. Value:
-   * `threadId` (so `cancelRun` knows which shell to send Ctrl+C
-   * to). Entries are inserted at the top of `executeAndEmit` and
+   * the shell's {@link shellKey} (so `cancelRun` knows where to send
+   * Ctrl+C). Entries are inserted at the top of `executeAndEmit` and
    * removed in its `finally` block, so a `cancelRun(runId)` call
    * after the run has already resolved is a quiet 404.
    */
-  private readonly activeRunThreads = new Map<string, string>();
+  private readonly activeRunShells = new Map<string, string>();
   private readonly listCraftbookCommands?: (projectId: string) => Promise<CraftbookCommandSpec[]>;
   private readonly craftbookInvoker?: CraftbookInvoker;
   private readonly listMcpTools?: (projectId: string) => Promise<{ name: string }[]>;
@@ -137,7 +133,6 @@ export class TerminalManager {
     this.workspaceIndex = opts.workspaceIndex;
     this.events = opts.events;
     this.history = opts.history;
-    if (opts.timeoutMs !== undefined) this.timeoutMs = opts.timeoutMs;
     this.shellPool = opts.shellPool ?? new PersistentShellPool();
     if (opts.listCraftbookCommands) this.listCraftbookCommands = opts.listCraftbookCommands;
     if (opts.craftbookInvoker) this.craftbookInvoker = opts.craftbookInvoker;
@@ -162,9 +157,9 @@ export class TerminalManager {
    * that as "cancelled" via the exit-code pill or a banner.
    */
   cancelRun(runId: string): boolean {
-    const threadId = this.activeRunThreads.get(runId);
-    if (!threadId) return false;
-    this.shellPool.interrupt(threadId);
+    const shell = this.activeRunShells.get(runId);
+    if (!shell) return false;
+    this.shellPool.interrupt(shell);
     return true;
   }
 
@@ -175,9 +170,9 @@ export class TerminalManager {
    * terminator). Returns true on success, false if no active run.
    */
   sendInput(runId: string, text: string): boolean {
-    const threadId = this.activeRunThreads.get(runId);
-    if (!threadId) return false;
-    return this.shellPool.feedInput(threadId, text);
+    const shell = this.activeRunShells.get(runId);
+    if (!shell) return false;
+    return this.shellPool.feedInput(shell, text);
   }
 
   /**
@@ -235,7 +230,7 @@ export class TerminalManager {
     } catch {
       /* fall through; executeAndEmit will surface the error */
     }
-    const shellAbsCwd = this.shellPool.currentCwd(threadId);
+    const shellAbsCwd = this.shellPool.currentCwd(shellKey(projectId, threadId));
     const cwdDisplay =
       shellAbsCwd !== undefined && wsRoot
         ? projectRelativeOrAbsolute(wsRoot, shellAbsCwd)
@@ -309,7 +304,7 @@ export class TerminalManager {
     // chain so the confirmation bubble lands in submission order relative
     // to any shell commands fired around it.
     if (resolution.kind === 'craftbook') {
-      this.enqueueThreadWork(threadId, 'craftbook invocation', () =>
+      this.enqueueThreadWork(projectId, threadId, 'craftbook invocation', () =>
         this.runCraftbookInvocation({
           projectId,
           workingDir,
@@ -326,14 +321,14 @@ export class TerminalManager {
     // MCP tool commands run via the project tool bridge (no shell). Same
     // per-thread queue so the result bubble lands in submission order.
     if (resolution.kind === 'mcpTool') {
-      this.enqueueThreadWork(threadId, 'MCP tool invocation', () =>
+      this.enqueueThreadWork(projectId, threadId, 'MCP tool invocation', () =>
         this.runMcpToolInvocation({ projectId, workingDir, threadId, resolution, cwdDisplay }),
       );
       return { threadId, runId, resolution };
     }
 
     // Queue the actual exec behind any in-flight run for this thread.
-    this.enqueueThreadWork(threadId, 'command run', () =>
+    this.enqueueThreadWork(projectId, threadId, 'command run', () =>
       this.executeAndEmit({
         projectId,
         workingDir,
@@ -356,8 +351,13 @@ export class TerminalManager {
    * error, say) has no caller to reject into. It must be logged and
    * swallowed — an unowned rejection is fatal to the whole daemon.
    */
-  private enqueueThreadWork(threadId: string, label: string, work: () => Promise<void>): void {
-    void this.threadQueues.run(threadId, work).catch((err) => {
+  private enqueueThreadWork(
+    projectId: string,
+    threadId: string,
+    label: string,
+    work: () => Promise<void>,
+  ): void {
+    void this.threadQueues.run(shellKey(projectId, threadId), work).catch((err) => {
       log.warn(
         `queued ${label} failed for thread ${threadId}:`,
         err instanceof Error ? err.message : err,
@@ -416,7 +416,9 @@ export class TerminalManager {
       };
     }
 
-    const shellCwd = this.shellPool.currentCwd(threadId) ?? resolveWorkingCwd(wsRoot, workingDir);
+    const shellCwd =
+      this.shellPool.currentCwd(shellKey(projectId, threadId)) ??
+      resolveWorkingCwd(wsRoot, workingDir);
     const target = resolve(shellCwd, path);
     const relativePath = projectRelativeOrAbsolute(wsRoot, target);
     if (isAbsolute(relativePath)) {
@@ -685,7 +687,8 @@ export class TerminalManager {
 
     // Register for cancellation. Removed in the finally below so
     // a late `cancelRun(runId)` after completion is a quiet no-op.
-    this.activeRunThreads.set(runId, threadId);
+    const shell = shellKey(projectId, threadId);
+    this.activeRunShells.set(runId, shell);
 
     let result: Awaited<ReturnType<typeof this.shellPool.run>>;
     // Keep the live transcript as a safety net for the settled handoff. The
@@ -698,7 +701,7 @@ export class TerminalManager {
     let streamedOutput = '';
     try {
       try {
-        result = await this.shellPool.run(threadId, {
+        result = await this.shellPool.run(shell, {
           initialCwd,
           command: resolution.run,
           columns,
@@ -756,7 +759,7 @@ export class TerminalManager {
       // success, and the success branch below — we leave the entry
       // present through the final-message emission so the cancel
       // handler can't race with the resolve.
-      this.activeRunThreads.delete(runId);
+      this.activeRunShells.delete(runId);
     }
 
     // Cwd drift: project-relative the shell's new cwd if it landed
@@ -875,6 +878,14 @@ function resolveWorkingCwd(wsRoot: string, workingDir: string): string {
     throw new Error(`workingDir escapes workspace: ${workingDir}`);
   }
   return joined;
+}
+
+/**
+ * One shell per project and folder. A thread id names only the folder inside
+ * the project, so every project's root has the same one.
+ */
+function shellKey(projectId: string, threadId: string): string {
+  return `${projectId}/${threadId}`;
 }
 
 /**

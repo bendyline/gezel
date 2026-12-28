@@ -2,9 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ChatManager } from '../chat/manager.js';
 import { rewriteText, transformText } from './generator.js';
 
-// buildTransformPrompt is core's (re-exported by ./generator.js) and is tested
-// in packages/core/src/transform/prompt.test.ts.
-
 describe('transformText', () => {
   function managerWith(
     impl: (

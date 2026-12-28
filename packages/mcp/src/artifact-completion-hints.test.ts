@@ -128,7 +128,7 @@ describe('artifact completion guidance', () => {
     expect(text).toContain('automatic completion checks');
     expect(text).toContain('Saving does not approve');
     expect(text).not.toContain('call advance_task_step');
-    expect(text).toContain('save the complete deliverable again');
+    expect(text).toContain('fix the problems it names and leave the rest as it is');
     expect(writes).toHaveLength(1);
     expect(taskReads).toBe(1);
   });
@@ -147,7 +147,7 @@ describe('artifact completion guidance', () => {
     const { result, text } = await save();
     expect(result.isError).not.toBe(true);
     expect(text).toBe(
-      "Wrote tasks/42/report.json\nThis is the file the step's completion checks read. If it is complete, call advance_task_step now to submit the step; saving it again changes nothing.",
+      "Wrote tasks/42/report.json\nThis is the file the step's completion checks read. If it is complete, call advance_task_step now to submit the step; saving it again changes nothing. To correct part of this file, call `replace_in_artifact` with only the text that changes; do not save the whole file again.",
     );
   });
 

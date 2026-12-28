@@ -25,12 +25,37 @@ export function normalizeWorkspaceWriteContent(path: string, content: string): s
   next = next.replace(/\bthiss\./g, 'this.');
   next = next.replace(/\bMath\.\s*serat\s*\(/g, 'Math.max(');
   next = next.replace(/\bplayerice\./g, 'player.');
-  next = next.replace(/\bprojectile\.splice\b/g, 'projectiles.splice');
+  next = repairProjectileSplice(next);
   next = stripLeakedToolSuffixAfterHtmlClose(next);
-  next = repairExtraIfConditionCloseParen(next);
-  next = repairRecoverableInlineScriptSyntax(path, next);
-  next = repairExtraBlockCallClosers(path, next);
-  return next;
+  return repairInlineScriptSyntax(path, next);
+}
+
+/**
+ * `projectile.splice` is a slip for the `projectiles` list only in a page that
+ * has such a list and gives `projectile` no value of its own.
+ */
+function repairProjectileSplice(html: string): string {
+  const assigns = (name: string) => new RegExp(`(?<![.\\w$])${name}\\s*=(?![=>])`).test(html);
+  if (!assigns('projectiles') || assigns('projectile')) return html;
+  return html.replace(/\bprojectile\.splice\b/g, 'projectiles.splice');
+}
+
+/**
+ * Runs only on a page whose scripts do not parse. Removing a `)` after an `if`
+ * changes the text wherever the guess is wrong, so that repair is kept only
+ * when the page then parses.
+ */
+function repairInlineScriptSyntax(path: string, html: string): string {
+  if (validateSourceContent(path, html)?.ok !== false) return html;
+  const finish = (candidate: string) =>
+    repairExtraBlockCallClosers(path, repairRecoverableInlineScriptSyntax(path, candidate));
+
+  const withoutExtraParens = repairExtraIfConditionCloseParen(html);
+  if (withoutExtraParens !== html) {
+    const repaired = finish(withoutExtraParens);
+    if (validateSourceContent(path, repaired)?.ok) return repaired;
+  }
+  return finish(html);
 }
 
 const GUTTER_SAFE_SOURCE_PATH_RE = /\.(?:html?|css|mjs|cjs|js|jsx|ts|tsx|json)$/i;
@@ -84,17 +109,28 @@ function looksLikeLeakedToolSuffix(tail: string): boolean {
 }
 
 function repairExtraIfConditionCloseParen(html: string): string {
-  const lines = html.split(/\r?\n/);
-  const newline = html.includes('\r\n') ? '\r\n' : '\n';
-  let changed = false;
-  const repaired = lines.map((line) => {
-    const next = removeExtraIfConditionCloseParen(line);
-    if (next !== line) changed = true;
-    return next;
-  });
-  if (!changed) return html;
+  return html.replace(
+    /(<script\b[^>]*>)([\s\S]*?)(<\/script\s*>)/gi,
+    (_match: string, open: string, body: string, close: string) =>
+      `${open}${body.replace(/[^\r\n]+/g, removeExtraIfConditionCloseParen)}${close}`,
+  );
+}
 
-  return repaired.join(newline);
+/** Whether `index` on this line sits outside any string or line comment. */
+function isCodePosition(line: string, index: number): boolean {
+  let quote: string | null = null;
+  for (let i = 0; i < index; i++) {
+    const ch = line[i]!;
+    if (quote) {
+      if (ch === '\\') i++;
+      else if (ch === quote) quote = null;
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+    } else if (ch === '/' && line[i + 1] === '/') {
+      return false;
+    }
+  }
+  return quote === null;
 }
 
 function removeExtraIfConditionCloseParen(line: string): string {
@@ -106,7 +142,11 @@ function removeExtraIfConditionCloseParen(line: string): string {
     const prefix = next.slice(0, ifIndex);
     const beforeIf = prefix[prefix.length - 1];
     const afterIf = next[ifIndex + 2];
-    if ((beforeIf && /[\w$]/.test(beforeIf)) || !/\s/.test(afterIf ?? '')) {
+    if (
+      (beforeIf && /[\w$]/.test(beforeIf)) ||
+      !/\s/.test(afterIf ?? '') ||
+      !isCodePosition(next, ifIndex)
+    ) {
       searchFrom = ifIndex + 2;
       continue;
     }

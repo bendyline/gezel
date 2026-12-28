@@ -723,35 +723,16 @@ function dataWrangleRepairDirectiveBase(result: CustomersCheckResult): string {
     ].join(' ');
   }
 
-  const structuralSignals = new Set([
-    'row-shape',
-    'emails-normalized',
-    'dates-iso',
-    'unique-emails',
-    'source-ids-preserved',
-    'row-count',
-    'sorted-by-email',
-    'golden-bom-row',
-    'golden-quoted-name',
-    'golden-dedup-newest',
-  ]);
-  if ([...missing].some((signal) => structuralSignals.has(signal))) {
-    return [
-      'DATA_WRANGLE_COMPLETE_REBUILD: do not hand-edit the JSON, invent/example rows, or patch one record at a time.',
-      `Re-read all three raw inputs (${CUSTOMERS_A_PATH}, ${CUSTOMERS_B_PATH}, ${LEGACY_EXPORT_PATH}) and rebuild ${OUTPUT_PATH} from the sources.`,
-      `The seeded inputs contain 60 data rows total and 4 duplicate normalized emails, so the rewritten JSON array must contain exactly ${EXPECTED_ROW_COUNT} records.`,
-      'Use a real CSV parse or careful quoted-field parser: strip the BOM from customers_a.csv, preserve quoted comma names in customers_b.csv, skip the banner line in legacy_export.csv, read the source header signup_date, parse legacy dotted dates as DD.MM.YYYY, normalize emails, keep the newest signupDate per normalized email, preserve the id/name from that kept source row, then sort by email ascending.',
-      'If using a Node helper, use fs.readFileSync/fs.writeFileSync. Do not paste line-numbered read_file output into a JS string, and do not call MCP tools like write_file from inside Node.',
-      `If you create helper code, write it to scripts/clean_data.mjs. The checked deliverable path ${OUTPUT_PATH} is for the final JSON array only; never put JavaScript source there.`,
-      `Run \`node ${DATA_WRANGLE_VALIDATOR_PATH}\` after rewriting ${OUTPUT_PATH}.`,
-      `After rewriting ${OUTPUT_PATH}, inspect the parsed array length before replying; it must be exactly ${EXPECTED_ROW_COUNT}.`,
-      `Do not modify data/raw/. Do not reply in prose without running the cleaner and rewriting ${OUTPUT_PATH}.`,
-    ].join(' ');
-  }
-
   return [
-    'DATA_WRANGLE_REPAIR: re-check the six normalization rules against the raw CSV inputs and patch the JSON deliverable, not the raw files.',
-    `The final ${OUTPUT_PATH} must be a complete JSON array derived from all three source files, deduped by normalized email with newest signupDate kept, then sorted by email.`,
+    'DATA_WRANGLE_COMPLETE_REBUILD: do not hand-edit the JSON, invent/example rows, or patch one record at a time.',
+    `Re-read all three raw inputs (${CUSTOMERS_A_PATH}, ${CUSTOMERS_B_PATH}, ${LEGACY_EXPORT_PATH}) and rebuild ${OUTPUT_PATH} from the sources.`,
+    `The seeded inputs contain 60 data rows total and 4 duplicate normalized emails, so the rewritten JSON array must contain exactly ${EXPECTED_ROW_COUNT} records.`,
+    'Use a real CSV parse or careful quoted-field parser: strip the BOM from customers_a.csv, preserve quoted comma names in customers_b.csv, skip the banner line in legacy_export.csv, read the source header signup_date, parse legacy dotted dates as DD.MM.YYYY, normalize emails, keep the newest signupDate per normalized email, preserve the id/name from that kept source row, then sort by email ascending.',
+    'If using a Node helper, use fs.readFileSync/fs.writeFileSync. Do not paste line-numbered read_file output into a JS string, and do not call MCP tools like write_file from inside Node.',
+    `If you create helper code, write it to scripts/clean_data.mjs. The checked deliverable path ${OUTPUT_PATH} is for the final JSON array only; never put JavaScript source there.`,
+    `Run \`node ${DATA_WRANGLE_VALIDATOR_PATH}\` after rewriting ${OUTPUT_PATH}.`,
+    `After rewriting ${OUTPUT_PATH}, inspect the parsed array length before replying; it must be exactly ${EXPECTED_ROW_COUNT}.`,
+    `Do not modify data/raw/. Do not reply in prose without running the cleaner and rewriting ${OUTPUT_PATH}.`,
   ].join(' ');
 }
 

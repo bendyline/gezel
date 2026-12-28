@@ -1,5 +1,6 @@
 import {
   APP_ITEM_FOCUS_BUILTIN_TOOLS,
+  ARTIFACT_WRITE_TOOLS,
   CRAFTBOOK_FOCUS_BUILTIN_TOOLS,
   type ChatSession,
   type GezelConfig,
@@ -117,7 +118,6 @@ export function taskStepContextualBuiltinTools(
   return mandated.has('craftbook_update_step') ? ['craftbook_update_step'] : [];
 }
 
-export type SessionToolSurface = 'prompt' | 'bridge';
 export type SessionToolClampKind =
   | 'app-item-focus'
   | 'shell-focus'
@@ -135,7 +135,6 @@ export type SessionToolClampKind =
   | 'step-policy';
 
 export interface ResolveSessionToolSurfaceOptions {
-  surface: SessionToolSurface;
   session: ChatSession;
   role: string | undefined;
   mode: GezelConfig['toolFilterMode'];
@@ -428,14 +427,6 @@ export function availableBuiltinToolsForAllowlist(
 }
 
 /**
- * The only builtin tools a lean-profile gezel keeps. Its project-type
- * script tools (checkers' `make_move` / `get_board`) are NOT builtins, so
- * they pass the bridge's allowlist filter regardless and don't need listing
- * here — this is purely the essential builtin escape hatch.
- */
-export { LEAN_PROFILE_BUILTIN_TOOLS };
-
-/**
  * The roster `tools.shell-focus` gives an unattended run with a shell: run
  * commands, read and search files, edit them, look at a picture. The
  * incremental writers stay because a reply cut off at its cap recovers
@@ -540,7 +531,9 @@ async function resolveSurfaceBeforeShell(
   // primary task-note kit even when the prompt leaves the filename to the user.
   if (opts.session.taskRef && opts.session.stepId && !hasToolsetOverride) {
     const secondary = opts.activeStep?.toolPolicy?.additionalOutputMedia ?? [];
-    if (secondary.includes('artifact')) mandatedStepTools.add('write_artifact');
+    if (secondary.includes('artifact')) {
+      for (const name of ARTIFACT_WRITE_TOOLS) mandatedStepTools.add(name);
+    }
     if (secondary.includes('workspace')) mandatedStepTools.add('write_file');
   }
   if (surfaceSteps.length > 0) {
@@ -1507,6 +1500,11 @@ const IMPLEMENTATION_TOOL_CAP_PRIORITY = [
   'stop_command',
   'run_nodejs_script',
   'derive_file',
+  // Checks that leave nothing behind. Without them a check is a saved script,
+  // and a developer may not be able to delete it afterwards: a state-machine
+  // run left three in the person's folder (2026-12-22).
+  'calculate',
+  'run_sql',
   'apply_patch',
   'insert_at_marker',
   'make_dir',
@@ -1577,6 +1575,8 @@ const GENERIC_TOOL_CAP_FALLBACK: readonly string[] = [
   'read_artifact',
   'read_artifacts',
   'write_artifact',
+  'replace_in_artifact',
+  'calculate',
   'search_memory',
   'save_memory',
   'list_memories',
@@ -1953,7 +1953,6 @@ export function projectOrchestrationConstraintActive(opts: {
   provider: ProviderName;
   latestUserMessage: string | undefined;
 }): boolean {
-  const normalizedRole = roleForMatching(opts.role)?.toLowerCase().trim() ?? '';
   if (
     resolveRoleId(opts.role) === 'meester' &&
     isLocalProvider(opts.provider) &&

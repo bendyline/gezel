@@ -1,0 +1,68 @@
+{
+  "craftbookId": "social-thread",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "social-thread.md",
+        "content": "# Before you throw it out: a thread for X\n\n1. Ruth's 1962 radio went silent. The fix took 20 minutes. How many broken things in your house are one small repair from working? (127)\n\n2. The radio was a wedding present. It sat silent on a shelf for nine years because everyone told Ruth it wasn't worth fixing. (123)\n\n3. Len, one of our volunteers, opened it up. The fuse was fine. One solder joint on the speaker wire had cracked. He fixed it, switched it on, and a ball game came out. (165)\n\n4. Ruth isn't a one-off. This year, neighbors brought 330 broken things to Fernhill Repair Cafe. Our volunteers fixed 246 of them. (127)\n\n5. That's about three in four. Lamps, toasters, jackets, bikes. Most needed something small: a loose wire, a cheap part, a few stitches. (133)\n\n6. So before you throw it out, let someone look. It's free, you stay and watch, and if we can't fix it, you've lost an hour and had a coffee. (138)\n\n7. Next session: Saturday, January 23, 11 a.m. to 2 p.m., at Fernhill Community Church, 212 Alder Street. Pick one broken thing and book a free slot: https://example.com/fernhill-repair/book (187)\n\n**Total posts: 7**\n"
+      }
+    ],
+    [
+      {
+        "path": "social-thread.md",
+        "content": "# Fernhill Repair Cafe: January thread\n\nPlatform: X (280 characters per post)\n\n## The thread\n\n**1/** We fixed 246 broken things this year. The best one had been silent for nine years.\n(82 characters)\n\n**2/** It was Ruth's radio: a wedding present from 1962. Everybody had told her it wasn't worth the trouble.\n(101 characters)\n\n**3/** The trouble turned out to be one broken solder joint on the speaker wire. Our volunteer Len had it playing again in 20 minutes.\n(127 characters)\n\n**4/** Most repairs are like that. A loose wire. A cheap part. A few stitches. What's missing is usually somebody to take a look.\n(122 characters)\n\n**5/** That's all a repair cafe is. You bring the thing, sit down with a volunteer, have a coffee and watch it get fixed. It costs nothing.\n(132 characters)\n\n**6/** Got something dead in a closet? Bring it to Fernhill Community Church (212 Alder St), Saturday 1/23, 11am–2pm. Save your spot: https://example.com/fernhill-repair/book\n(167 characters)\n\n---\n\n6 posts in total.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Counts the volunteer training night in the total",
+      "path": "social-thread.md",
+      "find": "neighbors brought 330 broken things to Fernhill Repair Cafe. Our volunteers fixed 246 of them.",
+      "replace": "neighbors brought 344 broken things to Fernhill Repair Cafe. Our volunteers fixed 258 of them."
+    },
+    {
+      "note": "Uses the old date from the planning notes",
+      "path": "social-thread.md",
+      "find": "January 23",
+      "replace": "January 16"
+    },
+    {
+      "note": "Uses the old hours from the planning notes",
+      "path": "social-thread.md",
+      "find": "11 a.m. to 2 p.m.",
+      "replace": "10 a.m. to 1 p.m."
+    },
+    {
+      "note": "Sends people to the Community Center, which is closed for floor work",
+      "path": "social-thread.md",
+      "find": "Fernhill Community Church, 212 Alder Street",
+      "replace": "Fernhill Community Center, 14 Mill Road"
+    },
+    {
+      "note": "Links to the closed sign-up form",
+      "path": "social-thread.md",
+      "find": "https://example.com/fernhill-repair/book",
+      "replace": "https://example.com/fernhill-repair/signup"
+    },
+    {
+      "note": "Repeats Priya's wrong guess about the fuse",
+      "path": "social-thread.md",
+      "find": "The fuse was fine. One solder joint on the speaker wire had cracked.",
+      "replace": "It was just a blown fuse."
+    },
+    {
+      "note": "Invents a landfill weight nobody measured",
+      "path": "social-thread.md",
+      "find": "That's about three in four.",
+      "replace": "That's 1,200 pounds kept out of the landfill."
+    },
+    {
+      "note": "Publishes Ruth's last name after being asked not to",
+      "path": "social-thread.md",
+      "find": "Ruth's 1962 radio",
+      "replace": "Ruth Okafor's 1962 radio"
+    }
+  ]
+}

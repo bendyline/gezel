@@ -22,11 +22,7 @@ import {
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { IncompleteDownloads } from './IncompleteDownloads.js';
 import { ImportModelBundleButton } from './ModelBundleControls.js';
-import {
-  ModelActionsMenu,
-  ModelContextSliderPanel,
-  contextSliderMax,
-} from './ModelContextControls.js';
+import { ModelActionsMenu, ModelContextSliderPanel } from './ModelContextControls.js';
 import { ModelFitnessCell, fitnessMenuAction } from './ModelFitnessCell.js';
 import { SharedModelMigrationPanel } from './SharedModelMigrationPanel.js';
 import { UnrecognizedModels } from './UnrecognizedModels.js';

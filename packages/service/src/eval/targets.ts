@@ -62,9 +62,6 @@ export interface EvalTargetDeps {
   ds4Models: ModelLister;
   harness: () => EvalHarness | null;
   catalog: () => Promise<EvalCatalog>;
-  env?: () => NodeJS.ProcessEnv;
-  platform?: NodeJS.Platform;
-  arch?: string;
 }
 
 const ON_DEVICE = new Set<EvalProviderId>(['llama-cpp', 'mlx', 'ds4', 'apple-foundation-models']);
@@ -74,16 +71,8 @@ const ENGINE_WAIT_MS = 15 * 60_000;
 export class EvalTargets {
   constructor(private readonly deps: EvalTargetDeps) {}
 
-  private get env(): NodeJS.ProcessEnv {
-    return this.deps.env?.() ?? process.env;
-  }
-
-  private get platform(): NodeJS.Platform {
-    return this.deps.platform ?? process.platform;
-  }
-
   private get appleSilicon(): boolean {
-    return this.platform === 'darwin' && (this.deps.arch ?? process.arch) === 'arm64';
+    return process.platform === 'darwin' && process.arch === 'arm64';
   }
 
   /** Requirements this install can satisfy; everything else is named per scenario. */
@@ -94,7 +83,7 @@ export class EvalTargets {
     // `GEZEL_EVAL_DOCBLOCKS_DIR` only swaps in a local build of it.
     const satisfied = new Set<EvalRequirement>(['docblocks', 'embeddings', 'network']);
     if (source || (await this.managedChromium())) satisfied.add('chromium');
-    if (source || this.env.GEZEL_EVAL_VITEST_BIN) satisfied.add('vitest');
+    if (source || process.env.GEZEL_EVAL_VITEST_BIN) satisfied.add('vitest');
     if (source) satisfied.add('external-checkout');
     if ((await this.imageModels()).length > 0) satisfied.add('image-model');
     return {
@@ -105,7 +94,7 @@ export class EvalTargets {
   }
 
   async imageModels(): Promise<EvalImageModelOption[]> {
-    const roots = modelStorageRoots({ home: this.deps.home, engine: 'sd-cpp', env: this.env });
+    const roots = modelStorageRoots({ home: this.deps.home, engine: 'sd-cpp', env: process.env });
     const out: EvalImageModelOption[] = [];
     for (const id of await listOverlayModelIds(roots)) {
       for (const root of modelSearchRoots(roots)) {
@@ -155,7 +144,7 @@ export class EvalTargets {
     }
 
     if (this.appleSilicon) {
-      const helper = this.env.GEZEL_APPLE_FM_BIN?.trim();
+      const helper = process.env.GEZEL_APPLE_FM_BIN?.trim();
       targets.push({
         provider: 'apple-foundation-models',
         modelId: 'apple-foundation-models',
@@ -172,7 +161,7 @@ export class EvalTargets {
 
     const external = resolveSecurityPolicy(config).allowExternalChat;
     const blocked = 'Your security posture blocks external AI providers.';
-    const cli = getCliPresence(config, this.env);
+    const cli = getCliPresence(config, process.env);
     const hosted: Array<{ provider: EvalProviderId; reason: string | null }> = [
       {
         provider: 'anthropic',
@@ -254,7 +243,7 @@ export class EvalTargets {
     // daemon lists as installed; hand the harness the same overlay.
     const roots: Record<string, string[]> = {};
     for (const engine of ['llama-cpp', 'mlx', 'ds4', 'sd-cpp']) {
-      const overlay = modelStorageRoots({ home: this.deps.home, engine, env: this.env });
+      const overlay = modelStorageRoots({ home: this.deps.home, engine, env: process.env });
       if (overlay.readOnlyRoots.length > 0) roots[engine] = overlay.readOnlyRoots;
     }
     if (Object.keys(roots).length > 0) env.GEZEL_EVAL_MODEL_ROOTS = JSON.stringify(roots);
@@ -339,7 +328,7 @@ export class EvalTargets {
       'ds4-server': 'GEZEL_DS4_SERVER_BIN',
       'sd-server': 'GEZEL_SD_SERVER_BIN',
     }[engine];
-    const current = this.env[envVar]?.trim();
+    const current = process.env[envVar]?.trim();
     if (current && existsSync(current)) return {};
     if (config.autoDownloadEngines === false) {
       throw new Error(
@@ -351,10 +340,10 @@ export class EvalTargets {
       override && override !== 'auto'
         ? override
         : engine === 'llama-server'
-          ? (llamaDownloadVariant(this.env.GEZEL_LLAMA_DETECTED_BACKEND, {
-              platform: this.platform,
-            }) ?? impliedEngineVariant(engine, this.platform))
-          : impliedEngineVariant(engine, this.platform);
+          ? (llamaDownloadVariant(process.env.GEZEL_LLAMA_DETECTED_BACKEND, {
+              platform: process.platform,
+            }) ?? impliedEngineVariant(engine, process.platform))
+          : impliedEngineVariant(engine, process.platform);
     const { key, snapshot } = this.deps.engineBinaries.ensure(engine, variant);
     const binPath = await new Promise<string>((resolveBin, rejectBin) => {
       const settle = (s: { finished: boolean; error?: string; binPath?: string } | null) => {

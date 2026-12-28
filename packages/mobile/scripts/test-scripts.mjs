@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(new URL('../../ui/package.json', import.meta.url));
-const { chromium } = require('playwright');
+// WebKit is the engine an iPhone runs: `node test-scripts.mjs webkit`.
+const engine = require('playwright')[process.argv[2] ?? 'chromium'];
 const { createServer } = await import(pathToFileURL(require.resolve('vite')).href);
 const root = fileURLToPath(new URL('..', import.meta.url));
 const server = await createServer({
@@ -30,7 +31,7 @@ let browser;
 let page;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true });
+  browser = await engine.launch({ headless: true });
   page = await browser.newPage();
   const external = [];
   page.on('request', (request) => {
@@ -39,7 +40,7 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/__script_test`);
   const result = await page.evaluate(
-    async ({ coreRuntimeUrl, clientUrl }) => {
+    async ({ coreRuntimeUrl, clientUrl, productToolsUrl }) => {
       const { createMobileScripts, MobileQuickJSExecutor } = await import('/src/scripts.ts');
       const { createBrowserProductFiles, browserDatabase } = await import('/src/browser-files.ts');
       const { PortableStore, PortableProductService } = await import(coreRuntimeUrl);
@@ -711,8 +712,16 @@ if(result.status!=='ok')throw new Error(result.error); gezel.output(result);`;
         check,
         leadId: lead.id,
       });
+      const { testCompute } = await import('/scripts/test-compute.browser.js');
+      const { executePortableTool } = await import(productToolsUrl);
+      const computeChecks = await testCompute({
+        store,
+        executePortableTool,
+        check,
+        leadId: lead.id,
+      });
       return {
-        tests: 29 + taskChecks,
+        tests: 29 + taskChecks + computeChecks,
         script: transformed.scriptName,
         output: transformed.output,
         uiTicks: ticks,
@@ -720,6 +729,8 @@ if(result.status!=='ok')throw new Error(result.error); gezel.output(result);`;
     },
     {
       coreRuntimeUrl: `/@fs${new URL('../../core/dist/runtime/index.js', import.meta.url).pathname}`,
+      // Not part of the runtime's public surface, so it is loaded from source.
+      productToolsUrl: `/@fs${new URL('../../core/src/runtime/product-tools.ts', import.meta.url).pathname}`,
       clientUrl: `/@fs${new URL('../../client/dist/index.js', import.meta.url).pathname}`,
     },
   );

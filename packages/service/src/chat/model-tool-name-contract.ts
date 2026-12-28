@@ -517,11 +517,9 @@ async function generatedCatalogEntries(
 ): Promise<{
   entries: ModelToolNameCorpusEntry[];
   files: Set<string>;
-  declaredTools: Set<string>;
 }> {
   const entries: ModelToolNameCorpusEntry[] = [];
   const files = new Set<string>();
-  const declaredTools = new Set<string>();
   const roleProjectTools = projectTypeTools.byGezelTemplate;
   const addMarkdown = async (
     path: string,
@@ -541,13 +539,13 @@ async function generatedCatalogEntries(
     path: string,
     declaredForEntry: readonly string[] = [],
     optional = false,
-  ): Promise<unknown | undefined> => {
+  ): Promise<void> => {
     const source = relativeCorpusSource(rootDir, path);
     let raw: string;
     try {
       raw = await readFile(path, 'utf8');
     } catch (error) {
-      if (optional && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      if (optional && (error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
     }
     const value: unknown = JSON.parse(raw);
@@ -560,7 +558,6 @@ async function generatedCatalogEntries(
       }),
     );
     files.add(source);
-    return value;
   };
 
   for (const [kind, catalogKind] of [
@@ -623,7 +620,6 @@ async function generatedCatalogEntries(
           const projectTools = (manifest.tools ?? [])
             .map((tool) => tool.name)
             .filter((name): name is string => Boolean(name));
-          for (const tool of projectTools) declaredTools.add(tool);
           entries.push(
             ...extractModelFacingJsonStrings({
               source: relativeCorpusSource(rootDir, manifestPath),
@@ -653,12 +649,11 @@ async function generatedCatalogEntries(
             }),
           );
           files.add(source);
-          for (const tool of versionTools) declaredTools.add(tool);
         }
       }
     }
   }
-  return { entries, files, declaredTools };
+  return { entries, files };
 }
 
 const MODEL_FACING_JSON_KEYS = new Set([

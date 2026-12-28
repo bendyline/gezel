@@ -119,15 +119,8 @@ export function libreOfficeVersion(
   return cached;
 }
 
-export async function detectLibreOffice(
-  opts: {
-    platform?: NodeJS.Platform;
-    env?: NodeJS.ProcessEnv;
-    probeVersion?: (soffice: string) => Promise<string | undefined>;
-  } = {},
-): Promise<LibreOfficeDetection> {
-  const platform = opts.platform ?? process.platform;
-  const env = opts.env ?? process.env;
+export async function detectLibreOffice(): Promise<LibreOfficeDetection> {
+  const { platform, env } = process;
   const exe = (name: string) => (platform === 'win32' ? `${name}.exe` : name);
   const dirs = [...programDirCandidates(platform, env)];
   if (platform === 'linux') dirs.push(...(await optLibreOfficeDirs()));
@@ -135,7 +128,7 @@ export async function detectLibreOffice(
     const soffice = join(dir, exe('soffice'));
     if (!(await exists(soffice))) continue;
     const unopkg = join(dir, exe('unopkg'));
-    const version = await (opts.probeVersion ?? libreOfficeVersion)(soffice);
+    const version = await libreOfficeVersion(soffice);
     return {
       sofficePath: soffice,
       ...((await exists(unopkg)) ? { unopkgPath: unopkg } : {}),
@@ -146,7 +139,7 @@ export async function detectLibreOffice(
   const soffice = (await onPath(exe('soffice'), env)) ?? (await onPath(exe('libreoffice'), env));
   const unopkg = await onPath(exe('unopkg'), env);
   if (!soffice && !unopkg) return {};
-  const version = soffice ? await (opts.probeVersion ?? libreOfficeVersion)(soffice) : undefined;
+  const version = soffice ? await libreOfficeVersion(soffice) : undefined;
   return {
     ...(soffice ? { sofficePath: soffice } : {}),
     ...(unopkg ? { unopkgPath: unopkg } : {}),

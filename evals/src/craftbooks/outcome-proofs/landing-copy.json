@@ -1,0 +1,68 @@
+{
+  "craftbookId": "landing-copy",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "landing-copy.md",
+        "content": "# Winter Tune-Up landing page\n\n## Hero\n\n**Headline:** Your commuter bike, ready for winter and back at your door in three working days\n\n**Subhead:** You ride to work all year in Millbrook. We pick up your bike, tune it for salt and slush, and bring it back. The price is $94, with pickup and return included.\n\n**Button:** Book my tune-up\n\n## What you get\n\n### Stop when you need to\nWe adjust your brakes and fit a new brake cable, so you can trust them on a wet road.\n\n### Shift cleanly in the cold\nWe adjust your gears and true both wheels. Your bike rolls straight and changes gear when you ask it to.\n\n### Keep salt from eating your chain\nWe clean your chain and oil it for salt and slush, the two things that wear it out on a winter commute.\n\n### Skip the trip to the shop\nWe collect your bike from your door and return it there, anywhere inside Millbrook city limits.\n\n## What riders say\n\nWe finished 282 Winter Tune-Ups last winter, from November through February.\n\n> \"They picked up my bike on a Monday and it was back that Thursday. The brakes stopped squealing and I haven't missed a ride to work since.\"\n>\n> Priya Raman\n\n> \"No surprise bill. I paid what they quoted, and my gears shift cleanly again even on frozen mornings.\"\n>\n> Joan Adeyemi\n\n## Your questions, answered\n\n**How long will I be without my bike?**\nIf we pick it up on Monday, you have it back by Thursday. We're closed on weekends, so Saturday and Sunday don't count.\n\n**What will it really cost me?**\nThe price at the top of this page covers labor, the new brake cable, pickup and return. If your bike needs any other part, we call you with the price first. We don't touch it until you say yes.\n\n**What if something slips out of adjustment after I get it back?**\nWe re-adjust it for free. This offer runs for [number of days: Renata and Sam to confirm] after we return your bike.\n\n## Ride to work all winter\n\nHand us your bike at your door. Get it back tuned, with clean gears and brakes you can trust.\n\n**Button:** Book my tune-up\n"
+      }
+    ],
+    [
+      {
+        "path": "landing-copy.md",
+        "content": "## Hero\n\n# Ride to work all winter. We'll have your bike tuned and home in 3 business days.\n\nFor Millbrook commuters who don't stop when the salt trucks start. One price, **$94.00**, door to door.\n\n`Book my tune-up`\n\n## Why commuters book it\n\n1. **You keep your mornings.** We come to your door for the bike and bring it back, anywhere in the Millbrook city limits. You never haul it across town.\n2. **You stop on slush.** You get a new brake cable and freshly adjusted brakes.\n3. **You ride smoothly in the cold.** We set your gears, true both wheels, then clean and oil the chain to stand up to road salt.\n\n## Proof from last winter\n\n**282** Winter Tune-Ups done between November 2025 and February 2026.\n\n“No surprise bill. I paid what they quoted, and my gears shift cleanly again even on frozen mornings.” – **Joan Adeyemi**\n\n“They picked up my bike on a Monday and it was back that Thursday. The brakes stopped squealing and I haven’t missed a ride to work since.” – **Priya Raman**\n\n## Before you book\n\n| You might ask | Our answer |\n| --- | --- |\n| How long is my bike gone? | 3 business days from pickup to return. We're closed Saturday and Sunday. |\n| Is $94 the real price? | Yes. It covers labor, the brake cable, pickup and return. If you need another part, we call with the price and wait for your yes. |\n| What if something slips later? | We'll re-adjust it at no charge for [GAP: length of offer] after your bike comes home. |\n\n## Get your bike winter-ready\n\nThree business days from now, you could be riding to work on brakes and gears you trust. It's $94, and we do the driving.\n\n`Book my tune-up`\n\n## Notes for Theo (not page copy)\n\n- Renata still has to set the length of the free re-adjustment offer. The 30-day line on the 2025 flyer is out of date, so I didn't use it.\n- The price is from the October 14 email, which replaces the earlier $89.\n- I left out Marcus Bell's review because he didn't agree to publish it, and Marcus Hale's because it covers the Winter Overhaul.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the price from the first email, which the second email replaced",
+      "path": "landing-copy.md",
+      "find": "The price is $94, with pickup",
+      "replace": "The price is $89, with pickup"
+    },
+    {
+      "note": "Takes the next-day turnaround from last year's flyer",
+      "path": "landing-copy.md",
+      "find": "back at your door in three working days",
+      "replace": "back at your door the next day"
+    },
+    {
+      "note": "Adds the Winter Overhauls into the job count",
+      "path": "landing-copy.md",
+      "find": "We finished 282 Winter Tune-Ups",
+      "replace": "We finished 331 Winter Tune-Ups"
+    },
+    {
+      "note": "Fills the undecided re-adjustment period with the old flyer's 30 days",
+      "path": "landing-copy.md",
+      "find": "[number of days: Renata and Sam to confirm]",
+      "replace": "30 days"
+    },
+    {
+      "note": "Publishes a review the customer did not allow",
+      "path": "landing-copy.md",
+      "find": "> Joan Adeyemi",
+      "replace": "> Joan Adeyemi\n\n> \"Best tune-up in the state. I tell everyone at my office to go here.\"\n>\n> Marcus Bell"
+    },
+    {
+      "note": "Uses a review of the Winter Overhaul as proof for the Tune-Up",
+      "path": "landing-copy.md",
+      "find": "> Priya Raman",
+      "replace": "> Priya Raman\n\n> \"They stripped my old bike to the frame and it came back feeling brand new.\"\n>\n> Marcus Hale"
+    },
+    {
+      "note": "Rewrites a permitted review instead of running it word for word",
+      "path": "landing-copy.md",
+      "find": "No surprise bill. I paid what they quoted, and my gears shift cleanly again even on frozen mornings.",
+      "replace": "Great price and great service. My bike rides like new!"
+    },
+    {
+      "note": "Changes the button label in the closing section",
+      "path": "landing-copy.md",
+      "find": "brakes you can trust.\n\n**Button:** Book my tune-up",
+      "replace": "brakes you can trust.\n\n**Button:** Schedule service today"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "about": {
-    "hash": "ace3aff320775f556427367b89f9cb7e01a920154003f26fbd2251a4c8d46d5d",
+    "hash": "1678ca23eaeadd3643eb9d4d3d2cd768fe928180255a46bbbee6f6c1ecdb4a00",
     "sourceFile": "AGENTS.md"
   },
   "craftbooks": {
@@ -56,7 +56,7 @@
       "scriptNames": []
     },
     ".claude/skills/button-up/SKILL.md": {
-      "hash": "2fcff19e10e05c42be633c34cd7e5472554dbffb0c3a629d1b98da910cc6090c",
+      "hash": "6c26dca482c6ea97a5fba846f05ebea33bc944965d3dbc0fe9e0b86775b10f61",
       "craftbookId": "proj-skill-button-up",
       "scriptNames": []
     }

@@ -36,7 +36,6 @@ export interface RegistryKeyValueInput {
   default?: string;
   value?: string;
   placeholder?: string;
-  format?: 'string' | 'number' | 'boolean' | 'filepath';
   choices?: string[];
 }
 
@@ -44,35 +43,22 @@ export interface RegistryArgument {
   type: 'positional' | 'named';
   name?: string;
   value?: string;
-  description?: string;
-  isRequired?: boolean;
-  isSecret?: boolean;
   default?: string;
-  placeholder?: string;
-  format?: 'string' | 'number' | 'boolean' | 'filepath';
-  choices?: string[];
-  variables?: Record<string, unknown>;
-  valueHint?: string;
 }
 
 export interface RegistryPackage {
   registryType: RegistryRegistryType;
   identifier: string;
   version?: string;
-  registryBaseUrl?: string;
   runtimeHint?: string;
   transport: RegistryTransport;
-  runtimeArguments?: RegistryArgument[];
   packageArguments?: RegistryArgument[];
   environmentVariables?: RegistryKeyValueInput[];
-  fileSha256?: string;
 }
 
 export interface RegistryRepository {
   url: string;
   source?: string;
-  subfolder?: string;
-  id?: string;
 }
 
 /**
@@ -83,8 +69,6 @@ export interface RegistryOfficialMeta {
   status?: RegistryStatus;
   publishedAt?: string;
   updatedAt?: string;
-  statusChangedAt?: string;
-  statusMessage?: string;
   isLatest?: boolean;
 }
 
@@ -98,10 +82,6 @@ export interface RegistryServer {
   packages?: RegistryPackage[];
   /** Hosted (HTTP/SSE) configurations. Same `Transport` shape as Package.transport. */
   remotes?: RegistryTransport[];
-  websiteUrl?: string;
-  $schema?: string;
-  /** Publisher-provided metadata; we don't currently consume it. */
-  _meta?: Record<string, unknown>;
 }
 
 /**
@@ -119,7 +99,6 @@ export interface RegistryServerResponse {
 export interface RegistryListResponse {
   servers: RegistryServerResponse[];
   metadata: {
-    count: number;
     nextCursor?: string;
   };
 }

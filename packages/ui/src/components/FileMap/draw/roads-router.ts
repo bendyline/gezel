@@ -18,7 +18,6 @@ export interface Pt {
 export interface RoutedRoad {
   points: Pt[];
   bidirectional: boolean;
-  affinity: number;
 }
 
 interface Seg {
@@ -388,7 +387,7 @@ export function routedRoadsFor(
     // Fall back to a Manhattan L (never a diagonal) when the two blocks land in
     // disconnected pieces of the street graph — still reads as streets.
     if (!points) points = manhattanL(ra, rb);
-    out.push({ points, bidirectional: r.bidirectional, affinity: r.affinity });
+    out.push({ points, bidirectional: r.bidirectional });
   }
   cache.set(selectedId, out);
   return out;

@@ -28,6 +28,7 @@ import {
   type StartCodeReviewResponse,
 } from '@bendyline/gezel';
 import { Hono } from 'hono';
+import { UnreadableFileError } from '../../fs/state-file.js';
 import {
   FileTooLargeForAiError,
   proposeMergeResolution,
@@ -582,6 +583,7 @@ export function gitError(c: import('hono').Context, err: unknown) {
   if (err instanceof ConflictsRemainError) {
     return c.json({ error: err.message, code: 'CONFLICTS_REMAIN', paths: err.paths }, 409);
   }
+  if (err instanceof UnreadableFileError) throw err;
   const message = err instanceof Error ? err.message : String(err);
   return c.json({ error: message }, 500);
 }

@@ -49,10 +49,3 @@ export function asyncHandoffClosing(recipients: readonly (string | undefined)[])
     ? "I've passed this on. The replies will appear here."
     : "I've passed this on. The reply will appear here.";
 }
-
-export function immediateFileWriteClosing(paths: string[]): string {
-  const unique = [...new Set(paths.filter((path) => path.trim().length > 0))];
-  if (unique.length === 0) return 'I wrote the requested file to the workspace.';
-  if (unique.length === 1) return `I wrote \`${unique[0]}\` to the workspace.`;
-  return `I wrote ${unique.map((path) => `\`${path}\``).join(', ')} to the workspace.`;
-}

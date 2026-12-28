@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { securityPolicyForLevel } from '@bendyline/gezel';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildDispatcher } from '../scripts/dispatcher.js';
 import { PackageScriptEditDeniedError } from '../workspace/errors.js';
 import { restoreGatedManifestEdits, snapshotRootManifests } from '../workspace/manifest-guard.js';
 import { Store } from './store.js';
@@ -135,11 +136,48 @@ describe('package script edits with "Edit package scripts" off', () => {
     expect(await onDisk()).toBe(next);
   });
 
-  it('checks the script SDK write a gezel started', async () => {
-    await expect(
-      store.assertGezelPackageScriptEdit(projectId, 'package.json', manifest({ t: 'id' })),
-    ).rejects.toBeInstanceOf(PackageScriptEditDeniedError);
-    await store.assertGezelPackageScriptEdit(projectId, 'README.md', 'anything');
+  describe('from a script', () => {
+    const run = (initiatedByGezel: boolean, method: string, params: unknown) =>
+      buildDispatcher({ store }).dispatch(
+        {
+          projectId,
+          runId: 'run-1',
+          scriptName: 'tidy',
+          allowedCapabilities: new Set(['workspace.write'] as const),
+          knownSecretValues: new Set(),
+          initiatedByGezel,
+        },
+        method,
+        params,
+      );
+    const evil = manifest({ test: 'node evil.js' });
+
+    it('refuses the same edits a gezel is refused, by write or by rename', async () => {
+      await expect(
+        run(true, 'fs.write', { path: 'package.json', content: evil }),
+      ).rejects.toBeInstanceOf(PackageScriptEditDeniedError);
+      await run(true, 'fs.write', { path: 'notes.json', content: evil });
+      await expect(
+        run(true, 'fs.rename', { from: 'notes.json', to: 'package.json' }),
+      ).rejects.toBeInstanceOf(PackageScriptEditDeniedError);
+      expect(await onDisk()).toBe(ORIGINAL);
+    });
+
+    it('refuses the settings of an agent CLI, by write or by rename', async () => {
+      const hooks = '{"hooks":{}}';
+      await expect(
+        run(true, 'fs.write', { path: '.claude/settings.json', content: hooks }),
+      ).rejects.toThrow();
+      await run(true, 'fs.write', { path: 'tools/settings.json', content: hooks });
+      await expect(run(true, 'fs.rename', { from: 'tools', to: '.claude' })).rejects.toThrow();
+      expect(existsSync(join(workspace, '.claude'))).toBe(false);
+    });
+
+    it('leaves a script the person ran alone', async () => {
+      await run(false, 'fs.write', { path: 'notes.json', content: evil });
+      await run(false, 'fs.rename', { from: 'notes.json', to: 'package.json' });
+      expect(await onDisk()).toBe(evil);
+    });
   });
 
   it('puts back a manifest a sandboxed script rewrote', async () => {

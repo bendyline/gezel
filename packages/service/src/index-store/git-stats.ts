@@ -123,7 +123,6 @@ export interface GitStatsResult {
 
 export interface RefreshGitStatsOptions {
   now?: () => number;
-  ttlMs?: number;
 }
 
 export async function refreshGitStats(
@@ -132,7 +131,6 @@ export async function refreshGitStats(
   opts: RefreshGitStatsOptions = {},
 ): Promise<GitStatsResult> {
   const now = opts.now ?? Date.now;
-  const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
 
   const markUnavailable = (): GitStatsResult => {
     index.setMeta(META_STATE, 'unavailable');
@@ -164,7 +162,7 @@ export async function refreshGitStats(
       index.getMeta(META_STATE) === 'ok' &&
       index.getMeta(META_HISTORY) === HISTORY_VERSION &&
       computedAt !== undefined &&
-      now() - Date.parse(computedAt) < ttlMs;
+      now() - Date.parse(computedAt) < DEFAULT_TTL_MS;
     if (fresh) return { state: 'fresh' };
 
     const logOut = await runGit(

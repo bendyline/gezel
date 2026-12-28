@@ -26,21 +26,34 @@ const MAX_CANVAS_SIDE = 4096;
 
 type Mermaid = typeof import('mermaid')['default'];
 
+/**
+ * Mermaid 12 lays diagrams out with ELK, in its "neo" look, with wider nodes
+ * and narrower labels. These are Mermaid 11's settings, the same ones Squisq
+ * pins for the page, so a diagram in Word matches the one in the document. A
+ * diagram's own `config:` still wins. The mind map names its layout because
+ * the top-level `layout` would replace it.
+ */
+export const DIAGRAM_CONFIG = {
+  startOnLoad: false,
+  securityLevel: 'strict',
+  suppressErrorRendering: true,
+  theme: 'neutral',
+  layout: 'dagre',
+  look: 'classic',
+  htmlLabels: false,
+  flowchart: { htmlLabels: false, wrappingWidth: 200, minNodeWidth: 0 },
+  state: { wrappingWidth: 200, minNodeWidth: 0 },
+  mindmap: { layout: 'cose-bilkent' },
+  fontFamily: 'Aptos, Calibri, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
+} as const satisfies Parameters<Mermaid['initialize']>[0];
+
 let mermaidPromise: Promise<Mermaid> | null = null;
 
 function loadMermaid(): Promise<Mermaid> {
   if (!mermaidPromise) {
     mermaidPromise = import('mermaid')
       .then(({ default: mermaid }) => {
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          suppressErrorRendering: true,
-          theme: 'neutral',
-          htmlLabels: false,
-          flowchart: { htmlLabels: false },
-          fontFamily: 'Aptos, Calibri, "Segoe UI", "Helvetica Neue", Arial, sans-serif',
-        });
+        mermaid.initialize(DIAGRAM_CONFIG);
         return mermaid;
       })
       .catch((err: unknown) => {

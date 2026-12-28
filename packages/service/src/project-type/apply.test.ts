@@ -5,12 +5,14 @@ import { BundledSource, CatalogService } from '@bendyline/gezel-catalog';
 import {
   aiAppsRegistryFile,
   aiAppsRoot,
+  projectLocalCraftbookDir,
   projectScriptFile,
   projectTypeOverlayFile,
 } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store } from '../fs/store.js';
 import { TaskManager } from '../tasks/manager.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 import {
   applyProjectType,
   planProjectTypeApply,
@@ -18,6 +20,7 @@ import {
   projectTypeStatus,
   renderProjectTypeTemplate,
 } from './apply.js';
+import { planProjectTypeCraftbooks } from './craftbooks.js';
 
 let home: string;
 let dataDir: string;
@@ -546,6 +549,49 @@ describe('applyProjectType', { timeout: 30_000 }, () => {
     expect(kept?.steps[0]?.prompt).toBe('My own custom practice routine.');
   });
 
+  it('never replaces a craftbook that is there and does not open or load', async () => {
+    const project = await store.createProject({ name: 'Learn Dutch' });
+    const deps = { store, catalog, home };
+    const input = { projectId: project.id, typeId: 'language-trainer', params: {} };
+    await applyProjectType(deps, input);
+    const dir = projectLocalCraftbookDir(
+      await store.projectWorkspaceDir(project.id),
+      'daily-lesson',
+    );
+    const { version } = (await store.getProjectCraftbook(project.id, 'daily-lesson'))!;
+    const file = join(dir, 'versions', version!, 'manifest.json');
+    const planned = async () =>
+      planProjectTypeCraftbooks(
+        { store, catalog },
+        {
+          projectId: project.id,
+          typeId: 'language-trainer',
+          typeVersion: '1.0.0',
+          source: (await catalog.get('project-type', 'language-trainer'))!.sourceId,
+          craftbookIds: ['daily-lesson'],
+          previousIds: ['daily-lesson'],
+        },
+      );
+
+    const kept = async () => {
+      const applied = await applyProjectType(deps, input);
+      expect(applied.craftbooksInstalled).toEqual([]);
+      expect(applied.deferred.craftbooks).toEqual([]);
+      expect(await planned()).toEqual([{ id: 'daily-lesson', change: 'keep-edited' }]);
+    };
+
+    await whileFileWontOpen(file, kept);
+    const mine = '{ "steps": [ half an edit';
+    await writeFile(file, mine);
+    await kept();
+    expect(await readFile(file, 'utf8')).toBe(mine);
+
+    // Without its install record, a book the app installed looks like the person's own.
+    await whileFileWontOpen(join(dir, 'provenance.json'), async () => {
+      await expect(planned()).rejects.toMatchObject({ status: 423 });
+    });
+  });
+
   it('tolerates an unresolvable craftbook id on existing-project apply', async () => {
     await writeItem(
       'project-types',
@@ -724,6 +770,36 @@ describe('seed policy, overlay, and roster reuse', () => {
     });
     expect(fourth.seedsSkipped).toEqual([]);
     expect(JSON.parse(await readFile(seedPath, 'utf8')).language).toBe('German');
+  });
+
+  it('keeps a file of the same name as a starter file when it would not open', async () => {
+    const project = await store.createProject({ name: 'Spanish' });
+    const input = {
+      projectId: project.id,
+      typeId: 'language-trainer',
+      seedPolicy: 'preserve' as const,
+    };
+    const seed = join(await store.projectWorkspaceDir(project.id), 'progress.json');
+    await writeFile(seed, '{"language":"Frisian","level":9}\n');
+    await whileFileWontOpen(seed, async () => {
+      expect((await planProjectTypeApply(deps(), input)).seeds).toEqual([
+        { path: 'progress.json', state: 'keep-modified' },
+      ]);
+      expect((await applyProjectType(deps(), input)).seedsSkipped).toEqual(['progress.json']);
+    });
+    expect(JSON.parse(await readFile(seed, 'utf8')).language).toBe('Frisian');
+  });
+
+  it('changes nothing while its record of what the app wrote would not open', async () => {
+    const project = await store.createProject({ name: 'Spanish' });
+    const input = { projectId: project.id, typeId: 'language-trainer' };
+    await applyProjectType(deps(), input);
+    const script = projectScriptFile(home, project.id, 'progress-store');
+    await rm(script);
+    await whileFileWontOpen(projectTypeOverlayFile(home, project.id), async () => {
+      await expect(applyProjectType(deps(), input)).rejects.toMatchObject({ status: 423 });
+    });
+    await expect(readFile(script)).rejects.toThrow('ENOENT');
   });
 
   it('reuseRosterGezels makes re-apply idempotent for the whole crew', async () => {

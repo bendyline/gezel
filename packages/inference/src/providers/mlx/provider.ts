@@ -46,10 +46,13 @@ import {
   applyReducedThinkingBudget,
   applyThinkingOutsideReplyCap,
   foldTurnSteps,
+  keepFileTurnThinking,
   leadingSystemMessages,
   makeRoomInLongTurn,
+  replaysReasoning,
   standaloneTurnMessages,
   toolSurfaceSize,
+  wireTranscriptOf,
 } from '@bendyline/gezel/local-loop';
 import { computeToolBudgetChars } from '@bendyline/gezel/local-loop';
 import type { TurnRambleDetectionConfig } from '../../model-profile/behaviors/turn-ramble-detection.js';
@@ -97,15 +100,12 @@ import { ProviderDisposedError, runOnLiveProvider } from '../provider-disposal.j
 import { ProviderQueue, backgroundLaneCap, defaultAmbientQuietMs } from '../queue.js';
 import { buildRambleAbortMessage } from '../ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from '../ramble-detector.js';
-import {
-  alignReasoningDepthWithThinkingSwitch,
-  downgradeReasoningDepthKwargs,
-} from '../reasoning-depth.js';
+import { alignReasoningDepthWithThinkingSwitch } from '../reasoning-depth.js';
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
-  promptReadInputs,
   requiredInputsRead,
+  turnRequiredInputs,
   unreadRequiredInputs,
 } from '../required-input-reads.js';
 import {
@@ -138,20 +138,19 @@ import type {
 import {
   asyncHandoffClosing,
   asyncHandoffRecipient,
-  immediateFileWriteClosing,
   isSuccessfulAsyncHandoff,
 } from './async-file-handoff.js';
 export { isSuccessfulAsyncHandoff };
-import {
-  type ChatCompletionChunk,
-  type ChatMessage,
-  setChatTemplateKwarg,
-} from './chat-protocol.js';
+import type { ChatCompletionChunk, ChatMessage } from './chat-protocol.js';
 import { type EngineRequestPriority, MlxEngineGate } from './engine-gate.js';
 import { EngineHold, type EngineQueueMarker, engineHoldLabelFor } from './engine-hold.js';
 import { EngineLogRouter } from './engine-log-router.js';
 import { MlxEngineStatsSampler } from './engine-stats-sampler.js';
-import { InklingMessageStream } from './inkling-messages.js';
+import {
+  MESSAGE_FORMAT_NAMES,
+  type MlxMessageFormat,
+  createMessageStream,
+} from './message-format.js';
 import {
   REASONING_OPEN_HEADER,
   type ReasoningSplitChunk,
@@ -173,11 +172,7 @@ import {
   isMidStreamConnectionDrop,
   mlxHttpError,
 } from './runtime-diagnostics.js';
-import {
-  type MlxFatalError,
-  classifyMlxFatalErrorLine,
-  classifyMlxStartupLine,
-} from './stdout-parser.js';
+import type { MlxFatalError } from './stdout-parser.js';
 import { salvageTextualToolCalls } from './textual-tool-call-salvage.js';
 import {
   APPEND_TO_FILE_CONTINUATION_TOOL,
@@ -194,7 +189,6 @@ import { LeakyToolCallStripper } from './tool-call-stripper.js';
 import { TOOL_IMAGES_MESSAGE, retireInspectedToolImages } from './tool-image-retention.js';
 import { type MlxTurnUsageSnapshot, buildMlxTerminalTelemetry } from './turn-telemetry.js';
 import { MlxVisionMode, unseenToolImagesNote } from './vision-mode.js';
-import { mlxWireTranscript } from './wire-transcript.js';
 
 export {
   buildMidStreamDropMessage,
@@ -221,10 +215,12 @@ import {
   completeWorkspaceReadPaths,
   extractPrerequisiteRepairReadPaths,
   normalizeWorkspacePathForCompare,
+  otherPathRefusedOutput,
   remainingPrerequisiteRepairReadPaths,
 } from '../file-repair-policy.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   compactLocalTurn,
@@ -257,6 +253,12 @@ const FILE_WRITE_MIN_TOKENS = 4_096;
 // "make targeted edits"; beyond that the model is not reading the
 // steer and more attempts only burn engine time at full context.
 const MAX_CAP_TRUNCATION_STEERS = LOCAL_TURN_LIMITS.capTruncation;
+
+/** The tools this one request offered, which a narrowed turn makes fewer than the session's. */
+function requestToolNames(body: Record<string, unknown>): ReadonlySet<string> {
+  const tools = Array.isArray(body.tools) ? (body.tools as ChatCompletionTool[]) : [];
+  return new Set(tools.flatMap((tool) => chatCompletionToolName(tool) ?? []));
+}
 // Max automatic append_to_file continuations after an immediate-write
 // truncation before we bail with the partial. Each continuation is one
 // bounded turn that writes the next chunk — comfortably above any
@@ -332,7 +334,7 @@ export class MlxProvider implements LLMProvider {
   /** See the constructor option of the same name. */
   private readonly templateOpensReasoning?: TemplateReasoningOpen;
   /** See the constructor option of the same name. */
-  private readonly inklingMessages: boolean = false;
+  private readonly messageFormat?: MlxMessageFormat;
   private readonly activeSessions = new Set<MlxSession>();
   /**
    * Engine stdout → per-session phase events, plus the "is this line fatal?"
@@ -429,11 +431,11 @@ export class MlxProvider implements LLMProvider {
      */
     templateOpensReasoning?: TemplateReasoningOpen;
     /**
-     * Whether the model writes Inkling's message format, which the engine
-     * streams as text. Detected once from the chat template at build time —
-     * see `modelUsesInklingMessages`.
+     * The model's own reply format, when the engine streams one as text.
+     * Detected once from the chat template at build time — see
+     * `readModelMessageFormat`.
      */
-    inklingMessages?: boolean;
+    messageFormat?: MlxMessageFormat;
   }) {
     if (!opts.supervisor && !opts.baseUrl) {
       throw new Error('[mlx] need either a supervisor or baseUrl');
@@ -451,7 +453,7 @@ export class MlxProvider implements LLMProvider {
     if (opts.modelDisplayName) this.modelDisplayName = opts.modelDisplayName;
     if (opts.catalogModelId) this.catalogModelId = opts.catalogModelId;
     if (opts.templateOpensReasoning) this.templateOpensReasoning = opts.templateOpensReasoning;
-    if (opts.inklingMessages) this.inklingMessages = true;
+    if (opts.messageFormat) this.messageFormat = opts.messageFormat;
     const batchMax = Math.max(1, opts.batchMaxConcurrency ?? 1);
     this.batchMaxConcurrency = batchMax;
     this.engineGate = new MlxEngineGate(batchMax);
@@ -681,7 +683,7 @@ export class MlxProvider implements LLMProvider {
       ...(this.templateOpensReasoning
         ? { templateOpensReasoning: this.templateOpensReasoning }
         : {}),
-      ...(this.inklingMessages ? { inklingMessages: true } : {}),
+      ...(this.messageFormat ? { messageFormat: this.messageFormat } : {}),
       ...(opts.activeCraftbookStep ? { activeCraftbookStep: opts.activeCraftbookStep } : {}),
       ...(opts.tuning ? { tuning: opts.tuning } : {}),
       ...(opts.forceDirectFileWork ? { forceDirectFileWork: true } : {}),
@@ -781,8 +783,8 @@ interface MlxSessionDeps {
   /** Volatile band seeded as a frozen system message after messages[0] (flag ON only). */
   volatileContext?: string;
   priorMessages: Array<
-    | { role: 'user' | 'assistant'; content: string; images?: string[] }
-    | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[] }
+    | { role: 'user' | 'assistant'; content: string; images?: string[]; reasoning?: string }
+    | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[]; reasoning?: string }
     | { role: 'tool'; content: string; toolCallId: string }
   >;
   bridges: ToolExecutor;
@@ -816,8 +818,8 @@ interface MlxSessionDeps {
    * opens nothing when the request turns thinking off.
    */
   templateOpensReasoning?: TemplateReasoningOpen;
-  /** The model writes Inkling's message format; see {@link InklingMessageStream}. */
-  inklingMessages?: boolean;
+  /** The model's own reply format, rewritten as it streams; see message-format.ts. */
+  messageFormat?: MlxMessageFormat;
   /** Active craftbook step — passed to anti-spin abort messages. */
   activeCraftbookStep?: NonNullable<SessionOpts['activeCraftbookStep']>;
   /**
@@ -944,6 +946,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       this.messages.push({ role: 'system', content: deps.volatileContext });
     }
     for (const m of deps.priorMessages) {
+      const replayedReasoning =
+        m.role === 'assistant' && m.reasoning && replaysReasoning(deps.tuning)
+          ? { reasoning_content: m.reasoning }
+          : {};
       if (m.role === 'tool') {
         this.messages.push({
           role: 'tool',
@@ -961,6 +967,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             type: 'function' as const,
             function: { name: tc.name, arguments: tc.arguments },
           })),
+          ...replayedReasoning,
         });
         continue;
       }
@@ -973,6 +980,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         role: m.role,
         content: m.content,
         ...(m.role === 'user' && m.images?.length ? { images: m.images } : {}),
+        ...replayedReasoning,
       });
     }
   }
@@ -982,7 +990,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   }
 
   getWireTranscript(): WireTranscriptEntry[] | undefined {
-    return mlxWireTranscript(this.messages);
+    return wireTranscriptOf(this.messages);
   }
 
   getToolSurface(): ToolSurfaceSize | undefined {
@@ -997,6 +1005,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     let total = 0;
     for (const m of this.messages) {
       if (typeof m.content === 'string') total += m.content.length;
+      total += m.reasoning_content?.length ?? 0;
       // The sidecar bounds images to 1024px. Reserve patch tokens without
       // counting base64 bytes as language tokens or treating pixels as free.
       total += (m.images?.length ?? 0) * MLX_IMAGE_RESERVED_CHARS;
@@ -1410,10 +1419,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     let repairReadCalls = 0;
     const repairReadPaths: string[] = [];
     const requiredInputReads: RequiredInput[] = [];
-    const requiredInputs = [
-      ...(this.deps.activeCraftbookStep?.requiredInputs ?? []),
-      ...promptReadInputs(prompt),
-    ];
+    const requiredInputs = turnRequiredInputs(
+      this.deps.activeCraftbookStep?.requiredInputs,
+      prompt,
+      opts?.fileTurnIntent,
+    );
     let requiredInputHoldLogged = false;
     let repairFailedMutations = 0;
     let repairMutationSucceeded = false;
@@ -1429,6 +1439,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // chat, and re-trying the same wrong shape forever. See the
     // tracker's docstring for the threshold rationale.
     const writeRecovery = new ConstrainedWriteRecovery();
+    const fileWrites = new FileWriteOutcomes();
     const failureTracker = new ToolFailureTracker({
       surgicalEditsAvailable,
       delegationAvailable,
@@ -1689,7 +1700,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               rewrite || repairFailedMutations >= 2 || this.turnPolicy.count('noProgress') >= 2,
             prerequisiteReadsPending: remainingReadPaths.length > 0,
           });
-          applyConstrainedTurnShape(body);
+          applyConstrainedTurnShape(
+            body,
+            remainingReadPaths.length > 0
+              ? null
+              : keepFileTurnThinking(body, this.deps.tuning, 'max_thinking_tokens'),
+          );
         }
         if (immediateFileWriteTurn) {
           if (
@@ -1698,7 +1714,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           ) {
             userMsg.content += IMMEDIATE_FILE_WRITE_PROMPT_SUFFIX;
           }
-          const shaped = applyConstrainedTurnShape(body);
+          const keptThinking = keepFileTurnThinking(body, this.deps.tuning, 'max_thinking_tokens');
+          const shaped = applyConstrainedTurnShape(body, keptThinking);
           // Narrow to write_file alone, matching llama-cpp. Without this the
           // model keeps the full roster on a turn whose only acceptable move
           // is the write, and wanders back into reads and delegation.
@@ -1711,7 +1728,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // for. llama-cpp has downgraded depth here for a while; MLX did not,
           // which is the whole of the measured engine divergence.
           log.debug(
-            `turn#${seq}.${turn} immediate-write mode: write_file-only surface (${narrowed.length} tool), thinking disabled${
+            `turn#${seq}.${turn} immediate-write mode: write_file-only surface (${narrowed.length} tool), ${
+              keptThinking === null ? 'thinking disabled' : `thinking budget ${keptThinking}`
+            }${
               shaped.reasoningDepthDowngraded.length > 0
                 ? `, reasoning depth -> low (${shaped.reasoningDepthDowngraded.join(', ')})`
                 : ''
@@ -2052,7 +2071,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // here, after every in-iteration edit — the immediate-write suffix
         // lands on the user message late.
         if (this.deps.onWireTranscript) {
-          const transcript = mlxWireTranscript(messages);
+          const transcript = wireTranscriptOf(messages);
           if (transcript) this.deps.onWireTranscript(transcript);
         }
         if (debugOn) {
@@ -2234,9 +2253,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // version is just noise). Streaming-safe: holds back fragments
         // that could be a partial marker prefix until disambiguated.
         const stripper = new LeakyToolCallStripper();
-        // Inkling's message format, rewritten ahead of the stripper into the
+        // The model's own message format, rewritten ahead of the stripper into the
         // `<think>` and `<|tool_call|>` shapes everything below already reads.
-        const inkling = this.deps.inklingMessages ? new InklingMessageStream() : undefined;
+        const messageFormat = this.deps.messageFormat;
+        const translator = messageFormat ? createMessageStream(messageFormat) : undefined;
         // MLX inlines chain-of-thought in the same content deltas as the
         // reply; only the end-of-turn `extractReasoningWithProfile` pass below
         // separates them. Everything reading live deltas — the chat bubble and
@@ -2247,7 +2267,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           opensInReasoning,
           // The translated thinking must never stream as the reply, whatever
           // the catalog says about the model's reasoning format.
-          enabled: inkling !== undefined || this.deps.profile?.style.reasoningFormat !== 'none',
+          enabled: translator !== undefined || this.deps.profile?.style.reasoningFormat !== 'none',
         });
         // Throttle live phase emissions during generation so we don't
         // saturate the SSE fanout with one phase event per token —
@@ -2367,7 +2387,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               // still tick the engine pill correctly even when the
               // visible output is empty.
               const safeContent = stripper.push(
-                inkling ? inkling.push(delta!.content!) : delta!.content!,
+                translator ? translator.push(delta!.content!) : delta!.content!,
               );
               if (safeContent.length > 0) turnContent += safeContent;
               {
@@ -2660,7 +2680,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // a half-marker into the saved transcript.
         // The translator drains first: a tool call it emits without a closer
         // is what the stripper records as cut off at end of stream.
-        const tail = (inkling ? stripper.push(inkling.flush()) : '') + stripper.flush();
+        const tail = (translator ? stripper.push(translator.flush()) : '') + stripper.flush();
         if (tail.length > 0) {
           turnContent += tail;
           this.emitSplit(reasoningSplit.push(tail));
@@ -2805,6 +2825,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           bareInvokeRepaired,
         } = salvaged;
         const rawTurnContentBeforeReasoning = turnContent;
+        let replayedReasoning: { reasoning_content?: string } = {};
 
         // Reasoning-tag extraction applies regardless of which (if any)
         // salvage path fired. Qwen 3.5/3.6 leak `<think>…</think>`
@@ -2819,6 +2840,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             this.deps.profile,
           );
           turnContent = split.visible;
+          if (split.reasoning && replaysReasoning(this.deps.tuning)) {
+            replayedReasoning = { reasoning_content: split.reasoning };
+          }
           if (split.reasoning) {
             this.lastTurnReasoning =
               this.lastTurnReasoning.length > 0
@@ -2956,11 +2980,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         ) {
           capTruncationSteers++;
           const dropped = droppedTruncatedPayloadCalls[0]!;
-          const liveToolNames = new Set(
-            (Array.isArray(body.tools) ? (body.tools as ChatCompletionTool[]) : [])
-              .map((tool) => chatCompletionToolName(tool))
-              .filter((name): name is string => typeof name === 'string'),
-          );
           const requestMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : null;
           const steer = appendCapTruncationHintToRejectedWrite(
             `ERROR: \`${dropped.name}\` was not executed because the call was cut off at the per-turn output token cap before its payload finished.`,
@@ -2968,7 +2987,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             dropped.args,
             requestMaxTokens,
             {
-              availableToolNames: liveToolNames,
+              availableToolNames: requestToolNames(body),
               taskStep: this.deps.activeCraftbookStep !== undefined,
             },
           );
@@ -3024,6 +3043,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             role: 'assistant',
             content: turnContent || null,
             tool_calls: toolCalls,
+            ...replayedReasoning,
           });
           return fullText;
         }
@@ -3035,10 +3055,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // Annotating every Qwen/etc. turn with a warning trained users
         // to ignore them. Keep the console log for ops; drop the toast.
         if (repairedCalls.length > 0) {
-          // Inkling's calls always arrive this way; for it this is not a repair.
+          // A translated format's calls always arrive this way; for it this is not a repair.
           log.info(
-            `turn#${seq}.${turn} ${inkling ? 'read' : 'repaired'} ${repairedCalls.length} ` +
-              `${inkling ? 'Inkling' : 'malformed'} tool call(s): ${repairedCalls.map((c) => c.function.name).join(', ')}`,
+            `turn#${seq}.${turn} ${messageFormat ? 'read' : 'repaired'} ${repairedCalls.length} ` +
+              `${messageFormat ? MESSAGE_FORMAT_NAMES[messageFormat] : 'malformed'} tool call(s): ${repairedCalls.map((c) => c.function.name).join(', ')}`,
           );
         }
         if (proseRepaired.length > 0) {
@@ -3084,10 +3104,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         if (envelopeTruncated) {
           log.info(
             `turn#${seq}.${turn} truncated JSON-envelope tool call: ` +
-              `${envelopeTruncated.wanted ?? '<unknown>'}`,
+              `${envelopeTruncated.wanted}`,
           );
           this.emitWarning(
-            `The model's last tool call (\`${envelopeTruncated.wanted ?? 'unknown'}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
+            `The model's last tool call (\`${envelopeTruncated.wanted}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
           );
         } else if (toolCalls.length === 0 && turnContent.length > 0) {
           // Prose-shaped truncation — `name(args` with no closing paren.
@@ -3134,7 +3154,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               // an internal recovery, the next loop iteration produces
               // the real tool call, the user sees a clean tool widget. The
               // nudge now names valid tools + flags param-as-function slips.
-              this.messages.push({ role: 'assistant', content: turnContent });
+              this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
               this.messages.push({
                 role: 'user',
                 content: buildUnknownToolNudge(
@@ -3197,7 +3217,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 `Model attempted a tool call with malformed syntax — asking it to retry (${malformedRetries}/${MAX_MALFORMED_RETRIES}).`,
               );
             }
-            this.messages.push({ role: 'assistant', content: turnContent });
+            this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
             this.messages.push({
               role: 'user',
               content: `[system] Your previous response contained a malformed tool-call marker — the syntax didn't match the structured tool-call format the runtime can parse. ${detail} Please retry the tool invocation using the standard structured tool-call format (do not write the literal <|tool_call|> tokens as text — emit a real function call via the tools mechanism). Your available tools are: ${formatToolMenu(knownToolNames)}.`,
@@ -3250,6 +3270,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           toolCalls.length === 0 &&
           fileTurnPlan.kind !== 'ordinary' &&
           !repairMutationSucceeded &&
+          !fileWrites.anyLanded &&
           !askedQuestionThisTurn
         ) {
           const noMutationNudges = this.turnPolicy.requireProgressRetry();
@@ -3258,7 +3279,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 remainingPaths: remainingReadPaths,
                 noProgressNudges: noMutationNudges,
               })
-            : immediateFileWriteTurn
+            : fileTurnPlan.kind === 'create-file'
               ? buildImmediateFileWriteNoMutationNudge({
                   targetPath: opts?.fileTurnIntent?.path ?? fileRepairTargetPath(prompt),
                   noMutationNudges,
@@ -3284,7 +3305,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             // being corrected, but do not leak it into the eventual visible
             // reply when the retry succeeds.
             if (turnContent.length > 0) {
-              this.messages.push({ role: 'assistant', content: turnContent });
+              this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
               fullText = fullText.slice(0, -turnContent.length);
             }
             this.messages.push({
@@ -3298,7 +3319,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           );
         }
         if (toolCalls.length === 0) {
-          this.messages.push({ role: 'assistant', content: turnContent });
+          this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
           if (finishReason === 'length') {
             this.lastTurnCutOff = true;
             this.emitWarning(
@@ -3342,6 +3363,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           role: 'assistant',
           content: turnContent || null,
           tool_calls: toolCalls,
+          ...replayedReasoning,
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         const asyncHandoffRecipients: (string | undefined)[] = [];
@@ -3440,7 +3462,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                     : opts.fileTurnIntent.path,
                 ))
           ) {
-            output = 'ERROR: This mutation must use the requested output path.';
+            output = otherPathRefusedOutput(
+              opts.fileTurnIntent.kind === 'repair-file'
+                ? (opts.fileTurnIntent.mutationPath ?? opts.fileTurnIntent.path)
+                : opts.fileTurnIntent.path,
+              args.path,
+              fileWrites.anyLanded || repairMutationSucceeded,
+            );
           } else if (
             fileRepairTurn &&
             remainingReadPaths.length &&
@@ -3527,16 +3555,29 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             if (isSuccessfulAsyncHandoff(call.function.name, output)) {
               asyncHandoffRecipients.push(asyncHandoffRecipient(output));
             }
+            const landed = !output.startsWith('ERROR:');
+            // A turn still held for its inputs may write first. That write
+            // counts, or the turn is told nothing changed.
+            if (
+              landed &&
+              fileTurnPlan.kind === 'create-file' &&
+              FILE_REPAIR_MUTATION_TOOLS.has(call.function.name) &&
+              typeof args.path === 'string'
+            ) {
+              fileWrites.record(args.path, true);
+            }
             if (
               (immediateFileWriteTurn || writeContinuationActive) &&
-              (call.function.name === 'write_file' || call.function.name === 'append_to_file') &&
-              !output.startsWith('ERROR:')
+              (call.function.name === 'write_file' || call.function.name === 'append_to_file')
             ) {
-              if (typeof args.path === 'string') immediateFileWritePaths.push(args.path);
+              if (typeof args.path === 'string') {
+                fileWrites.record(args.path, landed);
+                if (landed) immediateFileWritePaths.push(args.path);
+              }
               // If this write was itself truncated, the file still isn't
               // complete — flag it so the bail block loops a continuation
               // instead of declaring the file done.
-              if (truncatedCallIds.has(call.id)) immediateWriteTruncated = true;
+              if (landed && truncatedCallIds.has(call.id)) immediateWriteTruncated = true;
             }
             // Successful start_project / start_job → arm the
             // per-turn macro guard so subsequent variants get
@@ -3565,6 +3606,29 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               const bytes = typeof args.content === 'string' ? args.content.length : 0;
               log.info(
                 `turn#${seq} auto-continuation hint appended to tool=${call.function.name} id=${call.id} path=${path} bytes=${bytes}`,
+              );
+            } else if (output.startsWith('ERROR:')) {
+              // Refused because it was cut off, by the token cap or the length
+              // guard. Without this the refusal only said "send the complete
+              // file", so the model wrote the same long page again: Nemotron
+              // Cascade 3 spent 12 minutes on four identical 32,000-character
+              // tries (2026-12-23). llama.cpp steers the same case.
+              const cutAt =
+                finishReason === 'length' && typeof body.max_tokens === 'number'
+                  ? body.max_tokens
+                  : null;
+              output = appendCapTruncationHintToRejectedWrite(
+                output,
+                call.function.name,
+                args,
+                cutAt,
+                {
+                  availableToolNames: requestToolNames(body),
+                  taskStep: this.deps.activeCraftbookStep !== undefined,
+                },
+              );
+              log.info(
+                `turn#${seq}.${turn} cut-off ${call.function.name} refused — incremental-edit steer appended id=${call.id} max_tokens=${cutAt ?? 'length guard'}`,
               );
             }
           }
@@ -3729,7 +3793,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             );
             continue;
           }
-          const closingText = immediateFileWriteClosing(immediateFileWritePaths);
+          if (fileWrites.missing.length > 0 && this.turnPolicy.retry('refusedWrites')) {
+            log.info(
+              `turn#${seq} immediate-write: keeping the turn open for refused files paths=${fileWrites.missing.join(',')}`,
+            );
+            continue;
+          }
+          const closingText = fileWrites.closing();
           this.messages.push({ role: 'assistant', content: closingText });
           this.lastTurnBail = 'immediate-write';
           fullText = closingText;

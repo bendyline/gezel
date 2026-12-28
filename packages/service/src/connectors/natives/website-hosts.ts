@@ -12,6 +12,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { KeyedLock } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { readJsonToUpdate } from '../../fs/state-file.js';
 
 export const HOSTS_FILE = 'hosts.json';
 /** Hosts one connection remembers, at most. */
@@ -32,16 +33,24 @@ function canonicalHost(raw: unknown): string | null {
   return host.length <= 253 && HOST_SHAPE.test(host) ? host : null;
 }
 
+function hostsFrom(value: unknown): string[] {
+  const file = value as Partial<HostsFile> | null;
+  if (file?.version !== 1 || !Array.isArray(file.hosts)) throw new Error('expected a host list');
+  return [...new Set(file.hosts.map(canonicalHost).filter((h): h is string => h !== null))];
+}
+
+/** The hosts on file. A list that cannot be read allows none. */
 export async function readConnectionHosts(stateDir: string): Promise<string[]> {
   try {
-    const raw = JSON.parse(
-      await readFile(join(stateDir, HOSTS_FILE), 'utf8'),
-    ) as Partial<HostsFile>;
-    if (raw?.version !== 1 || !Array.isArray(raw.hosts)) return [];
-    return [...new Set(raw.hosts.map(canonicalHost).filter((h): h is string => h !== null))];
+    return hostsFrom(JSON.parse(await readFile(join(stateDir, HOSTS_FILE), 'utf8')));
   } catch {
     return [];
   }
+}
+
+/** The same for a change, which writes the whole list back: throws when it would not open. */
+async function readHostsToUpdate(stateDir: string): Promise<string[]> {
+  return (await readJsonToUpdate(join(stateDir, HOSTS_FILE), hostsFrom)) ?? [];
 }
 
 async function write(stateDir: string, hosts: string[]): Promise<void> {
@@ -56,7 +65,7 @@ export async function addConnectionHosts(
   learned: readonly string[],
 ): Promise<string[]> {
   return locks.run(stateDir, async () => {
-    const hosts = await readConnectionHosts(stateDir);
+    const hosts = await readHostsToUpdate(stateDir);
     const known = new Set(hosts);
     for (const raw of learned) {
       if (known.size >= MAX_CONNECTION_HOSTS) break;
@@ -73,7 +82,7 @@ export async function addConnectionHosts(
 /** Take one host off the list. */
 export async function removeConnectionHost(stateDir: string, host: string): Promise<string[]> {
   return locks.run(stateDir, async () => {
-    const hosts = await readConnectionHosts(stateDir);
+    const hosts = await readHostsToUpdate(stateDir);
     const target = canonicalHost(host);
     const next = hosts.filter((h) => h !== target);
     if (next.length !== hosts.length) await write(stateDir, next);

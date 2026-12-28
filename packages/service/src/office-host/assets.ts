@@ -21,13 +21,11 @@ function moduleDir(): string {
 export function resolveOfficeDir(opts: {
   officeDir?: string;
   uiDir?: string;
-  env?: NodeJS.ProcessEnv;
 }): string | undefined {
-  const env = opts.env ?? process.env;
   const here = moduleDir();
   const candidates = [
     opts.officeDir,
-    env.GEZEL_OFFICE_DIR,
+    process.env.GEZEL_OFFICE_DIR,
     opts.uiDir ? join(dirname(opts.uiDir), 'office') : undefined,
     resolve(here, 'office'),
     resolve(here, '../office'),
@@ -41,15 +39,11 @@ export function resolveOfficeDir(opts: {
 }
 
 export function resolveLibreOfficeOxt(opts: {
-  oxtPath?: string;
   uiDir?: string;
-  env?: NodeJS.ProcessEnv;
 }): string | undefined {
-  const env = opts.env ?? process.env;
   const here = moduleDir();
   const candidates = [
-    opts.oxtPath,
-    env.GEZEL_LIBREOFFICE_OXT,
+    process.env.GEZEL_LIBREOFFICE_OXT,
     opts.uiDir ? join(dirname(opts.uiDir), 'libreoffice', OXT_NAME) : undefined,
     resolve(here, 'libreoffice', OXT_NAME),
     resolve(here, '../libreoffice', OXT_NAME),

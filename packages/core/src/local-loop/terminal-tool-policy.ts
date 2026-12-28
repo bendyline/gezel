@@ -1,4 +1,4 @@
-import { scriptRunOutputFromText } from '../tools/results.js';
+import { TURN_CLOSING_MAX_CHARS, clipAtWord, scriptRunOutputFromText } from '../tools/results.js';
 import { canonicalToolName } from '../tools/tool-names.js';
 import type { ActiveCraftbookStep, TerminalToolPolicy } from './provider-contract.js';
 
@@ -26,8 +26,7 @@ function normalizePath(path: string): string {
 
 function compactClosing(text: string, fallback: string, maxChars: number): string {
   const compact = (text.trim() || fallback).replace(/\s+/g, ' ');
-  const max = Math.max(1, maxChars);
-  return compact.length > max ? `${compact.slice(0, max - 1).trimEnd()}…` : compact;
+  return clipAtWord(compact, Math.max(1, maxChars));
 }
 
 /**
@@ -46,7 +45,7 @@ export function terminalToolClosingText(
     // Only the first paragraph is for a person; the rest (refs, the active
     // step, handoff instructions) is for the model and read like a log.
     const firstParagraph = output.trim().split(/\n\s*\n/)[0] ?? '';
-    return compactClosing(firstParagraph, 'Step completed and handed off.', 280);
+    return compactClosing(firstParagraph, 'Step completed and handed off.', TURN_CLOSING_MAX_CHARS);
   }
   if (!policy?.toolNames.includes(toolName)) return null;
   if (policy.onlyWhenArgEquals) {

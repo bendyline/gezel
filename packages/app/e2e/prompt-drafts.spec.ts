@@ -12,7 +12,7 @@ import { type ElectronApplication, type Page, expect, test } from '@playwright/t
 import { _electron as electron } from 'playwright';
 import { waitForAppReady } from './helpers/app-ready.js';
 import { closeApp } from './helpers/close-app.js';
-import { openGreetingTab } from './helpers/greeting.js';
+import { openChatTab } from './helpers/greeting.js';
 import { buildLaunchEnv } from './helpers/launch-env.js';
 
 const _dirname = dirname(fileURLToPath(import.meta.url));
@@ -22,8 +22,8 @@ let gezelHome: string;
 
 test.beforeAll(async () => {
   gezelHome = await mkdtemp(join(tmpdir(), 'gezel-prompt-drafts-e2e-'));
-  // A morning review opens its own tab and expands the band over the chat,
-  // racing the click that returns to it. This spec needs only the composer.
+  // A morning review opens its own tab, racing the click that opens the chat.
+  // This spec needs only the composer.
   await writeFile(
     join(gezelHome, 'config.json'),
     JSON.stringify({ nightShift: { enabled: false } }),
@@ -50,10 +50,7 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const home = page.getByTestId('sidebar-meester');
   await expect(home).toBeVisible({ timeout: 20_000 });
   await home.click();
-  await openGreetingTab(page);
-  await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
-  const conversation = page.getByRole('region', { name: 'Meester chat', exact: true });
-  await expect(conversation).not.toHaveAttribute('inert');
+  await openChatTab(page);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible({
     timeout: 20_000,
   });

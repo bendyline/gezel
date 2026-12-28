@@ -732,6 +732,59 @@ describe('EvidenceLedger', () => {
     ).toBe('reject');
   });
 
+  it('holds an edit to the evidence, and takes what it replaces as given', () => {
+    const ledger = strictLedger();
+    ledger.beginTurn('');
+    ledger.labelToolResult('read_file', { path: 'data/oct.csv' }, 'total,48200');
+    const edit = {
+      path: 'tasks/3/report.md',
+      find: 'October came to 46,900, up from 41,250.',
+      replace: 'October came to 48,200, up from 41,250.',
+    };
+    expect(ledger.checkProseFileEdit('replace_in_artifact', edit)).toBeNull();
+    const refused = ledger.checkProseFileEdit('replace_in_artifact', {
+      ...edit,
+      replace: 'October came to 51,730.',
+    });
+    expect(refused?.kind === 'reject' && refused.error).toContain('"51730"');
+    expect(
+      ledger.checkProseFileEdit('replace_in_file', { ...edit, path: 'src/total.ts' }),
+    ).toBeNull();
+    expect(
+      ledger.hooks().checkWrite('replace_in_file', { ...edit, replace: 'It came to 77,410.' })
+        ?.kind,
+    ).toBe('reject');
+  });
+
+  it("writes an edit's own numbers out beside the claim, and keeps the ones the file lists", () => {
+    const ledger = strictLedger();
+    ledger.beginTurn('How did we do in October?');
+    ledger.labelToolResult('read_file', { path: 'data/oct.csv' }, 'total,48200');
+    ledger.labelToolResult(
+      'calculate',
+      { code: "readCsv('data/oct.csv').length + readCsv('data/sep.csv').length" },
+      '612\n\nWorked out from: data/oct.csv, data/sep.csv',
+    );
+    const edit = {
+      path: 'tasks/3/report.md',
+      find: 'Next steps',
+      replace: 'October came to 48,200 [1] over 612 orders [2].',
+    };
+    // Nobody has said what the file's own numbers mean.
+    expect(ledger.checkProseFileEdit('replace_in_artifact', edit)).toBeNull();
+    ledger.checkProseFileWrite('write_artifact', {
+      path: edit.path,
+      content: 'October came to 48,200 [1].\n\nNext steps',
+    });
+    expect(ledger.checkProseFileEdit('replace_in_artifact', edit)).toEqual({
+      kind: 'allow',
+      args: {
+        ...edit,
+        replace: 'October came to 48,200 [1] over 612 orders (source: data/oct.csv; data/sep.csv).',
+      },
+    });
+  });
+
   it('writes out the numbers a file with its own source list does not define', () => {
     const ledger = strictLedger();
     ledger.beginTurn('');
@@ -893,6 +946,32 @@ describe('a calculated number', () => {
     ledger.labelToolResult('query_table', { sql }, result);
     const g = ledger.grounding('Sunday brought in 4,182.50 [1].');
     expect(g?.problems.map((p) => p.missing)).toEqual([['4182.50']]);
+  });
+
+  it('is checked against the calculation that worked it out, which the reply keeps', () => {
+    const ledger = strictLedger();
+    ledger.beginTurn('How did we do in October?');
+    const code = "readCsv('data/oct.csv').reduce((sum, row) => sum + row.amount, 0)";
+    const text = '48200\n\nWorked out from: data/oct.csv';
+    const label = ledger.labelToolResult('calculate', { code }, text);
+    expect(label).toContain('[1]');
+    expect(label).toContain('Worked out from data/oct.csv');
+    const g = ledger.grounding('October came to 48,200 [1].');
+    expect(g?.problems).toEqual([]);
+    expect(g?.evidence[0]).toMatchObject({ tool: 'calculate', ref: 'data/oct.csv', query: code });
+  });
+
+  it('is not proved by code that only prints it', () => {
+    const ledger = strictLedger();
+    ledger.beginTurn('How did we do in October?');
+    expect(ledger.labelToolResult('calculate', { code: 'console.log(48200)' }, '48200')).toBeNull();
+    expect(ledger.size).toBe(0);
+    const code = "console.log(48200); readCsv('data/oct.csv').length";
+    const text = '48200\n31\n\nWorked out from: data/oct.csv';
+    expect(ledger.labelToolResult('calculate', { code }, text)).toContain('[1]');
+    const g = ledger.grounding('October came to 48,200 [1].');
+    expect(g?.problems.map((p) => p.missing)).toEqual([['48200']]);
+    expect(g?.evidence[0]?.excerpt).toBe(text);
   });
 
   it('names the tables a query reads', () => {

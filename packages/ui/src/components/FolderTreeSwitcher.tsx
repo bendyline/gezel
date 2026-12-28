@@ -89,7 +89,6 @@ export function FolderTreeSwitcher({
 
   return (
     <div className="folder-tree-switcher" ref={containerRef}>
-      <span className="folder-tree-label">Folder:</span>
       <button
         type="button"
         className="folder-tree-trigger"

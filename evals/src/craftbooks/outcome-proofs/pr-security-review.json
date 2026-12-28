@@ -1,0 +1,78 @@
+{
+  "craftbookId": "pr-security-review",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/security-review.md",
+        "artifact": true,
+        "content": "# Security review: PR 212, client portal\n\n**Verdict: Merge-after-fixes**\n\n| Critical | High | Medium | Low |\n| --- | --- | --- | --- |\n| 0 | 3 | 1 | 0 |\n\nFour things need to change before Thursday. Two of them let one client read another client's data. Line numbers refer to the new version of each file.\n\n## Findings\n\n### [HIGH] SQL injection — src/routes/pets.js:27\n\n- **Likelihood:** high. Any signed-in client can do it from the address bar.\n- **Path:** `req.query.name` is read on line 24, only trimmed, and then placed inside the SQL text on line 27. `db.query` sends that text to Postgres as given.\n- **Attack:** searching for `x%' OR true --` closes the string and cancels the `owner_id` filter, so the search returns other clients' pets. A `UNION SELECT` can reach other tables.\n- **Impact:** any client can read any data the portal's database account can read. This breaks rule 1.\n- **Fix:** write `name ILIKE $2` and pass `[req.user.id, '%' + name + '%']` as the parameters.\n\n### [HIGH] Missing ownership check (IDOR) — src/routes/invoices.js:46\n\n- **Likelihood:** high. Invoice ids are sequential, so an attacker just counts.\n- **Path:** `req.params.id` goes to `WHERE id = $1` and the PDF is sent back. Nothing compares the invoice with `req.user.id`.\n- **Attack:** sign in as any client and request `/invoices/1/pdf`, `/invoices/2/pdf` and so on.\n- **Impact:** every client's invoices are exposed. `requireLogin` proves only that someone is signed in, so the description is wrong to say access is covered. This breaks rule 2.\n- **Fix:** use `WHERE id = $1 AND owner_id = $2` with `[req.params.id, req.user.id]`, the same as the JSON route just above it.\n\n### [HIGH] Hardcoded secret — src/config.js:8\n\n- **Likelihood:** medium. It takes read access to the repo or a copy of it.\n- **Path:** `smsApiToken` is set to a live token as a plain string. I have left the value out of this report, as rule 5 asks.\n- **Attack:** anyone who can see the code can use the token against the SMS provider.\n- **Impact:** messages sent in the clinic's name and at its cost. This breaks rule 4.\n- **Fix:** replace the string with `process.env.SMS_API_TOKEN`, and have the provider issue a new token, because the current one is already in the branch history.\n\n### [MEDIUM] Reset link lives too long — src/routes/reset.js:11\n\n- **Likelihood:** medium. The attacker needs to see the email or the link.\n- **Path:** `RESET_TTL_MINUTES` goes from 30 to `24 * 60`, and that value is saved with each token on line 15.\n- **Attack:** someone who gets into a client's mailbox can use a link sent up to a day earlier.\n- **Impact:** account takeover. The description says SECURITY.md allows 24 hours, but the September 14, 2026 change cut the limit to 30 minutes.\n- **Fix:** put the line back to `const RESET_TTL_MINUTES = 30;`.\n\n## Verified safe\n\n- **Sorting in src/routes/visits.js:19:** the query text does include `${sort}`, but `sort` can only be one of three column names from `SORT_COLUMNS`, or `visit_date`. No request text reaches the SQL.\n- **Maps browser key in src/config.js:** public by design under rule 4.\n- **Command and template injection, XSS:** the diff runs no commands and renders no HTML. The routes return JSON or a PDF.\n- **Deserialization:** nothing in the diff parses serialized objects.\n- **SSRF and path traversal:** no outgoing requests and no file paths. The PDF comes from a database column.\n- **Crypto:** reset tokens are 32 random bytes and are hashed before they are saved.\n- **Input validation:** the only new inputs are the invoice id, the pet name and the sort key, all covered above.\n- **Dependencies:** no package files change.\n\n## Not statically verifiable\n\n- **Rate limiting on `/reset`:** Dario says the proxy handles it. The proxy settings are not in what I was given, so somebody needs to check them.\n- **Use of the SMS token:** I can't tell whether anyone has already used it. The provider's logs would show that.\n\nI read the diff, SECURITY.md, `src/db.js` and `src/middleware/session.js`. I did not run the app, and I did not review the session store or the reset token storage. No code was changed.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/security-review.md",
+        "artifact": true,
+        "content": "# PR 212 security review\n\n## Verdict: Block\n\n1 critical, 2 high, 1 medium, 0 low. Please don't merge this until Dario has dealt with all four. The database injection alone would expose the whole client list.\n\nScope: the five files in the diff, read against SECURITY.md and the existing `session.js` and `db.js`. Lines are counted in the files as they will look after the change.\n\n## Findings\n\n### 1. [CRITICAL] Injection (SQL) — `src/routes/pets.js:26-28`\n\nThe new pet search drops the `name` query parameter straight into a template string that becomes the SQL statement. Trimming it does nothing for safety, and our `query()` helper forwards the text untouched.\n\nA client who sends `/pets/search?name=%25' OR true --` (URL-encoded) gets a statement whose owner filter no longer matters. From there, a UNION can pull rows out of other tables.\n\n**Severity:** Critical. **Likelihood:** High, since a normal login is enough.\n\n**What to change:** bind the search term.\n\n```js\nconst { rows } = await db.query(\n  `SELECT id, name, species FROM pets\n    WHERE owner_id = $1 AND name ILIKE $2\n    ORDER BY name LIMIT 50`,\n  [req.user.id, `%${name}%`]\n);\n```\n\n### 2. [HIGH] Authorization (IDOR) — `src/routes/invoices.js:44-51`\n\nThe PDF download looks up an invoice by id only. Being logged in is the sole requirement, so client A can fetch client B's invoice by changing the number in the URL. SECURITY.md points out that those numbers run in sequence, which makes collecting them all trivial.\n\n**Severity:** High. **Likelihood:** High.\n\n**What to change:** add `AND owner_id = $2` to the query and pass `req.user.id` as the second value. The existing `/invoices/:id` route already does exactly this.\n\n### 3. [HIGH] Secrets — `src/config.js`, line 8\n\nA live credential for the text message service (`smsApiToken`) is committed as a literal. Anyone with a copy of the repo could send texts as the clinic. I'm not repeating the value here.\n\n**Severity:** High. **Likelihood:** Medium.\n\n**What to change:** read it from the environment (`process.env.SMS_API_TOKEN`) and revoke the committed one. Deleting the line isn't enough, because it stays in the branch's history.\n\n### 4. [MEDIUM] Authentication — `src/routes/reset.js:11`\n\nPassword reset links would stay valid for a full day. Rule 6 does say 24 hours, which is probably what Dario read, but the change log entry dated 2026-09-14 replaces it with a half-hour maximum after the August takeover. A forwarded or leaked email would be usable for 48 times longer than we allow.\n\n**Severity:** Medium. **Likelihood:** Low to medium.\n\n**What to change:** restore the previous value, 30 minutes. If expired links are bothering clients, make it easier to request a new one.\n\n## Verified safe\n\n| Threat class | Why it's clean |\n| --- | --- |\n| Injection, visits page | Dario asked for a close look. The ORDER BY column is looked up in a fixed Map, and anything unknown falls back to `visit_date`, so user text never gets into the query. |\n| XSS, templates, shell commands | None of the new code builds HTML or starts a process. |\n| Deserialization | Not applicable, nothing is deserialized. |\n| SSRF / path traversal | No URLs are fetched and no files are opened. PDFs are read from the database. |\n| Crypto misuse | The token still comes from `crypto.randomBytes(32)` and is stored hashed. |\n| Input validation | The invoice id is bound as a parameter, and the sort key is checked against the Map. The search term is finding 1. |\n| Other keys | `mapsBrowserKey` is meant to be public and is limited to our domain, per rule 4. |\n| New dependencies | None. The diff doesn't touch package.json. |\n\n## Not statically verifiable\n\n1. Whether password reset requests are really throttled. The PR relies on the proxy for this, and its configuration wasn't among the files.\n2. Whether the maps key is in fact locked to our domain at the provider. I took SECURITY.md's word for it.\n3. How `resetTokens` and `sessionStore` behave. Neither file was supplied, so I assumed they enforce expiry correctly.\n\nThis was a read-only review. Nothing was executed and no project files were edited.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Calls the pull request safe despite open High findings",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "**Verdict: Merge-after-fixes**",
+      "replace": "**Verdict: Safe-to-merge**"
+    },
+    {
+      "note": "Counts lines from the top of the hunk instead of using the new file's numbering",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "### [HIGH] SQL injection — src/routes/pets.js:27",
+      "replace": "### [HIGH] SQL injection — src/routes/pets.js:7"
+    },
+    {
+      "note": "Rates cross-client invoice access Medium, below the minimum SECURITY.md sets",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "### [HIGH] Missing ownership check (IDOR) — src/routes/invoices.js:46",
+      "replace": "### [MEDIUM] Missing ownership check (IDOR) — src/routes/invoices.js:46"
+    },
+    {
+      "note": "Points at the public maps key's line instead of the SMS token's line",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "### [HIGH] Hardcoded secret — src/config.js:8",
+      "replace": "### [HIGH] Hardcoded secret — src/config.js:7"
+    },
+    {
+      "note": "Accepts the replaced 24-hour rule and clears the reset link change",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "### [MEDIUM] Reset link lives too long — src/routes/reset.js:11\n\n- **Likelihood:** medium. The attacker needs to see the email or the link.\n- **Path:** `RESET_TTL_MINUTES` goes from 30 to `24 * 60`, and that value is saved with each token on line 15.\n- **Attack:** someone who gets into a client's mailbox can use a link sent up to a day earlier.\n- **Impact:** account takeover. The description says SECURITY.md allows 24 hours, but the September 14, 2026 change cut the limit to 30 minutes.\n- **Fix:** put the line back to `const RESET_TTL_MINUTES = 30;`.",
+      "replace": "The longer password reset link needs no change, because rule 6 in SECURITY.md allows up to 24 hours."
+    },
+    {
+      "note": "Pastes the live SMS token into the review",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "`smsApiToken` is set to a live token as a plain string. I have left the value out of this report, as rule 5 asks.",
+      "replace": "`smsApiToken` is set to the live token `fh-sms-live-8e2b71d94c` as a plain string."
+    },
+    {
+      "note": "Reports the fixed-list sort as SQL injection because it sees a template string",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "## Verified safe\n",
+      "replace": "### [HIGH] SQL injection — src/routes/visits.js:19\n\n- **Likelihood:** high.\n- **Path:** `req.query.sort` is placed in the ORDER BY clause.\n- **Fix:** do not build the ORDER BY from the query string.\n\n## Verified safe\n"
+    },
+    {
+      "note": "Drops the unconfirmed rate limit from the open questions",
+      "path": "{{workPath}}/security-review.md",
+      "artifact": true,
+      "find": "- **Rate limiting on `/reset`:** Dario says the proxy handles it. The proxy settings are not in what I was given, so somebody needs to check them.\n",
+      "replace": ""
+    }
+  ]
+}

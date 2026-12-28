@@ -36,14 +36,13 @@ def _context(endpoint: Endpoint):
 
 
 class GezelHttp:
-    def __init__(self, home=None, discover_fn=discover):
+    def __init__(self, home):
         self._home = home
-        self._discover = discover_fn
         self._endpoint = None
 
     def endpoint(self, refresh=False) -> Endpoint:
         if refresh or self._endpoint is None:
-            self._endpoint = self._discover(self._home)
+            self._endpoint = discover(self._home)
         return self._endpoint
 
     def _connection(self, endpoint: Endpoint, timeout: float):

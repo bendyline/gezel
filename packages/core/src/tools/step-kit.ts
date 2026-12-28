@@ -226,7 +226,29 @@ export const ARTIFACT_READ_TOOLS: readonly string[] = [
   'read_artifacts',
   'grep_artifact',
 ];
-const ARTIFACT_WRITE_TOOLS: readonly string[] = ['write_artifact'];
+export const ARTIFACT_WRITE_TOOLS: readonly string[] = ['write_artifact', 'replace_in_artifact'];
+
+/** Deliverables made of pixels or sound, where there is nothing to add up. */
+const MEDIA_KINDS: ReadonlySet<DeliverableKind> = new Set(['image-set', 'audio-file']);
+
+/**
+ * Tools that work something out and save nothing. A step that writes figures
+ * gets `calculate` whatever drawer it writes to: without it, month-close added
+ * its totals up in prose and got two of them wrong first, and a state machine
+ * step left three scratch scripts in the person's project because running code
+ * meant saving a file and nothing on its roster could delete one (2026-12-22).
+ */
+function calculationTools(
+  kind: DeliverableKind | null,
+  path: string | null,
+  consumes: ReadonlyArray<{ file: string }> = [],
+): string[] {
+  if (kind && MEDIA_KINDS.has(kind)) return [];
+  const usesSql = [path ?? '', ...consumes.map((input) => input.file)].some((file) =>
+    /\.sql$/i.test(file),
+  );
+  return usesSql ? ['calculate', 'run_sql'] : ['calculate'];
+}
 
 /**
  * The kit for a persisted step, or null when the step targets no file
@@ -252,7 +274,11 @@ export function stepToolKit(
     return {
       kind: 'markdown-doc',
       path: null,
-      tools: new Set([...WORKSPACE_READ_CORE, ...ARTIFACT_READ_TOOLS]),
+      tools: new Set([
+        ...WORKSPACE_READ_CORE,
+        ...ARTIFACT_READ_TOOLS,
+        ...calculationTools(null, null, step.consumes),
+      ]),
     };
   }
   if (!kind) return null;
@@ -260,6 +286,7 @@ export function stepToolKit(
   const media = outputMediaForStep(step);
   const tools = new Set<string>(WORKSPACE_READ_CORE);
   for (const t of ARTIFACT_READ_TOOLS) tools.add(t);
+  for (const t of calculationTools(kind, path, step.consumes)) tools.add(t);
   if (media.has('artifact')) {
     for (const t of ARTIFACT_WRITE_TOOLS) tools.add(t);
   }
@@ -290,6 +317,12 @@ export function gateRepairToolsForKind(
 ): ReadonlySet<string> {
   const base = new Set<string>(WORKSPACE_READ_CORE);
   for (const t of ARTIFACT_READ_TOOLS) base.add(t);
+  // Both, because the repaired path is not known here: the clamp only keeps
+  // what the session already had.
+  if (!kind || !MEDIA_KINDS.has(kind)) {
+    base.add('calculate');
+    base.add('run_sql');
+  }
   if (media?.has('artifact')) {
     for (const t of ARTIFACT_WRITE_TOOLS) base.add(t);
   }
@@ -350,6 +383,8 @@ export function capPriorityPrefixForKind(kind: DeliverableKind | null): readonly
     'read_files',
     'append_to_file',
     'replace_in_file',
+    'replace_in_artifact',
+    'calculate',
     'validate',
   ];
 }

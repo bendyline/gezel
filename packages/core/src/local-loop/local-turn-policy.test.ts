@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { salvageImmediateFileWriteArgs } from './immediate-write-salvage.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   UNATTENDED_TOOL_ROUNDS,
@@ -214,7 +215,27 @@ describe('missing repair target detection', () => {
     'read_file "tests/migrate.test.ts": ENOENT: no such file or directory',
     'read_file "tests/migrate.test.ts": 404',
   ])('treats a read that answers absence as a missing target: %s', (output) => {
-    expect(isMissingRepairTargetOutput('read_file', output)).toBe(true);
+    expect(isMissingRepairTargetOutput('read_file', `ERROR: ${output}`)).toBe(true);
+  });
+
+  it('does not take the text of a file for a failed read', () => {
+    const file = "12→  if (!user) throw new Error('User not found');\n13→  res.status(404);";
+    expect(isMissingRepairTargetOutput('read_file', file)).toBe(false);
+    expect(
+      isMissingRepairTargetOutput(
+        'read_files',
+        `Read 1/1 files\nOK src/api.js lines=12-13\n\n--- src/api.js (lines=12-13) ---\n${file}`,
+      ),
+    ).toBe(false);
+  });
+
+  it('sees one missing file in a batch read', () => {
+    expect(
+      isMissingRepairTargetOutput(
+        'read_files',
+        'Read 1/2 files\nOK src/api.js lines=1-9 complete\nERROR tests/migrate.test.ts [not_found] file not found in workspace',
+      ),
+    ).toBe(true);
   });
 
   it('recognizes the surgical-edit wording', () => {
@@ -305,5 +326,26 @@ describe('toolRoundLimit', () => {
     expect(toolRoundLimit(Number.POSITIVE_INFINITY)).toBe(LOCAL_TURN_LIMITS.iterations);
     expect(toolRoundLimit(1_000_000)).toBe(UNATTENDED_TOOL_ROUNDS);
     expect(toolRoundLimit(0)).toBe(1);
+  });
+});
+
+describe('FileWriteOutcomes', () => {
+  it('names what landed, and what never did', () => {
+    const writes = new FileWriteOutcomes();
+    writes.record('a.ts', true);
+    writes.record('b.ts', false);
+    writes.record('c.ts', false);
+    expect(writes.missing).toEqual(['b.ts', 'c.ts']);
+    writes.record('b.ts', true);
+    expect(writes.closing()).toBe(
+      'I wrote `a.ts`, `b.ts` to the workspace. I could not write `c.ts`.',
+    );
+  });
+
+  it('does not count a refused rewrite of a file that already landed as missing', () => {
+    const writes = new FileWriteOutcomes();
+    writes.record('a.ts', true);
+    writes.record('a.ts', false);
+    expect(writes.missing).toEqual([]);
   });
 });

@@ -514,7 +514,8 @@ export type AppToolHandlerResult =
       isError?: boolean;
       /**
        * `runTurn` only: end the turn after this result. With `text`, that is
-       * the turn's reply; without, the reply is what the model already said.
+       * the turn's reply, up to 2,000 characters (a longer one is cut);
+       * without, the reply is what the model already said.
        */
       endTurn?: boolean | { text: string };
     }
