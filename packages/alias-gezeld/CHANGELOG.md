@@ -1,3 +1,10 @@
+## gezeld [1.0.18](https://github.com/bendyline/gezel/compare/gezeld%401.0.17...gezeld%401.0.18) (2026-12-28)
+
+
+### Dependencies
+
+* **@bendyline/gezel-service:** upgraded to 1.3.15
+
 ## gezeld [1.0.17](https://github.com/bendyline/gezel/compare/gezeld%401.0.16...gezeld%401.0.17) (2026-12-28)
 
 
