@@ -145,6 +145,8 @@ function watchesFor(
   const under =
     'pathPrefix' in condition && condition.pathPrefix ? ` under ${condition.pathPrefix}` : '';
   switch (condition.kind) {
+    case 'opportunities':
+      return 'new discussions worth reviewing';
     case 'ask':
       return condition.question;
     case 'motion':

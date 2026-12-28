@@ -614,8 +614,10 @@ public final class MobileUiSmokeTest {
             // Send reads the composer's draft, which Squisq reports a task after the edit.
             await until(async () => (await api('/api/projects/' + %1$s + '/prompt-drafts')).drafts.some(item => item.title.includes('Say hello.')), 'editor change saved before Send');
             let streamed = '';
-            // Product turns stream llama.cpp's own chat chunks, not generate's plain deltas.
-            const listener = await plugin.addListener('chatChunk', event => { for (const chunk of event.chunks) streamed += JSON.parse(chunk).choices?.[0]?.delta?.content ?? ''; });
+            // A turn streams llama.cpp's own chat chunks, or generate's plain deltas when
+            // the device holds the model to a 4K window, so listen for both.
+            const chunkListener = await plugin.addListener('chatChunk', event => { for (const chunk of event.chunks) streamed += JSON.parse(chunk).choices?.[0]?.delta?.content ?? ''; });
+            const deltaListener = await plugin.addListener('chatDelta', event => { streamed += event.delta; });
             const phases = [];
             const phaseListener = await plugin.addListener('enginePhase', event => { if (phases.at(-1) !== event.phase) phases.push(event.phase); });
             try {
@@ -637,7 +639,7 @@ public final class MobileUiSmokeTest {
                 await until(() => document.body.textContent.includes(completed.answer.content), 'rendered shared chat response');
                 check(document.documentElement.scrollWidth <= innerWidth + 1, 'Project chat overflows');
                 return {sessionId:completed.session.id};
-            } finally { await listener.remove(); await phaseListener.remove(); }
+            } finally { await chunkListener.remove(); await deltaListener.remove(); await phaseListener.remove(); }
             """.formatted(JSONObject.quote(seeded.getString("projectId"))));
         snapshot("02-shared-native-chat");
         run("""

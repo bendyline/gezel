@@ -584,13 +584,13 @@ export function ChatComposer({
   const draftFreshThreadRef = useRef(false);
   const freshThreadRef = useRef(freshThread);
   freshThreadRef.current = freshThread;
-  // Tracks the length of the previous draft so we can detect "the
+  // Whether the previous draft was still unstarted, so we can detect "the
   // user just started typing a new draft" — the signal for the
   // terminal escape. Only the first transition out of an essentially-
-  // empty draft (≤ 2 chars: empty, or a lone `>`) is a candidate.
+  // empty draft (empty, or a lone `>`) is a candidate.
   // After that, the user is mid-composition and a `> ` later in the
   // text is just a blockquote.
-  const prevDraftLenRef = useRef(draftRef.current.length);
+  const prevDraftUnstartedRef = useRef(isUnstartedDraft(draftRef.current));
   // Render-triggering shadow of `draftRef.current.trim().length > 0`.
   // The ref alone never re-renders, and the mid-turn button row (Nudge /
   // Interrupt appear only when there's text) needs to react to typing.
@@ -704,7 +704,7 @@ export function ChatComposer({
     draftRef.current = merged;
     draftUpdateRef.current(merged);
     draftEditVersionRef.current += 1;
-    prevDraftLenRef.current = merged.length;
+    prevDraftUnstartedRef.current = isUnstartedDraft(merged);
     setDraftNonEmpty(merged.trim().length > 0);
     setPreviewTextNow(merged);
     setOpenCommandQuery(parseOpenChatQuery(merged));
@@ -739,7 +739,7 @@ export function ChatComposer({
     getText: () => draftRef.current,
     onLoaded: (markdown) => {
       draftRef.current = markdown;
-      prevDraftLenRef.current = markdown.length;
+      prevDraftUnstartedRef.current = isUnstartedDraft(markdown);
       // A load is a new edit generation: a send still in flight from the
       // previous draft must not clear the text that just arrived.
       draftEditVersionRef.current += 1;
@@ -1161,8 +1161,8 @@ export function ChatComposer({
   const promptAssistNoteEditRef = useRef<(text: string) => void>(() => {});
   const handleDraftChange = useCallback(
     (source: string) => {
-      const prevLen = prevDraftLenRef.current;
-      prevDraftLenRef.current = source.length;
+      const wasUnstarted = prevDraftUnstartedRef.current;
+      prevDraftUnstartedRef.current = isUnstartedDraft(source);
       const sourceChanged = draftRef.current !== source;
       const wasEmpty = !draftRef.current.trim();
       draftRef.current = source;
@@ -1186,7 +1186,7 @@ export function ChatComposer({
       // to the parent which will flip the compose surface into
       // terminal mode and seed the input with `seed`. We don't update
       // `mentioned` here — the ChatComposer is about to unmount.
-      if (onTerminalEscape && prevLen <= 2) {
+      if (onTerminalEscape && wasUnstarted) {
         const trimmed = source.trimStart();
         const m = trimmed.match(/^>\s+([^\n]*)/);
         if (m) {
@@ -1216,7 +1216,7 @@ export function ChatComposer({
       draftRef.current = text;
       draftUpdateRef.current(text);
       draftEditVersionRef.current += 1;
-      prevDraftLenRef.current = text.length;
+      prevDraftUnstartedRef.current = isUnstartedDraft(text);
       setDraftNonEmpty(text.trim().length > 0);
       setPreviewTextNow(text);
       setOpenCommandQuery(parseOpenChatQuery(text));
@@ -1233,7 +1233,7 @@ export function ChatComposer({
       draftRef.current = text;
       draftUpdateRef.current(text);
       draftEditVersionRef.current += 1;
-      prevDraftLenRef.current = text.length;
+      prevDraftUnstartedRef.current = isUnstartedDraft(text);
       setDraftNonEmpty(text.trim().length > 0);
       setPreviewTextNow(text);
       setOpenCommandQuery(parseOpenChatQuery(text));
@@ -1274,7 +1274,7 @@ export function ChatComposer({
       draftRef.current = merged;
       draftUpdateRef.current(merged);
       draftEditVersionRef.current += 1;
-      prevDraftLenRef.current = merged.length;
+      prevDraftUnstartedRef.current = isUnstartedDraft(merged);
       setDraftNonEmpty(true);
       setPreviewTextNow(merged);
       setOpenCommandQuery(parseOpenChatQuery(merged));
@@ -1319,7 +1319,7 @@ export function ChatComposer({
         return;
       }
       draftRef.current = '';
-      prevDraftLenRef.current = 0;
+      prevDraftUnstartedRef.current = true;
       setDraftNonEmpty(false);
       setPreviewTextNow('');
       // Cleared in the same batch as the text, not by the debounced preview
@@ -2600,6 +2600,15 @@ export function ChatComposer({
       )}
     </div>
   );
+}
+
+/**
+ * Whether a draft holds nothing yet, or only the `>` that begins the terminal
+ * escape. Judged by content, not length: the draft is Markdown, and Squisq
+ * writes a typed `>` as `\>` and a newline so that it stays text.
+ */
+function isUnstartedDraft(markdown: string): boolean {
+  return /^\s*(?:\\?>\s*)?$/.test(markdown);
 }
 
 function sameMentionTokens(a: MentionToken[], b: MentionToken[]): boolean {

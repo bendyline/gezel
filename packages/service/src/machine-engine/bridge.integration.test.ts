@@ -26,7 +26,10 @@ beforeAll(async () => {
   user = await startService({ home: userHome, role: 'user', machineEngineHome: machineHome });
   userBaseUrl = `${user.cert ? 'https' : 'http'}://127.0.0.1:${user.port}`;
   userFetch = user.cert ? createTrustingFetch({ cert: user.cert.certPem }) : fetch;
-}, 60_000);
+  // Each start sweeps for orphaned engines first, and on Windows that process
+  // query may take its full 30 s limit before the start goes on. A slow CI
+  // runner spent 46 s on the first start alone (2026-12-27).
+}, 180_000);
 
 afterAll(async () => {
   await user?.stop();

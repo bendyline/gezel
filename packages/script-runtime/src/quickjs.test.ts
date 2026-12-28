@@ -108,7 +108,7 @@ describe('QuickJS script execution', () => {
           const frame = params as { path: string; content: string };
           if (method === 'fs.write') files.set(frame.path, frame.content);
           else if (method === 'fs.read') {
-            if (!files.has(frame.path)) throw new Error('missing');
+            if (!files.has(frame.path)) throw new Error(`file not found: ${frame.path}`);
             return files.get(frame.path);
           } else throw new Error(`Unexpected method ${method}`);
         }),

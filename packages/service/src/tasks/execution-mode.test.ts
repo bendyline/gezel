@@ -1,7 +1,9 @@
 import {
   type CraftbookContract,
   type TaskCraftbook,
+  getLogLevel,
   getLogSink,
+  setLogLevel,
   setLogSink,
 } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
@@ -284,6 +286,9 @@ describe('applyExecutionMode under Efficiency mode', () => {
   it('warns about a contract that cannot be used, not about a plan that never had one', async () => {
     const levels: string[] = [];
     const previous = getLogSink();
+    const previousLevel = getLogLevel();
+    // CI runs at `warn`, which would drop the info line before the sink.
+    setLogLevel('info');
     setLogSink((record) => {
       if (record.line.includes(' runs stepwise: ')) levels.push(record.level);
     });
@@ -303,6 +308,7 @@ describe('applyExecutionMode under Efficiency mode', () => {
       await run({ ...CONTRACT, criteria: [] });
     } finally {
       setLogSink(previous);
+      setLogLevel(previousLevel);
     }
     expect(levels).toEqual(['info', 'warn']);
   });
