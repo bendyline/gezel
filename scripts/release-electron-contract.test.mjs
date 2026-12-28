@@ -237,6 +237,25 @@ test('Electron release configuration pins the audited packaging contracts', asyn
   }
   assert.match(jobs.release, /check-release-asset-sizes\.mjs release-assets\/\*/);
 
+  // The release action uploads everything at once and never retries, which cost
+  // v1.26362.118 its Windows x64 installer. It may only create the draft.
+  const draftStep = jobs.release.indexOf('- name: Create GitHub Release');
+  const uploadStep = jobs.release.indexOf('- name: Upload and verify the release assets');
+  assert.ok(draftStep > 0 && uploadStep > draftStep, 'assets upload after the draft exists');
+  const draft = jobs.release.slice(draftStep, uploadStep);
+  assert.match(draft, /^\s+draft: true$/m);
+  // Left to itself, GitHub compares with the newest release, often a native one.
+  assert.match(draft, /^\s+previous_tag: \$\{\{ steps\.previous\.outputs\.tag \}\}$/m);
+  assert.match(
+    jobs.release.slice(0, draftStep),
+    /id: previous\n[\s\S]*latest-app-release\.mjs --repo "\$GITHUB_REPOSITORY" --print-tag/,
+  );
+  assert.doesNotMatch(draft, /^\s+files:/m, 'the action must not upload the assets itself');
+  assert.match(
+    jobs.release.slice(uploadStep),
+    /node scripts\/upload-release-assets\.mjs --release-id "\$RELEASE_ID" release-assets$/m,
+  );
+
   // Distributed package metadata shares this wording; README copy can evolve independently.
   const productTagline = 'Your team of AI craftsmen';
   const productDescription =

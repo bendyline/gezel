@@ -44,6 +44,7 @@ overrides:
 pnpmfileChecksum: sha256-F5Ukhp1/5awwEFof1Oa4FExu0HV5cIIx3AyQwNu+/JE=
 
 patchedDependencies:
+  '@bendyline/squisq-editor-react@2.15.3': fd90aa39fa3fcf577fa2cf7a0a5dae1fd19ffbf844336d13e8665c767b1533cc
   app-builder-lib@26.15.3: 5357766ccf0569ff700b84ec2a83fb4cc98d719c26d79969d913fb0321b0da05
   tsup@8.5.1: f3a29874468f215c59bf3d9eaa5ee7a3b1b503439f1c8b98f46a2902aec830e9
   zod@3.25.76: 0c3a9369ea373fbff7a2b5f617047d5acde808a0fd6e5e0cc201bcdff2c3b621
@@ -188,8 +189,8 @@ importers:
         specifier: ^24.13.3
         version: 24.13.3
       electron:
-        specifier: 43.8.13
-        version: 43.8.13(supports-color@8.1.1)
+        specifier: 43.10.1
+        version: 43.10.1(supports-color@8.1.1)
       electron-builder:
         specifier: ^26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)(supports-color@8.1.1)
@@ -1078,7 +1079,7 @@ importers:
         version: 2.11.4(@ironcalc/wasm@0.8.4)
       '@bendyline/squisq-editor-react':
         specifier: 2.15.3
-        version: 2.15.3(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+        version: 2.15.3(patch_hash=fd90aa39fa3fcf577fa2cf7a0a5dae1fd19ffbf844336d13e8665c767b1533cc)(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       '@bendyline/squisq-formats':
         specifier: 2.9.3
         version: 2.9.3(supports-color@8.1.1)
@@ -5328,8 +5329,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@43.8.13:
-    resolution: {integrity: sha512-IvtRDVsbEAOJtXw0TtGqVoHQ/2DVpEmgtQL0iJvERdm4TcwbaXVbuhpXifvaPDO+9ZdJO3NMS2OsZ7bzP5d+kQ==}
+  electron@43.10.1:
+    resolution: {integrity: sha512-RyI3dw/xfzVhgpJlS4z8e4Hj3Hua5qw04/Xs/r+1mjWKmsF9mS5FXt1RL4slm1hSSALjKNy4GWuQ5CemfEbWBw==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -9171,7 +9172,7 @@ snapshots:
       - hyparquet
       - supports-color
 
-  '@bendyline/squisq-editor-react@2.15.3(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
+  '@bendyline/squisq-editor-react@2.15.3(patch_hash=fd90aa39fa3fcf577fa2cf7a0a5dae1fd19ffbf844336d13e8665c767b1533cc)(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
     dependencies:
       '@bendyline/squisq': 2.15.3(supports-color@8.1.1)
       '@bendyline/squisq-calc': 2.11.4(@ironcalc/wasm@0.8.4)
@@ -13129,7 +13130,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@43.8.13(supports-color@8.1.1):
+  electron@43.10.1(supports-color@8.1.1):
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
       '@electron/get': 5.0.0(supports-color@8.1.1)

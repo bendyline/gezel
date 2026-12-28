@@ -476,6 +476,57 @@ describe('/api/projects/:id/connectors', () => {
     }
   });
 
+  // Someone chatting during the shift was told their mail waits for them, with
+  // nothing in Activity to approve until the shift ended.
+  it('asks at once during the night shift when the person started the turn', async () => {
+    const binding = await bind();
+    const gezel = await svc.context.store.createGezel({ name: 'Iris', role: 'Writer' });
+    const sessionId = 'night-1';
+    const sessionToken = svc.context.tokenStore.issueSession({
+      appId: `session:${sessionId}`,
+      projectId: PROJECT,
+      gezelId: gezel.id,
+      team: false,
+    }).token;
+    const holdOne = async () => {
+      const drafted = await call<{ draftId: string }>(
+        'POST',
+        `/connectors/${encodeURIComponent(binding.id)}/actions`,
+        { action: 'note', input: { text: 'hello', approve: true } },
+      );
+      const { draftId } = drafted.body;
+      const res = await httpFetch(
+        `${baseUrl}/api/projects/${PROJECT}/connectors/actions/${draftId}/commit`,
+        { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } },
+      );
+      expect(await res.json()).toMatchObject({ status: 'held-for-approval' });
+      return draftId;
+    };
+    const cardsFor = async (draftId: string) =>
+      (await svc.context.store.listProjectQuestions(PROJECT)).filter(
+        (q) => q.intent?.kind === 'connector-action-approval' && q.intent.draftId === draftId,
+      );
+
+    const priorPolicy = (await svc.context.store.readConfig()).securityPolicy ?? null;
+    await svc.context.store.writeConfig({ securityPolicy: securityPolicyForLevel('free') });
+    const spies = [
+      vi.spyOn(svc.context.nightShift, 'isActive').mockReturnValue(true),
+      vi
+        .spyOn(svc.context.chat, 'getSessionRecord')
+        .mockResolvedValue({ id: sessionId, gezelId: gezel.id, projectId: PROJECT } as never),
+    ];
+    const turn = vi.spyOn(svc.context.chat, 'isUserDirectedTurn').mockReturnValue(true);
+    try {
+      expect(await cardsFor(await holdOne())).toHaveLength(1);
+      turn.mockReturnValue(false);
+      expect(await cardsFor(await holdOne())).toHaveLength(0);
+      expect(upstream.committed).toEqual([]);
+    } finally {
+      for (const spy of [...spies, turn]) spy.mockRestore();
+      await svc.context.store.writeConfig({ securityPolicy: priorPolicy });
+    }
+  });
+
   // A Google account's data stays on models on this computer until the person
   // says otherwise, connection by connection, and each answer is dated.
   describe('cloud AI for a Google connection', () => {

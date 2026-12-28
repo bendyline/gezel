@@ -1956,7 +1956,36 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     setOpenFile(null);
     setOpenDocumentPath(path);
   }, []);
-  const closeOpenFile = useCallback(() => setOpenFile(null), []);
+  const closeOpenFile = useCallback(() => {
+    setOpenFile(null);
+    setOpenDocumentPath(null);
+  }, []);
+  // The rail's Documents list can delete or rename the document open here. Its
+  // editor saves to the path it opened, so left open it would bring the old
+  // file back with the next word typed.
+  useEffect(() => {
+    const movedTo = (path: string, from: string, to: string | null) => {
+      if (path !== from && !path.startsWith(`${from}/`)) return path;
+      return to === null ? null : `${to}${path.slice(from.length)}`;
+    };
+    const onDeleted = (event: Event) => {
+      const from = (event as CustomEvent<{ path?: string }>).detail?.path;
+      if (from) setOpenDocumentPath((open) => open && movedTo(open, from, null));
+    };
+    const onRenamed = (event: Event) => {
+      const detail = (event as CustomEvent<{ fromPath?: string; toPath?: string }>).detail;
+      const { fromPath, toPath } = detail ?? {};
+      if (fromPath && toPath) {
+        setOpenDocumentPath((open) => open && movedTo(open, fromPath, toPath));
+      }
+    };
+    window.addEventListener('gezel:document-deleted', onDeleted);
+    window.addEventListener('gezel:document-renamed', onRenamed);
+    return () => {
+      window.removeEventListener('gezel:document-deleted', onDeleted);
+      window.removeEventListener('gezel:document-renamed', onRenamed);
+    };
+  }, []);
   const openIssueReview = useCallback(() => setWorkspaceIndexPaneOpen(true), []);
   const refreshFileTree = useCallback(async () => {
     if (selected) await refreshProjectFiles(selected.id);

@@ -1,0 +1,68 @@
+diff --git a/dist/chunk-VEEED7DQ.js b/dist/chunk-VEEED7DQ.js
+index c7bb2c8..ae09a39 100644
+--- a/dist/chunk-VEEED7DQ.js
++++ b/dist/chunk-VEEED7DQ.js
+@@ -782,13 +782,17 @@ function Oe({ original: e2, modified: r, language: n, originalLanguage: t, modif
+     !b.current && w.current && (u.current = c.current.editor.createDiffEditor(w.current, { automaticLayout: true, ...y }), L(), c.current?.editor.setTheme(x), O(true), b.current = true);
+   }, [y, x, L]);
+   ne(() => {
+-    M && d.current(u.current, c.current);
++    M && u.current && d.current(u.current, c.current);
+   }, [M]), ne(() => {
+     !T && !M && U();
+   }, [T, M, U]);
+   function I() {
+     let i = u.current?.getModel();
+     g || i?.original?.dispose(), N || i?.modified?.dispose(), u.current?.dispose();
++    // React runs this when <Activity> hides the editor, then the mount
++    // effects again on show with state kept. Forget the disposed editor, so
++    // the mount effects build a new one instead of updating a dead one.
++    u.current = null, b.current = false, O(false);
+   }
+   return ke.createElement(H, { width: z, height: V, isEditorReady: M, loading: P, _ref: w, className: F, wrapperProps: j });
+ }
+@@ -803,7 +807,7 @@ function He(e2) {
+ var se = He;
+ var _ = /* @__PURE__ */ new Map();
+ function Ve({ defaultValue: e2, defaultLanguage: r, defaultPath: n, value: t, language: a, path: m, theme: E = "light", line: g, loading: N = "Loading...", options: x = {}, overrideServices: P = {}, saveViewState: y = true, keepCurrentModel: V = false, width: z = "100%", height: F = "100%", className: j, wrapperProps: A = {}, beforeMount: q = D, onMount: M = D, onChange: O, onValidate: T = D }) {
+-  let [s, u] = ue(false), [c, w] = ue(true), d = C(null), o = C(null), b = C(null), L = C(M), U = C(q), I = C(), i = C(t), f = se(m), Q = C(false), B = C(false);
++  let [s, u] = ue(false), [c, w] = ue(true), d = C(null), o = C(null), b = C(null), L = C(M), U = C(q), I = C(), i = C(t), f = se(m), Q = C(false), B = C(false), hiddenViewState = C(null);
+   k(() => {
+     let p = loader.init();
+     return p.then((R) => (d.current = R) && w(false)).catch((R) => R?.type !== "cancelation" && console.error("Monaco initialization: error:", R)), () => o.current ? pe() : p.cancel();
+@@ -826,11 +830,11 @@ function Ve({ defaultValue: e2, defaultLanguage: r, defaultPath: n, value: t, la
+     if (!(!b.current || !d.current) && !Q.current) {
+       U.current(d.current);
+       let p = m || n, R = h(d.current, t || e2 || "", r || a || "", p || "");
+-      o.current = d.current?.editor.create(b.current, { model: R, automaticLayout: true, ...x }, P), y && o.current.restoreViewState(_.get(p)), d.current.editor.setTheme(E), g !== void 0 && o.current.revealLine(g), u(true), Q.current = true;
++      o.current = d.current?.editor.create(b.current, { model: R, automaticLayout: true, ...x }, P), y && o.current.restoreViewState(hiddenViewState.current || _.get(p)), d.current.editor.setTheme(E), g !== void 0 && o.current.revealLine(g), u(true), Q.current = true;
+     }
+   }, [e2, r, n, t, a, m, x, P, y, E, g]);
+   W(() => {
+-    s && L.current(o.current, d.current);
++    s && o.current && L.current(o.current, d.current);
+   }, [s]), W(() => {
+     !c && !s && X();
+   }, [c, s, X]), i.current = t, W(() => {
+@@ -840,7 +844,7 @@ function Ve({ defaultValue: e2, defaultLanguage: r, defaultPath: n, value: t, la
+   }, [s, O]), W(() => {
+     if (s) {
+       let p = d.current.editor.onDidChangeMarkers((R) => {
+-        let G = o.current.getModel()?.uri;
++        let G = o.current?.getModel()?.uri;
+         if (G && R.find((J) => J.path === G.path)) {
+           let J = d.current.editor.getModelMarkers({ resource: G });
+           T?.(J);
+@@ -854,7 +858,12 @@ function Ve({ defaultValue: e2, defaultLanguage: r, defaultPath: n, value: t, la
+     };
+   }, [s, T]);
+   function pe() {
++    hiddenViewState.current = o.current.saveViewState();
+     I.current?.dispose(), V ? y && _.set(m, o.current.saveViewState()) : o.current.getModel()?.dispose(), o.current.dispose();
++    // React runs this when <Activity> hides the editor, then the mount
++    // effects again on show with state kept. Forget the disposed editor, so
++    // the mount effects build a new one instead of updating a dead one.
++    o.current = null, Q.current = false, u(false);
+   }
+   return We.createElement(H, { width: z, height: F, isEditorReady: s, loading: N, _ref: b, className: j, wrapperProps: A });
+ }

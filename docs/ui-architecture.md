@@ -158,6 +158,13 @@ hide and runs them again on show. So:
   longer points at the bottom; showing it as kept was a 0.32 layout shift.
 - Live, streamed state is rebuilt on show from the shared stream's replay,
   not kept: kept, it would take the replayed deltas twice.
+- An effect that disposes something on cleanup makes a new one when it runs
+  again, and nothing outside it may keep the old one. Monaco's React wrapper
+  (inside `@bendyline/squisq-editor-react`) kept its "ready" state and its
+  refs to the editor it had disposed, so coming back to Home with a code file
+  open crashed Home. `patches/@bendyline__squisq-editor-react@*.patch` clears
+  them on hide and puts the cursor and scroll back on show; `kept-alive-editor.test.tsx`
+  runs the real editor through it. Check both on every squisq bump.
 - Content that runs on its own while hidden reads `useLiveContentShown()`:
   streamed bubbles stop redrawing, and HTML pages unmount (a hidden page
   would keep running with its bridge to the app shut).

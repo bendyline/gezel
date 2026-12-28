@@ -91,7 +91,7 @@ export interface PendingAction {
 }
 
 /**
- * `held-for-approval`: no one was attending, so the action waits in
+ * `held-for-approval`: a gezel committed it, so the action waits in
  * `_outbox/` for the person. Earlier builds answered `queued-night-shift`
  * for the same outcome, so readers accept both.
  */
@@ -254,9 +254,9 @@ export class ConnectorActionManager {
     draftId: string,
     opts: {
       /**
-       * The person asked for this commit just now: they pressed Approve, or
-       * the gezel's running turn answers a message they typed. Anything else
-       * holds.
+       * The person made this commit themselves: they pressed Send it or
+       * Approve in the app. A gezel's commit is never attended, whoever
+       * started its turn, and holds.
        */
       attended?: boolean;
       standingRecipients?: readonly string[];
@@ -353,7 +353,7 @@ export class ConnectorActionManager {
           withFrontmatter({ ...found.data, status: 'queued' }, found.body),
         );
         if (found.abs !== abs) await rm(found.abs, { force: true });
-        log.info(`[connectors] held ${action} on ${binding.id} for approval: no one attending`);
+        log.info(`[connectors] held ${action} on ${binding.id} for approval`);
         return { status: 'held-for-approval', relPath: rel };
       }
 

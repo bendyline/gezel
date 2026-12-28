@@ -31,7 +31,7 @@ Gezel can read documents too. Add Word, PowerPoint, Excel, or PDF files to a pro
 
 ## Where the files go
 
-Finished files land in the project's **artifacts**, listed in its Artifacts tab, next to everything else Gezel makes (see [Projects, threads, and where work lives](projects-and-threads.md)). Converting never changes the files you started from, and a folder you've added read-only is never written to.
+Finished files land in the project's **artifacts**, in the **Artifacts** folder of its **Files** tab, next to everything else Gezel makes (see [Projects, threads, and where work lives](projects-and-threads.md)). Converting never changes the files you started from, and a folder you've added read-only is never written to.
 
 ## Bigger documents
 

@@ -42,7 +42,7 @@ describe('TabErrorBoundary', () => {
         <Boom />
       </TabErrorBoundary>,
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('This tab hit an error.');
+    expect(screen.getByRole('alert')).toHaveTextContent('This page hit an error.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /report error on github/i })).toBeInTheDocument();
   });

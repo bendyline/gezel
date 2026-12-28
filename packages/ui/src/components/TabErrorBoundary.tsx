@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { ReportErrorLink } from './ReportErrorLink.js';
 
 /**
- * Guards a single tab's content. A render crash inside one tab (e.g. a
+ * Guards one destination's content, Home included. A render crash inside one (e.g. a
  * project whose data trips an unhandled case) would otherwise unwind the
  * whole React tree and blank the entire window. This boundary contains the
  * failure to the tab, shows a readable message, and offers a retry — the
@@ -54,10 +54,10 @@ export class TabErrorBoundary extends Component<Props, State> {
     if (error) {
       return (
         <div className="tab-error-boundary" role="alert">
-          <h2>This tab hit an error.</h2>
+          <h2>This page hit an error.</h2>
           <p className="muted">
-            Something in this tab failed to render. The rest of the app is still working — you can
-            close this tab or switch to another.
+            Something on this page could not be shown. The rest of Gezel still works. Try again, or
+            open something else and come back.
           </p>
           <pre className="tab-error-boundary-detail">{error.message}</pre>
           <div className="tab-error-boundary-actions">

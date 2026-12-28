@@ -21,14 +21,14 @@
  * script downloads: the raw node.exe on Windows, the whole tarball on
  * unix.
  */
-export const NODE_VERSION = '24.22.3';
+export const NODE_VERSION = '24.24.0';
 
 /** Node embedded in the pinned Electron release. Update this when upgrading Electron. */
-export const ELECTRON_NODE_VERSION = '24.22.3';
+export const ELECTRON_NODE_VERSION = '24.24.0';
 
 /** sha256 of the version-tagged Node.js LICENSE file shipped beside the runtime. */
 export const NODE_LICENSE_SHA256 =
-  '5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace';
+  '0d3371e921ea91519c5fb046f169eb2fb3ac3a9cee53d06a7e87604425dc491b';
 
 /**
  * sha256 of each platform asset. Keys match the suffix used by the
@@ -41,10 +41,10 @@ export const NODE_LICENSE_SHA256 =
  * `scripts/bump-node.mjs`.
  */
 export const NODE_SHA256: Record<string, string> = {
-  'macos-arm64': 'ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd',
-  'macos-x64': '977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7',
-  'linux-x64': '061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2',
-  'linux-arm64': '261af2af250dfd7e9f25cf151d1b2713a0adf8f10a9ad116c4947f68627affe8',
-  'win-x64': '86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6',
-  'win-arm64': '172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644',
+  'macos-arm64': 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
+  'macos-x64': '584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272',
+  'linux-x64': 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
+  'linux-arm64': 'b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8',
+  'win-x64': '48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e',
+  'win-arm64': 'd195496fd982b3eb399836039a4e94a110c887aa500d33ac3e4c0a4f347de096',
 };

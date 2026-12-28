@@ -16,6 +16,7 @@
  *
  *   node scripts/latest-app-release.mjs --out ../gezel-site/releases.json
  *   node scripts/latest-app-release.mjs --repo owner/name --print
+ *   node scripts/latest-app-release.mjs --print-tag
  */
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -234,14 +235,20 @@ async function main() {
   --out <file>   where to write the listing (default: ../gezel-site/releases.json)
   --repo <o/n>   repository to read releases from (default: ${DEFAULT_REPO})
   --print        also print the rendered JSON
+  --print-tag    print only the release's tag and write nothing
 `);
     return;
   }
 
+  const repo = value('--repo') ?? process.env.GH_REPO ?? DEFAULT_REPO;
+  if (argv.includes('--print-tag')) {
+    const latest = await fetchLatestAppRelease({ repo });
+    if (latest) console.log(latest.tag);
+    return;
+  }
+
   const out = resolve(repoRoot, value('--out') ?? '../gezel-site/releases.json');
-  const listing = await writeReleaseListing(out, {
-    repo: value('--repo') ?? process.env.GH_REPO ?? DEFAULT_REPO,
-  });
+  const listing = await writeReleaseListing(out, { repo });
   if (argv.includes('--print')) console.log(JSON.stringify(listing, null, 2));
   console.log(`[releases] ${listing.tag} — ${listing.builds.length} builds → ${out}`);
 }

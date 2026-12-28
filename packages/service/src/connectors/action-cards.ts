@@ -1,10 +1,10 @@
 /**
- * Cards for held connector actions. A send or post a gezel committed while no
- * one was attending waits in the connection's outbox (actions.ts); in the
- * daytime it also gets a permission card, so it shows in Activity and Home
- * and earns a notification, instead of waiting unseen in the Connections tab.
- * The card's "Send it" commits as the person's own click, through the same
- * consent check. During the night shift no card is filed: a question earns a
+ * Cards for held connector actions. A send or post a gezel commits waits in
+ * the connection's outbox (actions.ts) and also gets a permission card, so it
+ * shows in Activity and Home and earns a notification, instead of waiting
+ * unseen in the project's Connections. The card's "Send it" commits as the
+ * person's own click, through the same consent check. What the night shift
+ * prepares on its own gets its cards when the shift ends: a question earns a
  * notification, and the morning is when the person looks.
  */
 
@@ -121,7 +121,7 @@ export async function fileHeldActionCard(
 /**
  * When the night shift ends: one card for every send still waiting in an
  * outbox, so what the night prepared is in front of the person in the
- * morning, not only in the Connections tab.
+ * morning, not only in the project's Connections.
  */
 export async function fileMorningActionCards(
   deps: ActionCardDeps,
