@@ -1,3 +1,10 @@
+## @bendyline/gezel-app [1.3.16](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-app%401.3.15...%40bendyline%2Fgezel-app%401.3.16) (2026-12-28)
+
+
+### Dependencies
+
+* **@bendyline/gezel-service:** upgraded to 1.3.15
+
 ## @bendyline/gezel-app [1.3.15](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-app%401.3.14...%40bendyline%2Fgezel-app%401.3.15) (2026-12-28)
 
 
