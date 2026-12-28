@@ -101,6 +101,14 @@ const REVIEWED_NON_PERMISSIVE = [
     license: 'MPL-2.0',
     rationale: 'Unmodified resvg runtime and platform binary distributed as part of the Gezel app.',
   },
+  {
+    name: /^elkjs$/,
+    versions: new Set(['0.12.2']),
+    license: 'EPL-2.0 OR GPL-3.0-or-later',
+    rationale:
+      'Unmodified layout engine Mermaid 12 depends on, in its own chunk that loads only for a ' +
+      'diagram that asks for ELK. Gezel elects EPL-2.0.',
+  },
 ];
 
 /**
