@@ -132,6 +132,8 @@ const transcript = await speech.transcribe({ wav, model: 'whisper-base.en', word
 await speech.synthesize({ text, voice: 'af_heart', onChunk: play });
 ```
 
+- **Speech alone.** `@bendyline/gezel-capacitor/speech` is this module by itself
+  (18 KB), for apps that speak and use nothing else here.
 - **Models.** `MOBILE_SPEECH_MODELS` downloads the same pinned Whisper files and
   Kokoro voices as `@bendyline/gezel/speech-models` (a test holds them in step),
   and Kokoro's int8 export of the same timestamped model (92 MB instead of

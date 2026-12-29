@@ -40,6 +40,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./speech": {
+      "types": "./dist/speech.d.ts",
+      "import": "./dist/speech.js"
+    },
     "./package.json": "./package.json",
     "./packaging": {
       "types": "./scripts/embedding-package.d.mts",
