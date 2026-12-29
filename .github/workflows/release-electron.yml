@@ -1884,8 +1884,9 @@ jobs:
     needs: [quality, e2e, release-preflight, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     # Downloads every platform's installers to draft the release; bounded
-    # by artifact transfer, not compute.
-    timeout-minutes: 30
+    # by artifact transfer, not compute. The uploads run one at a time, and
+    # the cap leaves room for their retries.
+    timeout-minutes: 60
     permissions:
       contents: write
       # Sigstore build-provenance attestations over the installers.
@@ -1991,7 +1992,24 @@ jobs:
             echo "::warning::No What's New article at ${article}; the release notes will not link one."
             echo "line=" >> "$GITHUB_OUTPUT"
           fi
+      # GitHub compares with the newest release of any kind. This repo also
+      # releases native engines, so v1.26362.118 was compared with one of those
+      # and its notes left out five pull requests.
+      - name: Find the previous app release
+        id: previous
+        env:
+          GH_TOKEN: ${{ secrets.GEZEL_RELEASE_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          previous="$(node scripts/latest-app-release.mjs --repo "$GITHUB_REPOSITORY" --print-tag)"
+          if [ -z "$previous" ]; then
+            echo "::warning::No published app release found; GitHub picks what the notes compare with."
+          fi
+          echo "tag=${previous}" >> "$GITHUB_OUTPUT"
+      # Creates the draft and its notes only. The action uploads every file at
+      # once with no retry, so one stalled connection failed v1.26362.118.
       - name: Create GitHub Release
+        id: draft
         uses: softprops/action-gh-release@fe965f7af51af5f2602596916f38a38df2e33de0 # v3.0.2
         with:
           # GEZEL_RELEASE_TOKEN is optional — when unset, this falls back to
@@ -2005,6 +2023,7 @@ jobs:
           name: Gezel v${{ needs.release-preflight.outputs.version }}
           draft: true
           generate_release_notes: true
+          previous_tag: ${{ steps.previous.outputs.tag }}
           # Prepended above the auto-generated notes (GitHub's create-release API
           # documents `body` as pre-pended when generate_release_notes is true).
           # The verification instructions belong on the page people download
@@ -2066,12 +2085,15 @@ jobs:
 
             ---
 
-          fail_on_unmatched_files: true
-          # The staged directory, not the per-platform globs: it is the same
-          # set of files (hard links) plus SHA256SUMS, and it is exactly what
-          # was attested above, so published assets and attested subjects
-          # cannot drift apart.
-          files: release-assets/*
+      # The staged directory, not the per-platform globs: it is the same set of
+      # files (hard links) plus SHA256SUMS, and it is exactly what was attested
+      # above, so published assets and attested subjects cannot drift apart.
+      # Re-running a failed job resumes: files that already match are kept.
+      - name: Upload and verify the release assets
+        env:
+          GH_TOKEN: ${{ secrets.GEZEL_RELEASE_TOKEN || github.token }}
+          RELEASE_ID: ${{ steps.draft.outputs.id }}
+        run: node scripts/upload-release-assets.mjs --release-id "$RELEASE_ID" release-assets
 
       # Publishing is a manual step in the GitHub UI, so no workflow can gate
       # what happens after it. Leave the operator the same namespace check the

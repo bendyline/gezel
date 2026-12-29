@@ -531,13 +531,13 @@ agent:
 - **Deny-by-default allowlist.** Sending is permitted only to addresses/domains the user
   explicitly allowlisted on the project. No allowlist → nothing transmits. The generalized
   form: every action declares a consent scope, and the daemon — not the model — enforces it.
-- **An unattended commit holds.** A commit transmits only when the person asked for it just
-  now: they pressed Approve, or the gezel committing is running a turn the person started
-  (`isUserDirectedTurn`). Anything else (a scheduled task by day, the night shift, a nudge,
-  another gezel's request) stages to `_outbox/` and answers `held-for-approval`. This **is** the
-  morning-briefing model: unattended work drafts and queues, the user reviews the outbox and
-  commits. It used to key on the night shift alone, so a daytime scheduled task published at
-  once; a lookout's own recipients and mailbox drafts are the only exceptions. The
+- **A gezel's commit holds.** A commit transmits only from the person's own app: they pressed
+  **Send it** on the card, or Approve in the project's Connections. A commit from a gezel's
+  session stages to `_outbox/` and answers `held-for-approval`, even in a turn the person
+  started, because a gezel that read hostile content could otherwise send what the person never
+  saw. This **is** the morning-briefing model: gezels draft and queue, the user reviews the
+  outbox and commits. Through 1.26345, a turn the person started sent at once. A lookout's own
+  recipients, a standing approval (below) and mailbox drafts are the only exceptions. The
   [HistoryManager](../packages/service/src/history/manager.ts) audit log and the keurmeester
   intervention layer are the substrate for that review view.
 
@@ -695,11 +695,10 @@ they do not add a parallel one:
   raw content out of the artifact tree while leaving a safe stub. This is the single largest
   new attack surface — all inbound.
 - Write actions are deny-by-default and daemon-enforced; the model cannot widen its own
-  allowlist. Note the consent is **channel-level, not per-write**: once a recipient domain is
-  allowlisted or `allowPublish` is on, `send_email` / `publish_post` transmit without a further
-  human click during a turn the person started, and hold for approval otherwise. Copy must say
-  so: a manifest that promises consent for each post describes a check that does not exist.
-  That is real outbound agency, so those tools stay in `EXTERNAL_SERVICE_TOOLS`
+  allowlist. The consent scope is **channel-level**: an allowlisted recipient domain or
+  `allowPublish` says where a send may go, and `send_email` / `publish_post` then hold every
+  send for the person's own click.
+  That is still real outbound agency, so those tools stay in `EXTERNAL_SERVICE_TOOLS`
   and remain stripped below `free` — connectors being permitted at `lockdown` does not put
   them back.
 - **Autonomous third-party execution.** An `mcp` / `script` connector means gezel runs

@@ -13,7 +13,7 @@ interface ConnectorActionToolDependencies {
 
 const HELD_FOR_APPROVAL = 'held-for-approval';
 
-/** A commit no one was attending; `queued-night-shift` is what earlier daemons answered. */
+/** A commit waiting for the person; `queued-night-shift` is what earlier daemons answered. */
 function isHeldForApproval(status: unknown): boolean {
   return status === HELD_FOR_APPROVAL || status === 'queued-night-shift';
 }
@@ -23,7 +23,7 @@ function isHeldForApproval(status: unknown): boolean {
 // file. These three tools are the WRITE path over the connector action
 // surface: drafting stages a `send` action under the mail binding's corpus,
 // and send_email commits it through the daemon-enforced recipient-allowlist
-// consent scope (deny-by-default; an unattended commit holds in the outbox).
+// consent scope (deny-by-default), where it holds until the person approves it.
 // Registered only when the chat manager set GEZEL_MAIL_ENABLED (i.e. the
 // project has a mail-type connector binding).
 async function connectorActionApi(
@@ -65,7 +65,7 @@ export function registerEmailTools(dependencies: ConnectorActionToolDependencies
 
   server.tool(
     'draft_email',
-    "Compose an email draft and save it for review. This does NOT send — it stages a send action under the mail connector's corpus. Use queue_email to stage it for approval and send_email to actually transmit (sending is restricted to allowlisted recipients).",
+    "Compose an email draft and save it for review. This does NOT send — it stages a send action under the mail connector's corpus. Then call queue_email and send_email, which puts it in front of the user to approve (recipients must be allowlisted).",
     {
       to: z.array(z.string()).describe('Recipient email addresses'),
       cc: z.array(z.string()).optional().describe('CC recipients'),
@@ -209,7 +209,7 @@ export function registerEmailTools(dependencies: ConnectorActionToolDependencies
 
   server.tool(
     'send_email',
-    "Transmit a drafted/queued email. The daemon enforces the recipient allowlist on the mail connector (sending to a non-allowlisted address is refused). It sends only while the user is directing this conversation; otherwise (a scheduled task, night shift, another gezel's request) the message is held in the outbox for the user to approve.",
+    'Ask the user to approve sending a drafted/queued email. The daemon enforces the recipient allowlist on the mail connector (a non-allowlisted address is refused). It is never sent at once, even when the user asked for it in this conversation: it waits in the outbox until they approve it. Say it is waiting for their approval, not that it was sent.',
     { draftId: z.string().describe('The draft id to send') },
     async ({ draftId }) => {
       try {
@@ -227,7 +227,7 @@ export function registerEmailTools(dependencies: ConnectorActionToolDependencies
         }
         if (isHeldForApproval(data.status)) {
           const relPath = typeof data.relPath === 'string' ? data.relPath : undefined;
-          const summary = `Not sent: the user isn't directing this conversation, so the message is held in the outbox${relPath ? ` (${relPath})` : ''} until they approve it in the project's Connections.`;
+          const summary = `Not sent yet: every email a gezel sends waits for the user's approval, so this one is in the outbox${relPath ? ` (${relPath})` : ''} until they approve it, on its card or in the project's Connections.`;
           return okResult(
             ActionToolOutputSchema,
             {
@@ -263,7 +263,7 @@ export function registerEmailTools(dependencies: ConnectorActionToolDependencies
 // These three tools are the WRITE path over the connector action surface:
 // drafting stages a `publish` action under the social binding's corpus, and
 // publish_post commits it through the daemon-enforced social-publish consent
-// scope (deny-by-default; an unattended commit holds in the outbox). Registered only
+// scope (deny-by-default), where it holds until the person approves it. Registered only
 // when the chat manager set GEZEL_SOCIAL_ENABLED (i.e. the project has a
 // social-type connector binding).
 const SOCIAL_TYPE_PREFIXES = ['bluesky-', 'x-', 'instagram-', 'linkedin-'];
@@ -294,7 +294,7 @@ export function registerSocialTools(dependencies: ConnectorActionToolDependencie
 
   server.tool(
     'draft_post',
-    "Compose a social post draft and save it for review. This does NOT publish — it stages a publish action under the social connector's corpus. Use queue_post to stage it for approval and publish_post to publish. Works with any connected social account: Bluesky, X, and LinkedIn publish directly once the user enables publishing on the connection; Instagram additionally requires a publicly hosted https image URL (Meta's servers fetch the media). A post published while the user isn't directing this conversation is held for their approval.",
+    "Compose a social post draft and save it for review. This does NOT publish — it stages a publish action under the social connector's corpus. Then call queue_post and publish_post, which puts it in front of the user to approve. Works with any connected social account: Bluesky, X, and LinkedIn publish directly once the user enables publishing on the connection; Instagram additionally requires a publicly hosted https image URL (Meta's servers fetch the media). Every post waits for the user's approval before it goes out.",
     {
       text: z.string().describe('The post text (Bluesky limit: 300 characters)'),
       replyToUri: z
@@ -389,7 +389,7 @@ export function registerSocialTools(dependencies: ConnectorActionToolDependencie
 
   server.tool(
     'publish_post',
-    "Publish a drafted/queued social post. The user allows publishing once per connection, not per post, so the daemon checks that publishing is on for this connection. It publishes only while the user is directing this conversation; otherwise (a scheduled task, night shift, another gezel's request) the post is held in the outbox for the user to approve.",
+    'Ask the user to approve publishing a drafted/queued social post. Publishing must be on for this connection. The post is never published at once, even when the user asked for it in this conversation: it waits in the outbox until they approve it. Say it is waiting for their approval, not that it was published.',
     { draftId: z.string().describe('The draft id to publish') },
     async ({ draftId }) => {
       try {
@@ -407,7 +407,7 @@ export function registerSocialTools(dependencies: ConnectorActionToolDependencie
         }
         if (isHeldForApproval(data.status)) {
           const relPath = typeof data.relPath === 'string' ? data.relPath : undefined;
-          const summary = `Not published: the user isn't directing this conversation, so the post is held in the outbox${relPath ? ` (${relPath})` : ''} until they approve it in the project's Connections.`;
+          const summary = `Not published yet: every post a gezel makes waits for the user's approval, so this one is in the outbox${relPath ? ` (${relPath})` : ''} until they approve it, on its card or in the project's Connections.`;
           return okResult(
             ActionToolOutputSchema,
             {

@@ -1012,25 +1012,26 @@ function FullApp() {
             <KeepAliveHost
               selection={selection}
               hiddenLimit={compact ? 1 : 3}
-              render={(tab, onCrash) =>
-                tab === null ? (
-                  <HomeView
-                    platform={window.__GEZEL__?.platform}
-                    onNavigate={(v) => {
-                      if (v === 'home') commitSelection(null);
-                      else openArea(v);
-                    }}
-                  />
-                ) : (
-                  <TabErrorBoundary resetKey={tabKey(tab)} onError={onCrash}>
+              render={(tab, onCrash) => (
+                // Home too: without a boundary, one crash there empties the window.
+                <TabErrorBoundary resetKey={tab === null ? 'home' : tabKey(tab)} onError={onCrash}>
+                  {tab === null ? (
+                    <HomeView
+                      platform={window.__GEZEL__?.platform}
+                      onNavigate={(v) => {
+                        if (v === 'home') commitSelection(null);
+                        else openArea(v);
+                      }}
+                    />
+                  ) : (
                     <TabContent
                       tab={tab}
                       activeProjectsByGezel={activeProjectsByGezel}
                       activeTurnsReady={activeTurnsReady}
                     />
-                  </TabErrorBoundary>
-                )
-              }
+                  )}
+                </TabErrorBoundary>
+              )}
             />
           </ResponsiveAppShell>
         </FirstRunProvider>

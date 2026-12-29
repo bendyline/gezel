@@ -1,7 +1,6 @@
 import { OFFLINE_RUNTIME_CAPABILITIES } from '@bendyline/gezel';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   OUTPUT_PANE_MAXIMIZED_EVENT,
@@ -57,9 +56,7 @@ vi.mock('./components/TabContent.js', () => ({
     </div>
   ),
 }));
-vi.mock('./components/TabErrorBoundary.js', () => ({
-  TabErrorBoundary: ({ children }: { children: ReactNode }) => children,
-}));
+vi.mock('./components/ReportErrorLink.js', () => ({ ReportErrorLink: () => null }));
 vi.mock('./components/TitlebarSearch.js', () => ({ TitlebarSearch: () => null }));
 vi.mock('./embedded/EmbeddedChat.js', () => ({ EmbeddedChat: () => null }));
 vi.mock('./settings-nav.js', () => ({
@@ -71,10 +68,38 @@ vi.mock('./shared-chat-events.js', () => ({
 }));
 vi.mock('./sidebar-side.js', () => ({ syncSidebarSideFromConfig: vi.fn() }));
 vi.mock('./theme.js', () => ({ syncThemeFromConfig: vi.fn() }));
-vi.mock('./views/HomeView.js', () => ({ HomeView: () => <div>Home view</div> }));
+const home = vi.hoisted(() => ({ crash: false }));
+vi.mock('./views/HomeView.js', () => ({
+  HomeView: () => {
+    if (home.crash) throw new Error('Home could not draw');
+    return <div>Home view</div>;
+  },
+}));
 
 const { App } = await import('./App.js');
 const { api } = await import('./api.js');
+
+// In 1.26362 a crash in Home, the one view without an error screen, emptied the window.
+describe('a crash in Home', () => {
+  afterEach(() => {
+    home.crash = false;
+    vi.restoreAllMocks();
+  });
+
+  it('shows the error screen, keeps the rest of the window, and recovers', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.localStorage.clear();
+    home.crash = true;
+    render(<App />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Home could not draw');
+    expect(screen.getByTestId('app-header')).toBeInTheDocument();
+
+    home.crash = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Home view')).toBeInTheDocument();
+  });
+});
 
 describe('Responsive navigation in the desktop app', () => {
   let narrow = true;

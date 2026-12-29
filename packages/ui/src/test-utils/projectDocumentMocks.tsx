@@ -118,6 +118,8 @@ export const squisqIntegrationMock = {
   isOutsideInInternalPath: () => false,
   relativePath: (from: string, to: string) => `${from}:${to}`,
   renderOutsideInDocument: vi.fn<typeof renderOutsideInDocument>(),
+  markdownCompanionDirectory: (path: string) =>
+    /\.md$/i.test(path) ? path.replace(/\.md$/i, '_files') : null,
   resolveOutsideInLayout: outsideInMocks.resolveLayout,
   supportsOutsideInMarkdownEditing: () => true,
   runtimePathForTarget: () => '_squisq/squisq-player.js',

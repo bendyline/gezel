@@ -6193,9 +6193,9 @@ export class GezelClient {
   }
 
   /**
-   * Commit a drafted action (the live write). A commit no one is attending
-   * answers `held-for-approval` and waits in the outbox; the app's own
-   * commit is the person's approval and never holds.
+   * Commit a drafted action (the live write). A gezel's commit answers
+   * `held-for-approval` and waits in the outbox; the app's own commit is the
+   * person's approval and never holds.
    */
   commitConnectorAction(
     id: string,

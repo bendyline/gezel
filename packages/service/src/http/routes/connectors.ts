@@ -15,8 +15,9 @@ import { isFirstPartyCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { keptLocalGate } from '../kept-local-gate.js';
 
-// Asking for a draft in a chat never authorizes its transmission.
-// Only the explicit first-party approval can release the outbox item.
+// Asking a gezel to send something never authorizes the sending itself, even in
+// a turn the person started: a gezel that read hostile content could send what
+// the person never saw. Only their own approval releases an outbox item.
 const log = createLogger('connectors');
 
 function cardDeps(ctx: ServiceContext) {
@@ -24,9 +25,10 @@ function cardDeps(ctx: ServiceContext) {
 }
 
 /**
- * A gezel's send was held: in the daytime, also ask the person with a card,
- * so it reaches Activity and Home. At night the outbox and the morning are
- * enough; a card would earn a notification at 3 a.m.
+ * A gezel's send was held: also ask the person with a card, so it reaches
+ * Activity and Home. Work the night shift does on its own waits for the
+ * morning's cards, because a card would earn a notification at 3 a.m. Someone
+ * chatting during the shift is awake and asked for this, so they get theirs now.
  */
 async function fileCardForHold(
   ctx: ServiceContext,
@@ -34,10 +36,10 @@ async function fileCardForHold(
   project: ProjectDetail,
   draftId: string,
 ): Promise<void> {
-  if (ctx.nightShift?.isActive()) return;
   const auth = c.get('auth');
   if (!auth?.scopes.includes('session') || !auth.appId.startsWith('session:')) return;
   const sessionId = auth.appId.slice('session:'.length);
+  if (ctx.nightShift?.isActive() && !ctx.chat.isUserDirectedTurn(sessionId)) return;
   const record = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
   if (!record) return;
   await fileHeldActionCard(cardDeps(ctx), project, draftId, {
@@ -389,9 +391,9 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
   });
 
   // Commit a drafted action. Reaches transmission only through the action's
-  // consent scope (daemon-enforced, deny-by-default), and only when someone
-  // is attending; otherwise it holds for approval. Both users and
-  // enforcer-cleared agent tools (send_email, publish_post) land here.
+  // consent scope (daemon-enforced, deny-by-default), and only from the
+  // person's own app: a gezel's commit (send_email, publish_post) also lands
+  // here, and holds for approval.
   app.post('/:id/connectors/actions/:draftId/commit', async (c) => {
     const project = await ctx.store.getProject(c.req.param('id'));
     if (!project) return c.json({ error: 'not found' }, 404);

@@ -143,6 +143,10 @@ overrides:
   "ws": "8.23.2"
 
 patchedDependencies:
+  # The Monaco React wrapper inside it kept using an editor it had disposed when
+  # <Activity> hid the view (KeepAliveHost), so returning to an open code file
+  # crashed the view. Drop this once a squisq release carries the fix.
+  "@bendyline/squisq-editor-react@2.15.3": "patches/@bendyline__squisq-editor-react@2.15.3.patch"
   "zod@4.6.7": "patches/zod@4.6.7.patch"
   "zod@3.25.76": "patches/zod@3.25.76.patch"
   "app-builder-lib@26.15.3": "patches/app-builder-lib@26.15.3.patch"

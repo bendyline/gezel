@@ -423,15 +423,15 @@ Two gates, both load-bearing against a prompt-injected turn:
 
 - **Consent scope.** Every action declares one; the daemon enforces it at commit. The model
   cannot widen it. Mail's recipient allowlist is the reference implementation. A scope is a
-  standing permission on the connection (`social-publish` is the `allowPublish` switch), never
-  a question asked per write, and a manifest must not promise otherwise.
-- **An unattended commit holds.** A commit transmits only when the person pressed Approve or
-  the committing gezel is running a turn the person started; any other commit (a scheduled
-  task, the night shift, a nudge, another gezel's request) stages to `_outbox/` and answers
-  `held-for-approval`. This is the morning-briefing model. A held commit also gets a
+  standing permission on the connection (`social-publish` is the `allowPublish` switch), not
+  a question asked per write; the hold below is what asks.
+- **A gezel's commit holds.** A commit transmits only from the person's own app (**Send it**
+  on the card, or Approve in Connections). A gezel's commit stages to `_outbox/` and answers
+  `held-for-approval`, even in a turn the person started. This is the morning-briefing model.
+  A held commit also gets a
   `connector-action-approval` card ([action-cards.ts](../packages/service/src/connectors/action-cards.ts)),
-  one per draft: at once in the daytime, and for everything still held when the night
-  shift ends. Only the person's app answers it; "Send it" commits as the person's own
+  one per draft: at once in the daytime or when the person is chatting with that gezel, and
+  for everything still held when the night shift ends. Only the person's app answers it; "Send it" commits as the person's own
   click through the same consent check, and the card is withdrawn when the action is sent
   or discarded elsewhere.
 

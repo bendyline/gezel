@@ -196,7 +196,7 @@ describe('registerEmailTools', () => {
     for (const draftId of ['held', 'night']) {
       const held = await call('send_email', { draftId });
       expect(held.text).toBe(
-        `Not sent: the user isn't directing this conversation, so the message is held in the outbox (outbox/${draftId}.md) until they approve it in the project's Connections.`,
+        `Not sent yet: every email a gezel sends waits for the user's approval, so this one is in the outbox (outbox/${draftId}.md) until they approve it, on its card or in the project's Connections.`,
       );
       expect(held.structured).toMatchObject({ status: 'held-for-approval', draftId });
     }
@@ -259,7 +259,7 @@ describe('registerSocialTools', () => {
       'Published. https://bsky.test/p1',
     );
     expect((await call('publish_post', { draftId: 'p2' })).text).toBe(
-      "Not published: the user isn't directing this conversation, so the post is held in the outbox until they approve it in the project's Connections.",
+      "Not published yet: every post a gezel makes waits for the user's approval, so this one is in the outbox until they approve it, on its card or in the project's Connections.",
     );
     const disabled = await call('publish_post', { draftId: 'p3' });
     expect(disabled.isError).toBe(true);

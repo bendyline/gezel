@@ -21,9 +21,15 @@ Every project can carry:
 
 A **thread** is one conversation, with one of your crew, inside one project. Threads persist: close the app, come back next week, and the conversation is still there. Each of them keeps their own threads per project, so your researcher's threads don't tangle with your copywriter's. A thread contains the context that the model uses to respond to your requests.
 
-## Artifacts
+## Files
 
-When Gezel produces something that is an "accessory" to your files — a report, a script, an image, a spreadsheet — it lands in the project's **artifacts**. Artifacts are plain files on your disk, listed in the project's Artifacts tab, separate from your own files so nothing you own gets touched unless you ask.
+A project's **Files** tab holds everything in one tree, with up to three top folders:
+
+- **Artifacts** — what Gezel makes for you: a report, a script, an image, a spreadsheet. Artifacts are plain files on your disk, separate from your own files so nothing you own gets touched unless you ask.
+- **Workspace** — the project's own folder: the one you pointed it at, or the private one Gezel manages. Gezels may change files there only if the project's settings say so. It shows in code projects, and in any project where you turn it on under **Settings → Project tabs**.
+- **Shared documents** — the library every project shares, the same files you see in **Documents**.
+
+Nothing moves from one folder to another unless you move it.
 
 ## The default project
 
