@@ -92,6 +92,9 @@ export const RELEASE_IGNORED_PACKAGE_PATHS = [
   'packages/phonemizer-compat',
   'packages/ml-runtime',
   'packages/libreoffice-extension',
+  // Waits for its one-time hand bootstrap on npm (docs/npm-release.md), then
+  // moves to PUBLISHED_PACKAGES, after `inference`, as `{ dir: 'speech', typed: true }`.
+  'packages/speech',
   'evals',
 ];
 

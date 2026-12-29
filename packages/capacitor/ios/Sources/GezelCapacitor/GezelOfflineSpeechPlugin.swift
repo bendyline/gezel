@@ -8,8 +8,8 @@ import GezelSpeech
 #endif
 
 /// Offline speech: Whisper dictation and Kokoro narration on the optional
-/// GezelSpeech framework, with models the host downloads on request. One
-/// request runs at a time; models stay loaded between requests and are
+/// GezelSpeech framework, with models the host downloads on request or ships in
+/// the app. One request runs at a time; models stay loaded between requests and are
 /// released after a quiet spell or when the app leaves the foreground.
 @objc(GezelOfflineSpeechPlugin)
 public final class GezelOfflineSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -29,7 +29,11 @@ public final class GezelOfflineSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
     private let worker = DispatchQueue(label: "com.bendyline.gezel.speech", qos: .userInitiated)
     private let downloads = DispatchQueue(label: "com.bendyline.gezel.speech.downloads", qos: .utility)
     private let lock = NSLock()
-    private let models = SpeechModelStore()
+    /// Created in load(): `bundledModels` in capacitor.config names the folder of
+    /// the app's bundle (`public/_speech`) with the models it ships.
+    private lazy var models = SpeechModelStore(bundled: getConfig().getString("bundledModels").flatMap {
+        $0.isEmpty ? nil : Bundle.main.resourceURL?.appendingPathComponent($0, isDirectory: true)
+    })
     private var engine: OpaquePointer?
     private var activeId: String?
     private var downloading: String?
@@ -48,6 +52,7 @@ public final class GezelOfflineSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     public override func load() {
+        _ = models
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
             self?.enterBackground()
@@ -300,11 +305,15 @@ public final class GezelOfflineSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
 /// per model, declared files only, each verified against its SHA-256 before
 /// the model counts as installed. JavaScript names models and files; it never
 /// supplies paths.
+///
+/// An app may also ship models in its bundle, laid out the same way with the
+/// same marker. They are read in place: the app's signature covers their bytes.
 final class SpeechModelStore: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Failure: Error { case cancelled, failed(String, String) }
     private static let marker = "installed.json"
     /// The store's folder, in Application Support and excluded from backup.
     let root: URL
+    private let bundled: URL?
     private let maxFile: Int64
     private let lock = NSLock()
     private var cancelled = false
@@ -317,7 +326,7 @@ final class SpeechModelStore: NSObject, URLSessionDataDelegate, @unchecked Senda
     private var finished = DispatchSemaphore(value: 0)
     private var onBytes: ((Int64) -> Void)?
 
-    init(folder: String = "gezel-speech/models", maxFile: Int64 = 1 << 30) {
+    init(folder: String = "gezel-speech/models", maxFile: Int64 = 1 << 30, bundled: URL? = nil) {
         var url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(folder, isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -325,6 +334,7 @@ final class SpeechModelStore: NSObject, URLSessionDataDelegate, @unchecked Senda
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
         root = url
+        self.bundled = bundled
         self.maxFile = maxFile
     }
 
@@ -353,6 +363,11 @@ final class SpeechModelStore: NSObject, URLSessionDataDelegate, @unchecked Senda
     }
     func file(_ id: String?, _ name: String?) throws -> URL {
         let folder = try folder(id)
+        if let shipped = bundled?.appendingPathComponent(folder.lastPathComponent, isDirectory: true), let name,
+           installed(shipped)?[name] != nil {
+            let file = try inside(shipped, name)
+            if FileManager.default.fileExists(atPath: file.path) { return file }
+        }
         guard let files = installed(folder) else { throw Failure.failed("model-missing", "Download this speech model first") }
         guard let name, files[name] != nil else { throw Failure.failed("invalid-input", "This file is not part of the installed model") }
         let file = try inside(folder, name)
@@ -360,11 +375,14 @@ final class SpeechModelStore: NSObject, URLSessionDataDelegate, @unchecked Senda
         return file
     }
     func list() throws -> [[String: Any]] {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return folders.compactMap { folder in
-            guard Self.valid(id: folder.lastPathComponent), let files = installed(folder) else { return nil }
-            return ["id": folder.lastPathComponent, "files": files.keys.sorted()]
+        var found: [String: Set<String>] = [:]
+        for place in [bundled, root].compactMap({ $0 }) {
+            let folders = (try? FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: nil)) ?? []
+            for folder in folders where Self.valid(id: folder.lastPathComponent) {
+                if let files = installed(folder) { found[folder.lastPathComponent, default: []].formUnion(files.keys) }
+            }
         }
+        return found.sorted { $0.key < $1.key }.map { ["id": $0.key, "files": $0.value.sorted()] }
     }
     func remove(_ id: String) throws {
         let folder = try folder(id)

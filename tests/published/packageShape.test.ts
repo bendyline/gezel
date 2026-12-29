@@ -64,6 +64,8 @@ const PACKED_SIZE_BUDGETS: Record<string, number> = {
   '@bendyline/gezel-knowledge': 150_000, //             ~25 KB
   '@bendyline/gezel-retrieval': 50_000, //              ~16 KB
   '@bendyline/gezel-sandbox': 50_000, //                ~13 KB
+  // Nearly all of it is Kokoro's two pronunciation dictionaries.
+  '@bendyline/gezel-speech': 4_500_000, //             ~3 MB
   '@bendyline/gezel-inference': 9_000_000, //           5.8 MB
   '@bendyline/gezel-mcp': 300_000, //                  111 KB
   '@bendyline/gezel-connectors-spectral': 100_000, //    4 KB

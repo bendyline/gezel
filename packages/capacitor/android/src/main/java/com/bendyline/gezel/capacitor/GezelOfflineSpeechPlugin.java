@@ -17,8 +17,8 @@ import org.json.JSONArray;
 
 /**
  * Offline speech: Whisper dictation and Kokoro narration on the optional
- * gezel-speech runtime, with models the host downloads on request. One
- * request runs at a time; models stay loaded between requests and are
+ * gezel-speech runtime, with models the host downloads on request or ships in
+ * the app. One request runs at a time; models stay loaded between requests and are
  * released after a quiet spell or when the app leaves the foreground.
  */
 @CapacitorPlugin(name = "GezelOfflineSpeech")
@@ -34,7 +34,11 @@ public final class GezelOfflineSpeechPlugin extends Plugin {
     private ScheduledFuture<?> idle;
     private final List<PluginCall> waiters = new ArrayList<>();
 
-    @Override public void load() { models = new SpeechModels(getContext()); }
+    @Override public void load() {
+        // The models the app ships: a folder of its assets, `public/_speech` in capacitor.config.
+        String shipped = getConfig().getString("bundledModels");
+        models = new SpeechModels(getContext(), shipped == null || shipped.isEmpty() ? null : shipped);
+    }
 
     @PluginMethod public void status(PluginCall call) {
         try {

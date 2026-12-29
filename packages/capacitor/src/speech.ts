@@ -105,7 +105,7 @@ export interface MobileSpeechStatus {
   /** The engine is in this build and can load. */
   readonly available: boolean;
   readonly reason?: string;
-  /** Models whose every catalog file is installed and verified. */
+  /** Models whose every catalog file is installed and verified, or that the app ships. */
   readonly installed: ReadonlySet<string>;
   readonly downloading?: string;
 }
@@ -166,6 +166,12 @@ export interface MobileSpeechSynthesis {
 export interface MobileSpeechOptions {
   /** Kokoro's pronunciation dictionary as text, for American (`us`) or British (`gb`) voices. */
   lexicon(language: 'us' | 'gb'): Promise<string>;
+  /**
+   * The Kokoro voices an app ships with its model (`bundledModels` in
+   * capacitor.config). They may be spoken whether or not the catalog lists
+   * them, and Kokoro counts as installed with them alone.
+   */
+  voices?: readonly string[];
   plugin?: GezelOfflineSpeechPlugin;
   /** Waits before each retry of an interrupted download that saved no new bytes. */
   downloadRetryDelaysMs?: readonly number[];
@@ -424,7 +430,11 @@ export function createMobileSpeech(options: MobileSpeechOptions) {
       const installed = new Set<string>();
       for (const entry of value.models) {
         const model = mobileSpeechModel(entry.id);
-        if (model?.files.every((file) => entry.files.includes(file.name))) installed.add(model.id);
+        const files =
+          model?.kind === 'tts' && options.voices
+            ? [model.model, ...options.voices.map((voice) => `voices/${voice}.bin`)]
+            : model?.files.map((file) => file.name);
+        if (model && files?.every((file) => entry.files.includes(file))) installed.add(model.id);
       }
       return {
         available: value.available,
@@ -559,7 +569,7 @@ export function createMobileSpeech(options: MobileSpeechOptions) {
     }): Promise<MobileSpeechSynthesis> {
       const model = pick(input.model ?? 'kokoro-82m-v1.0', 'tts');
       const voice = input.voice ?? KOKORO_DEFAULT_VOICE;
-      if (!model.voices?.some((entry) => entry.id === voice))
+      if (!options.voices?.includes(voice) && !model.voices?.some((entry) => entry.id === voice))
         throw new MobileSpeechError(
           'This narration voice is not available on this device.',
           'invalid-input',

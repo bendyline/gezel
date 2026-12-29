@@ -38,6 +38,8 @@ export const PACKAGE_BUILD_STAGES = [
     'gezel-connectors-spectral',
     // Depends on nothing; apps and, later, the service run programs through it.
     'gezel-sandbox',
+    // Bundles core's Kokoro frontend and copies inference's checked-in dictionaries.
+    'gezel-speech',
   ]),
   stage('inference and retrieval', ['gezel-inference', 'gezel-retrieval']),
   // Capacitor bundles inference's knowledge search from its built dist.

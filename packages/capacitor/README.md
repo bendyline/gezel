@@ -139,6 +139,13 @@ await speech.synthesize({ text, voice: 'af_heart', onChunk: play });
   app-private, no-backup storage, verifies each SHA-256, and resumes partial files
   with `Range`. JavaScript names models and files; it never supplies paths.
   `install()` retries interrupted transfers while they keep saving bytes.
+- **Models the app ships.** An app can carry Kokoro instead of downloading it: put
+  the folder `stageKokoro()` (`@bendyline/gezel-speech/staging`, `precision: 'int8'`)
+  writes among its web assets, name it in `capacitor.config`
+  (`plugins: { GezelOfflineSpeech: { bundledModels: 'public/_speech' } }`), and pass
+  the voices it holds as `createMobileSpeech({ voices })`. iOS reads the files in
+  place; Android unpacks each one into private storage when first used, because the
+  engine opens files by path, and checks its SHA-256.
 - **Narration.** Phonemes are planned in JavaScript by `@bendyline/gezel/kokoro`
   from the dictionaries in `kokoro-lexicon/`, so no eSpeak NG (GPL-3) ships.
   Each sentence comes back as 24 kHz PCM with word timings from the model's
