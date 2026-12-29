@@ -31,6 +31,7 @@ const EFFICIENCY_PROVIDERS: ReadonlySet<ProviderName> = new Set<ProviderName>([
   'openai',
   'codex-cli',
   'copilot',
+  'openrouter',
 ]);
 
 function choiceFor(setting: ModelRoutingSetting): (typeof CHOICES)[number] {

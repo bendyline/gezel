@@ -1192,7 +1192,7 @@ describe('quota meter', () => {
   // reachable from inside the dropdown.
   it('opens the stats dropdown on click without leaving the current view', async () => {
     render(<App />);
-    const pill = await screen.findByRole('button', { name: /1239\/1500/ });
+    const pill = await screen.findByRole('button', { name: /1,239\/1,500/ });
 
     // Tooltip is preserved — it's the only affordance a hovering mouse gets.
     expect(pill).toHaveAttribute('title', expect.stringContaining('Premium interactions'));
@@ -1215,7 +1215,7 @@ describe('quota meter', () => {
 
   it('closes when another header popover opens', async () => {
     render(<App />);
-    const pill = await screen.findByRole('button', { name: /1239\/1500/ });
+    const pill = await screen.findByRole('button', { name: /1,239\/1,500/ });
     fireEvent.click(pill);
     expect(await screen.findByText('Remaining')).toBeInTheDocument();
 
@@ -1230,7 +1230,7 @@ describe('quota meter', () => {
 
   it('sits before the header tray holding the combined task-speed control', async () => {
     render(<App />);
-    await screen.findByRole('button', { name: /1239\/1500/ });
+    await screen.findByRole('button', { name: /1,239\/1,500/ });
 
     const cluster = screen.getByTestId('app-header').querySelector('.app-header-right');
     const children = [...(cluster?.children ?? [])];
@@ -1266,7 +1266,7 @@ describe('quota meter', () => {
     await waitFor(() => expect(api.getUsage).toHaveBeenCalled());
     await waitFor(() => expect(api.getQueueStatus).toHaveBeenCalled());
 
-    expect(screen.queryByRole('button', { name: /1239\/1500/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /1,239\/1,500/ })).not.toBeInTheDocument();
   });
 });
 

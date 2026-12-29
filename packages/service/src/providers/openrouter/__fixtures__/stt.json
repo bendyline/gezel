@@ -1,0 +1,60 @@
+{
+  "data": [
+    {
+      "id": "openai/whisper-large-v3-turbo",
+      "name": "OpenAI: Whisper Large V3 Turbo",
+      "description": "Whisper Large V3 Turbo is an optimized version of OpenAI's Whisper Large V3 speech recognition model, designed for speed and cost efficiency. It supports transcription across 99+ languages with a...",
+      "created": 1777642266,
+      "input_modalities": [
+        {
+          "type": "audio"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "transcription",
+          "supported_parameters": {
+            "response_format": {
+              "type": "enum",
+              "values": ["json", "verbose_json"]
+            },
+            "timestamp_granularities": {
+              "type": "array",
+              "items": {
+                "type": "enum",
+                "values": ["word", "segment"]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "openai/gpt-transcribe",
+      "name": "OpenAI: GPT Transcribe",
+      "description": "GPT Transcribe is a high-accuracy speech-to-text model from OpenAI. It is suited for recorded audio, streamed file transcription, and committed Realtime turns, with free-form context, keyword hints, and multiple language...",
+      "created": 1785973897,
+      "input_modalities": [
+        {
+          "type": "audio"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "transcription",
+          "supported_parameters": {
+            "response_format": {
+              "type": "enum",
+              "values": ["json"]
+            },
+            "keyterms": {
+              "type": "array",
+              "max_items": 1000
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "total_count": 2
+}

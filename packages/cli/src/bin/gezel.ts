@@ -2398,6 +2398,7 @@ const CONCURRENCY_SERVICE_PROVIDERS = [
   'copilot',
   'openai',
   'anthropic',
+  'openrouter',
 ] as const;
 
 model

@@ -54,6 +54,12 @@ const ProviderNameEnum = z.enum([
   // loop and tools run here. NOT a local provider: whether a server may see
   // personal data is its own per-server switch (`modelServerRestrictsPersonalData`).
   'openai-compatible',
+  // OpenRouter: one account that reaches many companies' models. The model id
+  // is OpenRouter's own (`anthropic/claude-…`), so a stored reference always
+  // carries the provider in front of it (`openrouter:<model>`). The turn loop
+  // runs here from Gezel's transcript. NOT a local provider: everything sent
+  // leaves this computer.
+  'openrouter',
 ]);
 // Retain this shared enum's name instead of expanding it in every declaration.
 export interface ProviderNameZodSchema extends z.ZodEnum<(typeof ProviderNameEnum)['enum']> {}
@@ -94,16 +100,26 @@ export const LOCAL_PROVIDER_NAMES: readonly ProviderName[] = [
 /**
  * Providers whose turns Gezel runs from its own transcript, the way it runs an
  * on-device engine's: the prompt is rebuilt from the local message history,
- * compaction is Gezel's, turns get the long timeout, memory extraction is
- * throttled, and prompt style follows the model's size. The local engines plus
- * model servers (`openai-compatible`).
+ * compaction is Gezel's, turns get the long timeout, and prompt style follows
+ * the model's size where one is known. The local engines plus model servers
+ * (`openai-compatible`) and OpenRouter.
  *
- * Not a privacy test: a model server is not on this computer. Whether data may
- * be sent somewhere is `isLocalProvider` / `modelRunsOnThisComputer` (and, for
- * model servers, the per-server switch).
+ * Not a privacy test: a model server is not on this computer, and OpenRouter
+ * never is. Whether data may be sent somewhere is `isLocalProvider` /
+ * `modelRunsOnThisComputer` (and, for model servers, the per-server switch).
+ * Not a speed test either; see {@link isSlowTurnProvider}.
  */
 export function usesLocalTurnLoop(name: ProviderName): boolean {
-  return isLocalProvider(name) || name === 'openai-compatible';
+  return isLocalProvider(name) || name === 'openai-compatible' || name === 'openrouter';
+}
+
+/**
+ * Providers where one model call can hold a single engine for minutes, so
+ * background chores wait for a quiet moment. OpenRouter runs Gezel's turn loop
+ * but answers many requests at once.
+ */
+export function isSlowTurnProvider(name: ProviderName): boolean {
+  return usesLocalTurnLoop(name) && name !== 'openrouter';
 }
 
 export function isLocalProvider(name: ProviderName): boolean {
@@ -1097,6 +1113,8 @@ const ChatMessageObject = z.object({
    * commit time have no trustworthy phase timing.
    */
   reasoningDurationMs: z.number().int().nonnegative().optional(),
+  /** What the reply cost in US dollars, from providers that report it (OpenRouter). */
+  costUsd: z.number().nonnegative().optional(),
   /**
    * Tool-call bodies the model emitted that the salvage layer
    * couldn't parse — the literal text from `<|tool_call|>` markers

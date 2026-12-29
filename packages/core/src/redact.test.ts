@@ -29,6 +29,13 @@ describe('redactCredentials', () => {
     expect(redactCredentials(line)).not.toContain('sk-ant-');
   });
 
+  it('redacts OpenRouter keys (sk-or-v1-…)', () => {
+    const key = `sk-or-v1-${'0a1b2c3d'.repeat(8)}`;
+    expect(redactCredentials(`OPENROUTER_API_KEY=${key} next`)).toBe(
+      'OPENROUTER_API_KEY=[REDACTED] next',
+    );
+  });
+
   it('redacts classic GitHub PATs (ghp_<36>)', () => {
     const line = 'cloning with ghp_ABCdefGHIjklMNOpqrSTUvwxYZ0123456789 now';
     expect(redactCredentials(line)).toContain('[REDACTED]');

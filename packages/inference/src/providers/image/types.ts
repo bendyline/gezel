@@ -167,6 +167,8 @@ export interface ImageGenerationMeta {
   widthPx: number;
   heightPx: number;
   durationMs: number;
+  /** What the picture cost in US dollars, from engines that report it. */
+  costUsd?: number;
   /**
    * Set when `inputImages` were supplied but the resolved model does not
    * support img2img — the provider dropped the sources and generated from
@@ -321,6 +323,13 @@ export interface ImageProvider {
    * Providers without a local default omit it.
    */
   resolveDefaultModelId?(): Promise<string | undefined>;
+  /**
+   * What one picture will cost in US dollars, shown when the person is asked
+   * to approve it. Only for engines that charge a known price per picture.
+   */
+  estimateCostUsd?(
+    input: Pick<ImageGenerationInput, 'model' | 'width' | 'height' | 'aspectRatio' | 'quality'>,
+  ): Promise<number | undefined>;
   /**
    * Stream the install of one catalog model. When `signal` is supplied
    * and aborts mid-download, providers should leave any `.partial` file

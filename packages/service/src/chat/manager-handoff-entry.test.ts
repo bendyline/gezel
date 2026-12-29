@@ -11,6 +11,7 @@ import { Store } from '../fs/store.js';
 import { HistoryManager } from '../history/manager.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { MockProvider } from '../providers/mock.js';
+import { describeOpenRouterFailure } from '../providers/openrouter/errors.js';
 import { FileSecretStore } from '../secrets/file-store.js';
 import { dispatchTaskEntry } from '../tasks/entry-dispatch.js';
 import { TaskManager } from '../tasks/manager.js';
@@ -505,6 +506,42 @@ describe('handoff seed wording', () => {
       stepId: 'review',
       gezelId: 'worker',
       detail: expect.stringContaining('third abort'),
+      needsPerson: false,
+    });
+  });
+
+  it.each([
+    [402, 'Insufficient credits', 'is out of credit'],
+    [429, 'Rate limit exceeded: free-models-per-day', "used today's free OpenRouter requests"],
+  ])('asks for the person at once when OpenRouter answers %i %s', async (status, message, says) => {
+    const task = await tasks.create('p1', {
+      title: 'Review a patch without credit',
+      assignee: { kind: 'gezel', gezelId: 'worker' },
+      steps: [{ id: 'review', name: 'Review', prompt: 'Review the assigned patch record.' }],
+      createdBy: { kind: 'user' },
+    });
+    vi.spyOn(mock, 'nextScriptedSendFailure').mockImplementation(() => {
+      throw describeOpenRouterFailure({ status, body: { error: { message, code: status } } });
+    });
+    const exhausted = vi.fn(async () => {});
+    manager.setHandoffExhaustedHandler(exhausted);
+
+    await manager.startHandoffSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: task.ref,
+      stepId: 'review',
+      kind: 'entry',
+    });
+    await manager.drainBackground();
+
+    expect(mock.calls.filter((call) => call.kind === 'send')).toHaveLength(1);
+    expect(exhausted).toHaveBeenCalledExactlyOnceWith({
+      taskRef: task.ref,
+      stepId: 'review',
+      gezelId: 'worker',
+      detail: expect.stringContaining(says),
+      needsPerson: true,
     });
   });
 
@@ -693,6 +730,7 @@ describe('handoff seed wording', () => {
       stepId: 'draft-invoice',
       gezelId: 'worker',
       detail: expect.stringContaining('the workspace write_file tool is unavailable'),
+      needsPerson: false,
     });
   });
 

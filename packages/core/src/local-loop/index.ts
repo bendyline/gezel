@@ -38,6 +38,8 @@ export * from './tool-evidence-replay.js';
 export * from './tool-failure-tracker.js';
 export * from './tool-grammar.js';
 export * from './wire-profile.js';
+export * from './reasoning-details.js';
+export * from './billed-usage.js';
 export * from './tool-repeat-tracker.js';
 export * from './turn-abort-error.js';
 export * from './turn-step-fold.js';

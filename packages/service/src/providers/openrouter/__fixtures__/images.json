@@ -1,0 +1,510 @@
+{
+  "data": [
+    {
+      "id": "google/gemini-nano-banana-2.1",
+      "name": "Google: Nano Banana 2.1",
+      "description": "Nano Banana 2.1 (Gemini Nano Banana 2.1) is Google's image generation and editing model on the Flash tier, succeeding Nano Banana 2 and Nano Banana Pro. It improves product recontextualization,...",
+      "created": 1791300825,
+      "supported_parameters": {
+        "resolution": {
+          "type": "enum",
+          "values": ["1K", "2K", "4K"]
+        },
+        "aspect_ratio": {
+          "type": "enum",
+          "values": [
+            "1:1",
+            "1:4",
+            "1:8",
+            "2:3",
+            "3:2",
+            "3:4",
+            "4:1",
+            "4:3",
+            "4:5",
+            "5:4",
+            "8:1",
+            "9:16",
+            "16:9",
+            "21:9"
+          ]
+        },
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 1
+        },
+        "input_references": {
+          "type": "range",
+          "min": 0,
+          "max": 14
+        }
+      },
+      "supports_streaming": false,
+      "input_modalities": [
+        {
+          "type": "image",
+          "supported_inputs": {
+            "references": {
+              "type": "integer",
+              "min": 0,
+              "max": 14
+            }
+          }
+        },
+        {
+          "type": "text"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "resolution": {
+              "type": "enum",
+              "values": ["1K", "2K", "4K"]
+            },
+            "aspect_ratio": {
+              "type": "enum",
+              "values": [
+                "1:1",
+                "1:4",
+                "1:8",
+                "2:3",
+                "3:2",
+                "3:4",
+                "4:1",
+                "4:3",
+                "4:5",
+                "5:4",
+                "8:1",
+                "9:16",
+                "16:9",
+                "21:9"
+              ]
+            },
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 1
+            }
+          },
+          "streaming": false
+        }
+      ],
+      "endpoints": "/api/v1/images/models/google/gemini-nano-banana-2.1/endpoints"
+    },
+    {
+      "id": "openai/gpt-image-2.6-flare",
+      "name": "OpenAI: GPT Image 2.6 Flare",
+      "description": "GPT Image 2.6 Flare is OpenAI's image generation and editing model optimized for speed: fast iteration and interactive text-to-image and image-to-image workflows, generating about 50% faster than GPT Image 2.5....",
+      "created": 1793835351,
+      "supported_parameters": {
+        "aspect_ratio": {
+          "type": "enum",
+          "values": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "21:9",
+            "auto",
+            "4:5",
+            "5:4",
+            "2:1",
+            "1:2",
+            "3:1",
+            "1:3"
+          ]
+        },
+        "output_format": {
+          "type": "enum",
+          "values": ["png", "jpeg", "webp", "gif"]
+        },
+        "quality": {
+          "type": "enum",
+          "values": ["auto", "low", "medium", "high", "xhigh", "max"]
+        },
+        "background": {
+          "type": "enum",
+          "values": ["auto", "transparent", "opaque"]
+        },
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 10
+        },
+        "input_references": {
+          "type": "range",
+          "min": 0,
+          "max": 16
+        },
+        "output_compression": {
+          "type": "range",
+          "min": 0,
+          "max": 100
+        }
+      },
+      "supports_streaming": true,
+      "input_modalities": [
+        {
+          "type": "text"
+        },
+        {
+          "type": "image",
+          "supported_inputs": {
+            "references": {
+              "type": "integer",
+              "min": 0,
+              "max": 16
+            }
+          }
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "aspect_ratio": {
+              "type": "enum",
+              "values": [
+                "1:1",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "16:9",
+                "9:16",
+                "21:9",
+                "auto",
+                "4:5",
+                "5:4",
+                "2:1",
+                "1:2",
+                "3:1",
+                "1:3"
+              ]
+            },
+            "output_format": {
+              "type": "enum",
+              "values": ["png", "jpeg", "webp", "gif"]
+            },
+            "quality": {
+              "type": "enum",
+              "values": ["auto", "low", "medium", "high", "xhigh", "max"]
+            },
+            "background": {
+              "type": "enum",
+              "values": ["auto", "transparent", "opaque"]
+            },
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 10
+            },
+            "output_compression": {
+              "type": "integer",
+              "min": 0,
+              "max": 100
+            }
+          },
+          "streaming": true
+        }
+      ],
+      "endpoints": "/api/v1/images/models/openai/gpt-image-2.6-flare/endpoints"
+    },
+    {
+      "id": "black-forest-labs/flux-3-image",
+      "name": "Black Forest Labs: FLUX 3 Image",
+      "description": "FLUX.3 Image is Black Forest Labs' flagship image generation and editing model. It handles text-to-image and multi-reference editing with up to 10 input images, and renders at fixed resolution tiers...",
+      "created": 1790885807,
+      "supported_parameters": {
+        "resolution": {
+          "type": "enum",
+          "values": ["768", "1K", "1.5K", "2K", "4K"]
+        },
+        "aspect_ratio": {
+          "type": "enum",
+          "values": [
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "1:1",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2",
+            "9:21",
+            "auto"
+          ]
+        },
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 1
+        },
+        "input_references": {
+          "type": "range",
+          "min": 0,
+          "max": 10,
+          "min_edge": 256,
+          "max_pixels": 16777216
+        }
+      },
+      "supports_streaming": false,
+      "input_modalities": [
+        {
+          "type": "text"
+        },
+        {
+          "type": "image",
+          "supported_inputs": {
+            "references": {
+              "type": "integer",
+              "min": 0,
+              "max": 10
+            },
+            "side_length": {
+              "type": "integer",
+              "min": 256,
+              "unit": "pixel"
+            },
+            "max_pixels": {
+              "value": 16777216,
+              "unit": "pixel"
+            }
+          }
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "resolution": {
+              "type": "enum",
+              "values": ["768", "1K", "1.5K", "2K", "4K"]
+            },
+            "aspect_ratio": {
+              "type": "enum",
+              "values": [
+                "21:9",
+                "2:1",
+                "16:9",
+                "3:2",
+                "7:5",
+                "4:3",
+                "5:4",
+                "1:1",
+                "4:5",
+                "3:4",
+                "5:7",
+                "2:3",
+                "9:16",
+                "1:2",
+                "9:21",
+                "auto"
+              ]
+            },
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 1
+            }
+          },
+          "streaming": false
+        }
+      ],
+      "endpoints": "/api/v1/images/models/black-forest-labs/flux-3-image/endpoints"
+    },
+    {
+      "id": "recraft/recraft-v4-vector",
+      "name": "Recraft: Recraft V4 Vector",
+      "description": "Recraft V4 Vector is the vector (SVG) variant of Recraft V4. It supports text and image inputs and produces vector image output across multiple aspect ratios. Compared to the raster...",
+      "created": 1778707333,
+      "supported_parameters": {
+        "aspect_ratio": {
+          "type": "enum",
+          "values": [
+            "1:1",
+            "2:1",
+            "1:2",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "5:4",
+            "4:5",
+            "16:9",
+            "9:16",
+            "auto"
+          ]
+        },
+        "output_format": {
+          "type": "enum",
+          "values": ["svg"]
+        },
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 6
+        },
+        "input_references": {
+          "type": "range",
+          "min": 0,
+          "max": 1,
+          "min_edge": 256
+        }
+      },
+      "supports_streaming": false,
+      "input_modalities": [
+        {
+          "type": "text"
+        },
+        {
+          "type": "image",
+          "supported_inputs": {
+            "references": {
+              "type": "integer",
+              "min": 0,
+              "max": 1
+            },
+            "side_length": {
+              "type": "integer",
+              "min": 256,
+              "unit": "pixel"
+            }
+          }
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "aspect_ratio": {
+              "type": "enum",
+              "values": [
+                "1:1",
+                "2:1",
+                "1:2",
+                "3:2",
+                "2:3",
+                "4:3",
+                "3:4",
+                "5:4",
+                "4:5",
+                "16:9",
+                "9:16",
+                "auto"
+              ]
+            },
+            "output_format": {
+              "type": "enum",
+              "values": ["svg"]
+            },
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 6
+            }
+          },
+          "streaming": false
+        }
+      ],
+      "endpoints": "/api/v1/images/models/recraft/recraft-v4-vector/endpoints"
+    },
+    {
+      "id": "recraft/remove-background",
+      "name": "Recraft: Remove Background",
+      "description": "Recraft Remove Background is Recraft's image tool that removes the background from a photo or illustration and returns the subject on a transparent background. It takes one input image (PNG,...",
+      "created": 1796372280,
+      "supported_parameters": {
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 1
+        },
+        "input_references": {
+          "type": "range",
+          "min": 1,
+          "max": 1,
+          "min_edge": 256
+        }
+      },
+      "supports_streaming": false,
+      "input_modalities": [
+        {
+          "type": "image",
+          "supported_inputs": {
+            "references": {
+              "type": "integer",
+              "min": 1,
+              "max": 1
+            },
+            "side_length": {
+              "type": "integer",
+              "min": 256,
+              "unit": "pixel"
+            }
+          }
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 1
+            }
+          },
+          "streaming": false
+        }
+      ],
+      "endpoints": "/api/v1/images/models/recraft/remove-background/endpoints"
+    },
+    {
+      "id": "tencent/hy-world-2.1-panorama",
+      "name": "Tencent: HY-World 2.1 Panorama",
+      "description": "HY-World 2.1 Panorama is a 360-degree panorama generation model from Tencent, part of the Hunyuan World family. It turns a single text prompt into one high-resolution equirectangular panorama suitable for...",
+      "created": 1794608245,
+      "supported_parameters": {
+        "n": {
+          "type": "range",
+          "min": 1,
+          "max": 1
+        }
+      },
+      "supports_streaming": false,
+      "input_modalities": [
+        {
+          "type": "text"
+        }
+      ],
+      "output_modalities": [
+        {
+          "type": "image",
+          "supported_parameters": {
+            "n": {
+              "type": "integer",
+              "min": 1,
+              "max": 1
+            }
+          },
+          "streaming": false
+        }
+      ],
+      "endpoints": "/api/v1/images/models/tencent/hy-world-2.1-panorama/endpoints"
+    }
+  ],
+  "total_count": 6
+}

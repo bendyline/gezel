@@ -256,6 +256,33 @@ function gptStepDown(model: string, listed: readonly string[]): string | null {
 }
 
 /**
+ * OpenRouter's Claude and GPT ids are the makers' own behind an author prefix,
+ * with a dot in Claude's version (`anthropic/claude-opus-5.5`). A variant
+ * (`:free`, `:nitro`) is a different offer of the model, so it is not stepped.
+ */
+function openRouterStepDown(model: string, listed: readonly string[]): string | null {
+  const ladders = [
+    {
+      author: 'anthropic/',
+      step: claudeStepDown,
+      toMaker: (id: string) => id.replaceAll('.', '-'),
+    },
+    { author: 'openai/', step: gptStepDown, toMaker: (id: string) => id },
+  ];
+  for (const { author, step, toMaker } of ladders) {
+    if (!model.startsWith(author)) continue;
+    const byMakerId = new Map(
+      listed
+        .filter((id) => id.startsWith(author) && !id.includes(':'))
+        .map((id) => [toMaker(id.slice(author.length)), id]),
+    );
+    const pick = step(toMaker(model.slice(author.length)), [...byMakerId.keys()]);
+    return pick ? (byMakerId.get(pick) ?? null) : null;
+  }
+  return null;
+}
+
+/**
  * The lighter sibling of a hosted model on the same provider, among the ids
  * the provider lists now, or null. Opus, Fable and Mythos step down to
  * Sonnet, Sonnet to Haiku, a GPT Sol or Astra model to Luna, always within
@@ -281,6 +308,9 @@ export function lighterHostedSibling(args: {
     case 'openai':
     case 'codex-cli':
       pick = gptStepDown(args.model, listed);
+      break;
+    case 'openrouter':
+      pick = openRouterStepDown(args.model, listed);
       break;
     default:
       pick = null;

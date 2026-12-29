@@ -5,10 +5,15 @@
  */
 
 import { createLogger } from '@bendyline/gezel';
+import type { ConfigStore } from '@bendyline/gezel-inference/internal/fs/config-store';
 import type { TextToSpeechProvider } from '@bendyline/gezel-inference/internal/providers/audio/types';
 import type { RemotesRegistry } from '../../remotes/registry.js';
+import type { OpenRouterAccount } from '../openrouter/account.js';
+import { isHostedModelId } from '../openrouter/audio-models.js';
+import { OpenRouterRequestError } from '../openrouter/errors.js';
 import { ProviderLifecycle } from '../provider-lifecycle.js';
 import { type RemoteTarget, resolveRemoteTarget } from '../remote/resolve.js';
+import { OpenRouterTtsProvider } from './openrouter-tts.js';
 import { RemoteTtsProvider } from './remote-tts.js';
 import { createTextToSpeechProvider } from './tts-factory.js';
 
@@ -17,11 +22,16 @@ const log = createLogger('audio');
 export interface TextToSpeechManagerOptions {
   home: string;
   env?: NodeJS.ProcessEnv;
+  /** Both only for `providerForRequest`: the person's choice of engine and their sign-in. */
+  store?: Pick<ConfigStore, 'readConfig'>;
+  openRouter?: Pick<OpenRouterAccount, 'media'>;
 }
 
 export class TextToSpeechProviderManager {
   private readonly home: string;
   private readonly env: NodeJS.ProcessEnv | undefined;
+  private readonly store: Pick<ConfigStore, 'readConfig'> | undefined;
+  private readonly openRouter: Pick<OpenRouterAccount, 'media'> | undefined;
 
   private readonly local = new ProviderLifecycle<TextToSpeechProvider>(new Set(['synthesize']));
   private remotes: RemotesRegistry | undefined;
@@ -34,6 +44,8 @@ export class TextToSpeechProviderManager {
   constructor(opts: TextToSpeechManagerOptions) {
     this.home = opts.home;
     this.env = opts.env;
+    this.store = opts.store;
+    this.openRouter = opts.openRouter;
   }
 
   setRemotes(remotes: RemotesRegistry): void {
@@ -49,6 +61,28 @@ export class TextToSpeechProviderManager {
     const target = resolveRemoteTarget(model, this.remotes);
     if (!target) return this.current();
     return this.providerForRemoteTarget(target);
+  }
+
+  /**
+   * The engine for something the person or a gezel asked for: the hosted one
+   * when they chose it, else {@link providerForModel}. Unattended work never
+   * asks this, so it stays on this computer. `stayHere` says this request
+   * carries something that must.
+   */
+  async providerForRequest(
+    model: string | undefined,
+    opts: { stayHere: boolean },
+  ): Promise<TextToSpeechProvider> {
+    const hosted = this.openRouter && !opts.stayHere && (!model || isHostedModelId(model));
+    if (hosted && (await this.store?.readConfig())?.speechEngine === 'openrouter') {
+      const media = await this.openRouter?.media();
+      if (media) return new OpenRouterTtsProvider(media);
+      throw new OpenRouterRequestError(
+        'key_refused',
+        'Gezel is not signed in to OpenRouter. Sign in in Settings → OpenRouter, or pick the engine on this computer in Settings → Audio.',
+      );
+    }
+    return this.providerForModel(model);
   }
 
   private providerForRemoteTarget(target: RemoteTarget): TextToSpeechProvider {

@@ -10,6 +10,7 @@ export const HOSTED_PROVIDER_DEFAULT_MODELS = {
   'anthropic-cli': 'sonnet',
   'codex-cli': 'gpt-6.1-sol',
   openai: 'gpt-6.1-sol',
+  openrouter: 'anthropic/claude-sonnet-5.5',
 } as const;
 
 export function hostedProviderDefaultModel(providerName: string): string | undefined {

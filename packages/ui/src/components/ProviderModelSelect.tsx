@@ -10,6 +10,8 @@ import { Select } from '../primitives/index.js';
 import { requestSettingsSection } from '../settings-nav.js';
 import { detectDs4Availability } from '../views/ds4-availability.js';
 import { loadRemoteServers, remoteServerLabel } from './ModelPicker.js';
+import { LONG_LIST, SearchablePicker, type SearchableRow } from './SearchablePicker.js';
+import { modelFacts, priceNote } from './model-facts.js';
 import { deviceLabel, providerLabel } from './provider-label.js';
 
 /**
@@ -102,6 +104,8 @@ function providerLabelFor(provider: ProviderName): string {
       return providerLabel('remote');
     case 'openai-compatible':
       return providerLabel('openai-compatible');
+    case 'openrouter':
+      return providerLabel('openrouter');
     default:
       return provider;
   }
@@ -199,6 +203,7 @@ export function ProviderModelSelect({
       }
       if (cfg.hasOpenaiApiKey) candidates.push('openai');
       if (cfg.hasAnthropicApiKey) candidates.push('anthropic');
+      if (cfg.hasOpenrouterApiKey) candidates.push('openrouter');
       // CLI providers — only show when the underlying binary is
       // actually installed. Without this, picking "Claude CLI" with
       // no `claude` on PATH lands an actionable error on the first
@@ -292,6 +297,7 @@ export function ProviderModelSelect({
         'anthropic',
         'anthropic-cli',
         'codex-cli',
+        'openrouter',
       ];
       filtered.sort((a, b) => order.indexOf(a.provider) - order.indexOf(b.provider));
       setEntries(filtered);
@@ -349,16 +355,44 @@ export function ProviderModelSelect({
     );
   }
 
+  const choose = (v: string) => {
+    const parsed = parseComposite(v);
+    if (parsed.kind === 'inherit') onChange(null, undefined);
+    else onChange(parsed.provider, parsed.model);
+  };
+  const allModels = entries.flatMap((entry) => entry.models);
+  if (allModels.length > LONG_LIST) {
+    const rows: SearchableRow[] = [
+      { value: COMPOSITE_INHERIT, label: inheritLabel },
+      ...entries.flatMap((entry) =>
+        entry.models.map((m) => ({
+          value: `${entry.provider}:${m.id}`,
+          label: m.name,
+          // A model server's label is already its group.
+          group: m.group && m.group !== entry.label ? `${entry.label} · ${m.group}` : entry.label,
+          chosenLabel: `${entry.label} — ${m.name}`,
+          facts: modelFacts(m),
+        })),
+      ),
+    ];
+    return (
+      <SearchablePicker
+        value={selectValue}
+        rows={rows}
+        onChange={choose}
+        ariaLabel="Model"
+        placeholder={
+          provider ? `${providerLabelFor(provider)}${model ? ` — ${model}` : ''}` : inheritLabel
+        }
+        searchPlaceholder={`Search ${allModels.length} models`}
+        note={priceNote(allModels)}
+        disabled={disabled}
+      />
+    );
+  }
+
   return (
-    <Select.Root
-      value={selectValue}
-      onValueChange={(v) => {
-        const parsed = parseComposite(v);
-        if (parsed.kind === 'inherit') onChange(null, undefined);
-        else onChange(parsed.provider, parsed.model);
-      }}
-      disabled={disabled}
-    >
+    <Select.Root value={selectValue} onValueChange={choose} disabled={disabled}>
       <Select.Trigger>
         <Select.Value />
       </Select.Trigger>

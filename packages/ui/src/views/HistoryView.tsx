@@ -572,6 +572,8 @@ const PROVIDER_LABELS: Record<string, string> = {
   mlx: 'MLX',
   ollama: 'Ollama',
   openai: 'OpenAI',
+  'openai-compatible': 'Model server',
+  openrouter: 'OpenRouter',
   remote: 'Remote device',
 };
 

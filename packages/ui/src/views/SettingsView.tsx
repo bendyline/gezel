@@ -108,6 +108,7 @@ const loadMlxSettingsModule = () => import('./MlxSettings.js');
 const loadMicrophoneSettingsModule = () => import('./MicrophoneSettings.js');
 const loadOllamaSettingsModule = () => import('./OllamaSettings.js');
 const loadModelServersSettingsModule = () => import('./ModelServersSettings.js');
+const loadOpenRouterSettingsModule = () => import('./OpenRouterSettings.js');
 const loadSecurityComplianceSettingsModule = () => import('./SecurityComplianceSettings.js');
 const loadVideoEngineSettingsModule = () => import('./VideoEngineSettings.js');
 
@@ -196,6 +197,11 @@ const ModelServersSettings = lazy(() =>
     default: ModelServersSettings,
   })),
 );
+const OpenRouterSettings = lazy(() =>
+  loadOpenRouterSettingsModule().then(({ OpenRouterSettings }) => ({
+    default: OpenRouterSettings,
+  })),
+);
 const SecurityComplianceSettings = lazy(() =>
   loadSecurityComplianceSettingsModule().then(({ SecurityComplianceSettings }) => ({
     default: SecurityComplianceSettings,
@@ -236,6 +242,7 @@ type SectionId =
   | 'codexCli'
   | 'anthropic'
   | 'anthropicCli'
+  | 'openRouter'
   | 'ollama'
   | 'modelServers'
   | 'llamaCpp'
@@ -274,6 +281,7 @@ const SECTION_IDS: ReadonlySet<string> = new Set<SectionId>([
   'codexCli',
   'anthropic',
   'anthropicCli',
+  'openRouter',
   'ollama',
   'modelServers',
   'llamaCpp',
@@ -316,6 +324,9 @@ function preloadSettingsSection(section: SectionId): void {
       break;
     case 'modelServers':
       loading = loadModelServersSettingsModule();
+      break;
+    case 'openRouter':
+      loading = loadOpenRouterSettingsModule();
       break;
     case 'llamaCpp':
       loading = loadLlamaCppSettingsModule();
@@ -413,6 +424,7 @@ const EXTERNAL_CHAT_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>([
   'codexCli',
   'anthropic',
   'anthropicCli',
+  'openRouter',
 ]);
 
 /**
@@ -439,6 +451,7 @@ function buildSections(platform: string | undefined): SettingsNavEntry[] {
     { id: 'codexCli', label: 'OpenAI Codex CLI', group: 'ai' },
     { id: 'anthropic', label: 'Anthropic Claude', group: 'ai' },
     { id: 'anthropicCli', label: 'Anthropic Claude CLI', group: 'ai' },
+    { id: 'openRouter', label: 'OpenRouter', group: 'ai' },
     { id: 'ollama', label: 'Ollama', group: 'ai' },
     { id: 'modelServers', label: 'Model servers', group: 'ai' },
     { id: 'nightShift', label: 'Night Shift' },
@@ -582,10 +595,15 @@ function DaemonSettingsView() {
       .catch(() => {});
   }, []);
 
-  const refreshConfig = useCallback(() => {
+  const refreshConfig = useCallback((announce = false) => {
     api
       .getConfig()
-      .then(setConfig)
+      .then((next) => {
+        setConfig(next);
+        if (announce) {
+          window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: next }));
+        }
+      })
       .catch((err) => setError((err as Error).message));
   }, []);
 
@@ -1230,21 +1248,7 @@ function DaemonSettingsView() {
   );
 
   const saveDefaultModel = useCallback(
-    async (
-      which:
-        | 'copilot'
-        | 'openai'
-        | 'anthropic'
-        | 'anthropic-cli'
-        | 'codex-cli'
-        | 'ollama'
-        | 'llama-cpp'
-        | 'mlx'
-        | 'ds4'
-        | 'remote'
-        | 'openai-compatible',
-      value: string | undefined,
-    ) => {
+    async (which: keyof NonNullable<ConfigResponse['defaultModel']>, value: string | undefined) => {
       setStatus('saving…');
       try {
         const res = await api.updateConfig({
@@ -1264,7 +1268,7 @@ function DaemonSettingsView() {
 
   const saveDefaultEffort = useCallback(
     async (
-      which: 'copilot' | 'openai' | 'anthropic' | 'anthropic-cli' | 'codex-cli' | 'ollama',
+      which: keyof NonNullable<ConfigResponse['defaultReasoningEffort']>,
       value: string | undefined,
     ) => {
       setStatus('saving…');
@@ -1733,6 +1737,7 @@ function DaemonSettingsView() {
     { id: 'codex-cli', label: 'OpenAI Codex CLI' },
     { id: 'anthropic', label: 'Anthropic Claude' },
     { id: 'anthropic-cli', label: 'Anthropic Claude CLI' },
+    { id: 'openrouter', label: 'OpenRouter' },
     { id: 'ollama', label: 'Ollama' },
   ];
 
@@ -2420,6 +2425,9 @@ function DaemonSettingsView() {
                               </Select.Item>
                               <Select.Item value="anthropic-cli">Anthropic CLI</Select.Item>
                               <Select.Item value="codex-cli">Codex CLI</Select.Item>
+                              <Select.Item value="openrouter">
+                                OpenRouter{config?.hasOpenrouterApiKey ? ' ✓' : ''}
+                              </Select.Item>
                             </Select.Content>
                           </Select.Root>
                         </SettingField>
@@ -2598,6 +2606,23 @@ function DaemonSettingsView() {
                     </button>
                     <button
                       type="button"
+                      className={`provider-pill${provider === 'openrouter' ? ' provider-pill-active' : ''}`}
+                      onClick={() =>
+                        config?.hasOpenrouterApiKey
+                          ? void setProvider('openrouter')
+                          : setSection('openRouter')
+                      }
+                      disabled={providerBlocked('openrouter')}
+                      title={
+                        providerBlocked('openrouter')
+                          ? blockedProviderTitle('openrouter')
+                          : undefined
+                      }
+                    >
+                      OpenRouter
+                    </button>
+                    <button
+                      type="button"
                       className={`provider-pill${provider === 'ollama' ? ' provider-pill-active' : ''}`}
                       onClick={() => void setProvider('ollama')}
                     >
@@ -2645,6 +2670,39 @@ function DaemonSettingsView() {
                         model={config?.defaultModel?.copilot}
                         value={config?.defaultReasoningEffort?.copilot}
                         onChange={(v) => void saveDefaultEffort('copilot', v)}
+                      />
+                    </div>
+                  </SettingField>
+                )}
+
+                {provider === 'openrouter' && !externalChatBlocked && (
+                  <SettingField
+                    label="Default model"
+                    hint={
+                      <>
+                        Sign-in, spending and privacy are on the{' '}
+                        <button
+                          type="button"
+                          className="gz-link-button"
+                          onClick={() => setSection('openRouter')}
+                        >
+                          OpenRouter
+                        </button>{' '}
+                        page.
+                      </>
+                    }
+                  >
+                    <div className="gz-setting-row">
+                      <ModelPicker
+                        provider="openrouter"
+                        value={config?.defaultModel?.openrouter}
+                        onChange={(v) => void saveDefaultModel('openrouter', v)}
+                      />
+                      <EffortPicker
+                        provider="openrouter"
+                        model={config?.defaultModel?.openrouter}
+                        value={config?.defaultReasoningEffort?.openrouter}
+                        onChange={(v) => void saveDefaultEffort('openrouter', v)}
                       />
                     </div>
                   </SettingField>
@@ -3819,6 +3877,16 @@ function DaemonSettingsView() {
                 // The default-provider row reads hasModelServers from config.
                 refreshConfig();
               }}
+            />
+          )}
+
+          {section === 'openRouter' && (
+            <OpenRouterSettings
+              config={config}
+              usage={usage?.providers.openrouter}
+              onConfigChanged={setConfig}
+              onAccountChanged={() => refreshConfig(true)}
+              onSetDefault={() => void setProvider('openrouter')}
             />
           )}
 

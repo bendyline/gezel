@@ -57,6 +57,7 @@ export const CHAT_PROVIDERS = [
   'copilot',
   'anthropic',
   'openai',
+  'openrouter',
   'apple-foundation-models',
 ] as const;
 export type ChatProvider = (typeof CHAT_PROVIDERS)[number];
@@ -191,6 +192,8 @@ export function defaultModelFor(p: ChatProvider): string {
       return 'claude-sonnet-4-6';
     case 'openai':
       return 'gpt-5';
+    case 'openrouter':
+      return 'anthropic/claude-sonnet-5.5';
     case 'apple-foundation-models':
       return 'apple-foundation-models';
   }
@@ -282,6 +285,10 @@ export function providerCredentialConfig(
       ? { openaiApiKey: key, ...(organization ? { openaiOrganization: organization } : {}) }
       : {};
   }
+  if (provider === 'openrouter') {
+    const key = env.OPENROUTER_API_KEY?.trim();
+    return key ? { openrouterApiKey: key } : {};
+  }
   return {};
 }
 
@@ -345,6 +352,16 @@ export function probeProviderAuth(
         message:
           'Anthropic provider requires ANTHROPIC_API_KEY in the environment. ' +
           'Export it (`export ANTHROPIC_API_KEY=sk-ant-...`) and re-run.',
+      };
+    }
+
+    case 'openrouter': {
+      if (env.OPENROUTER_API_KEY?.trim()) return { ok: true, message: '' };
+      return {
+        ok: false,
+        message:
+          'OpenRouter provider requires OPENROUTER_API_KEY in the environment. ' +
+          'Export it (`export OPENROUTER_API_KEY=sk-or-...`) and re-run. Every trial spends its credit.',
       };
     }
 

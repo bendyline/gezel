@@ -3,6 +3,7 @@ import type { PageLibraryManager } from '@bendyline/gezel-inference/internal/pag
 import type { RelevanceModelManager as InferenceRelevanceModelManager } from '@bendyline/gezel-inference/internal/relevance/manager';
 import type { AppToolRelayRegistry } from '../app-tools/relay-registry.js';
 import type { ModelServerRegistry } from '../providers/openai-compatible/registry.js';
+import type { OpenRouterAccount } from '../providers/openrouter/account.js';
 
 import type { AmbientDashboardGenerator } from '../ambient/dashboard-generator.js';
 import type { AppServeController } from '../app-serve/controller.js';
@@ -219,6 +220,8 @@ export interface ServiceContext extends EngineContext {
   remotes: RemotesRegistry;
   /** OpenAI-compatible model servers the person added (Settings → Model servers). */
   modelServers: ModelServerRegistry;
+  /** The person's OpenRouter key and what OpenRouter reports about it (Settings → OpenRouter). */
+  openRouterAccount: OpenRouterAccount;
   /** Whether each paired server is reachable now. See [remotes/reachability.ts](../remotes/reachability.ts). */
   remoteReachability?: RemoteReachability;
   /** Finds gezel servers on the local network (mDNS); null when discovery is off. */

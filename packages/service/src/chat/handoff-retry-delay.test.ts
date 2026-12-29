@@ -4,6 +4,7 @@ import {
   NOT_ENOUGH_MEMORY_MESSAGE,
 } from '@bendyline/gezel-inference/internal/providers/native/capacity-broker';
 import { describe, expect, it } from 'vitest';
+import { OpenRouterRequestError } from '../providers/openrouter/errors.js';
 import { handoffRetryDelayMs, isEngineRefusal } from './handoff-retry-delay.js';
 
 const DENIED =
@@ -36,5 +37,13 @@ describe('handoffRetryDelayMs', () => {
       reason: 'resident-below-minimum',
     });
     expect(handoffRetryDelayMs(resident, 1)).toBe(0);
+  });
+
+  it('waits out a busy OpenRouter model, whose limits are counted by the minute', () => {
+    const busy = new OpenRouterRequestError('busy', 'The model is busy.');
+    expect(handoffRetryDelayMs(busy, 1)).toBe(20_000);
+    expect(handoffRetryDelayMs(busy, 2)).toBe(65_000);
+    const broke = new OpenRouterRequestError('out_of_credit', 'Your credit ran out.');
+    expect(handoffRetryDelayMs(broke, 1)).toBe(0);
   });
 });

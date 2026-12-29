@@ -410,8 +410,23 @@
 
 /* Layout wrappers fill the field; a control (a picker, a select) keeps its
    own width instead of stretching into a slab. */
-.gz-setting > :is(div, ul, p) {
+.gz-setting > :is(div, ul, p, form) {
   align-self: stretch;
+}
+
+/* The field's gap is its rhythm. Zero specificity: a class that wants a
+   margin of its own still gets it. */
+:where(.gz-setting) > p {
+  margin-block: 0;
+}
+
+/* A link in a settings page wears the app's ink, not the browser's blue. */
+:where(.gz-settings-section) a {
+  color: var(--accent-text);
+}
+
+:where(.gz-settings-section) a:hover {
+  color: var(--accent-text-hover);
 }
 
 /* A text input whose value runs long (a server address, a path) fills its
@@ -1847,6 +1862,14 @@ label.gz-setting-inline {
 
 .provider-connection-state[data-tone="success"] {
   color: var(--success-text);
+}
+
+/* On the Audio page, above the engine it can replace. */
+.openrouter-audio-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
 }
 
 .provider-connection-callout {

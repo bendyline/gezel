@@ -63,7 +63,11 @@ export function MorningPanel({
               <span className="home-workshop-night-report-title">{task.title}</span>
               <span className="muted small">
                 {task.projectName}
-                {task.quotaHeld ? ' · waiting on your quota' : ''}
+                {task.needsSpendingLimit
+                  ? ' · waiting for a spending limit on your OpenRouter key'
+                  : task.quotaHeld
+                    ? ' · waiting on your quota'
+                    : ''}
               </span>
             </button>
           ))}

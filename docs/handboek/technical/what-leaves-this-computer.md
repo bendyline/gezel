@@ -20,7 +20,7 @@ You choose the level in **Settings → Security & compliance**, or with `gezel s
 | Traffic | What it carries | `super-lockdown` | `lockdown` | `connected` | `free` |
 | --- | --- | --- | --- | --- | --- |
 | Local models (llama.cpp, MLX, DwarfStar, Ollama) | Nothing leaves; the model runs on this machine | Allowed | Allowed | Allowed | Allowed |
-| Cloud model providers (API keys, Claude and Codex command-line tools, Copilot) | Your conversation, and any files Gezel reads in it, to the provider you chose | **Blocked** | Allowed | Allowed | Allowed |
+| Cloud model providers (API keys, Claude and Codex command-line tools, Copilot, OpenRouter) | Your conversation, and any files Gezel reads in it, to the provider you chose. With OpenRouter, also to the company running the model | **Blocked** | Allowed | Allowed | Allowed |
 | Model servers you added at another address (LM Studio, vLLM, llama.cpp's server) | Your conversation, and any files Gezel reads in it, to that server. Data kept on this computer only if you turn off its restriction switch | **Blocked** | Allowed | Allowed | Allowed |
 | Web search, Wikipedia lookups, and pages a gezel opens on its own | What Gezel searches for or the address it opens | **Blocked** | **Blocked** | Allowed | Allowed |
 | Saved web pages: sites a project follows, a web address in a message you send, and links a gezel asks for from a followed site | Requests for those pages, with your saved sign-in for a site you signed in to | **Blocked** | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own |
@@ -45,6 +45,8 @@ The levels are presets. **Settings → Security & compliance** can turn individu
 **Local models** never send your words anywhere. A downloaded model runs in an engine on this machine, and Gezel treats Ollama, which you run yourself, the same way.
 
 **Cloud model providers** receive what you would send them using their own product, under their terms. Gezel talks to them directly from this machine and adds no middleman. At `super-lockdown`, the service refuses to start a cloud chat at all, whichever path asks for one.
+
+**OpenRouter** passes each request on to a company that runs the model you picked, so two companies see it. Gezel asks OpenRouter to skip companies that train on what they receive, except for free models when you allowed that. If you choose OpenRouter for pictures, reading aloud or transcription, your words, pictures and recordings go the same way. Transcribing files in the background, and everything cameras and lookouts do, stays here. Requests are labeled as coming from Gezel, and never with your name, project or computer. [Use Gezel with OpenRouter](openrouter.md) covers the choices.
 
 **Google data and cloud models.** What a Google Calendar, Gmail or Google Drive connection brings in stays on models that run on this computer until you turn on **Let cloud AI read this** for that connection, under the project's **Tools → Connections**. A conversation that read it stays on this computer too, along with its memories and the files it saves to the project's artifacts. A gezel on a cloud model can still work in the project; it just can't read that connection. Files a gezel writes into your own folders, or into the shared library, are ordinary files that any gezel can read.
 

@@ -22,6 +22,7 @@ export * from './character.js';
 export * from './notifications.js';
 export * from './gezel.js';
 export * from './model-servers.js';
+export * from './openrouter.js';
 export * from './growth.js';
 export * from './hook.js';
 export * from './project.js';

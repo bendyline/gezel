@@ -2820,6 +2820,7 @@ export class PortableProductService {
         hasGithubToken: false,
         hasOpenaiApiKey: false,
         hasAnthropicApiKey: false,
+        hasOpenrouterApiKey: false,
         hasGoogleAiApiKey: false,
         // The phone apps ship through the app stores and answer to their review.
         distributionProfile: 'store',

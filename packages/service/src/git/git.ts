@@ -363,6 +363,7 @@ function filterEnv(src: NodeJS.ProcessEnv): Record<string, string> {
     if (v == null) continue;
     if (k === 'GEZEL_TOKEN') continue;
     if (k === 'OPENAI_API_KEY') continue;
+    if (k === 'OPENROUTER_API_KEY') continue;
     if (k === 'GITHUB_PERSONAL_ACCESS_TOKEN') continue;
     out[k] = v;
   }

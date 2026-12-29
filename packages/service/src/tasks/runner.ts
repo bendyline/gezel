@@ -113,6 +113,8 @@ export interface PendingHandoff {
    * a mid-window quota reset releases it.
    */
   heldFor?: 'night-shift' | 'night-quota' | 'provider-busy';
+  /** Which rule holds it, with `heldFor: 'night-quota'`. */
+  quotaRule?: QuotaReserveHold['rule'];
   /**
    * Start of this handoff's current unbroken run of provider-capacity holds.
    * Cleared on dispatch. Drives the starvation bound — see
@@ -612,6 +614,9 @@ export class TaskRunner {
         gezelId: handoff.gezelId,
         stepId: handoff.stepId,
         since: new Date(handoff.enqueuedAt).toISOString(),
+        ...(reason === 'night-quota' && handoff.quotaRule === 'no-limit'
+          ? { needsSpendingLimit: true }
+          : {}),
       });
     }
     for (const dispatch of this.activeDispatches.values()) {
@@ -1061,6 +1066,7 @@ export class TaskRunner {
         }
         if (quotaHold) {
           handoff.heldFor = 'night-quota';
+          handoff.quotaRule = quotaHold.rule;
           keep.push(handoff);
           continue;
         }

@@ -6632,6 +6632,7 @@ export class Store {
           ...(m.reasoningDurationMs !== undefined
             ? { reasoningDurationMs: m.reasoningDurationMs }
             : {}),
+          ...(m.costUsd !== undefined ? { costUsd: m.costUsd } : {}),
           ...(m.attemptedToolCalls && m.attemptedToolCalls.length > 0
             ? { attemptedToolCalls: m.attemptedToolCalls }
             : {}),

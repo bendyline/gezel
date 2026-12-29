@@ -15,7 +15,7 @@ import type {
   ToolCallVideo,
 } from '@bendyline/gezel';
 import type { PromptInclusion, TaskHandoffNote } from '@bendyline/gezel';
-import { plainRoleTitle, roleForMatching } from '@bendyline/gezel';
+import { formatUsd, plainRoleTitle, roleForMatching } from '@bendyline/gezel';
 import {
   contextLoopHaltNotice,
   handoffContextLine,
@@ -419,6 +419,8 @@ export interface MessageBubbleProps {
    * response latency would incorrectly include queueing and tool work.
    */
   reasoningDurationMs?: number;
+  /** What the reply cost in US dollars, where the provider reports it. */
+  costUsd?: number;
   /**
    * Tool-call bodies the salvage layer couldn't parse on this turn.
    * When the visible content is empty AND this is non-empty, the
@@ -736,6 +738,7 @@ function MessageBubbleView({
   toolCalls,
   reasoning,
   reasoningDurationMs,
+  costUsd,
   attemptedToolCalls,
   projectId,
   intents,
@@ -1466,6 +1469,11 @@ function MessageBubbleView({
       {isUser && consultedSources}
       {groundingSources}
       {planCards}
+      {!isUser && costUsd !== undefined && costUsd > 0 && (
+        <p className="msg-cost" title="What this reply cost, from your OpenRouter credit">
+          {formatUsd(costUsd)}
+        </p>
+      )}
       <MessageActions
         markdown={content}
         side={isUser ? 'left' : 'right'}

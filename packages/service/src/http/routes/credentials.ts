@@ -57,6 +57,11 @@ const PROVIDER_CREDENTIALS: Array<{
     secretName: 'tavilyApiKey',
     label: 'Tavily API key',
   },
+  {
+    shortName: 'openrouter.key',
+    secretName: 'openrouterApiKey',
+    label: 'OpenRouter key',
+  },
 ];
 
 export function credentialRoutes(ctx: ServiceContext): Hono {

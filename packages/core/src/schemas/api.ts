@@ -147,6 +147,7 @@ import {
   NpmRegistryPackageRequestSchema,
   NpmRegistryVersionSchema,
 } from './npm-package.js';
+import { CloudAudioEngineSchema, OpenRouterConfigSchema } from './openrouter.js';
 import {
   HttpsOriginSchema,
   PROJECT_VIEW_ID_PATTERN,
@@ -1159,6 +1160,18 @@ const GezelConfigObject = z.object({
   openaiOrganization: z.string().optional(),
   /** Anthropic API key for the `anthropic` provider. SecretStore-routed. */
   anthropicApiKey: z.string().optional(),
+  /** OpenRouter key, from its sign-in or pasted. SecretStore-routed. */
+  openrouterApiKey: z.string().optional(),
+  /** The person's choices for OpenRouter. See docs/openrouter.md. */
+  openrouter: OpenRouterConfigSchema.optional(),
+  /**
+   * What turns speech into text. `local` (the default, including when unset)
+   * is whisper.cpp on this computer; `openrouter` sends each recording to a
+   * hosted model.
+   */
+  transcriptionEngine: CloudAudioEngineSchema.optional(),
+  /** What reads replies aloud: `local` (the default) is Kokoro on this computer. */
+  speechEngine: CloudAudioEngineSchema.optional(),
   /**
    * Google AI Studio API key, used by the `google-ai` image provider
    * (Nano Banana 2 / `gemini-3.1-flash-image-preview`). SecretStore-routed.
@@ -1171,7 +1184,7 @@ const GezelConfigObject = z.object({
    * cloud account. `'mock'` is for tests and headless flows.
    */
   imageProvider: z
-    .enum(['sd-cpp', 'google-ai', 'openai', 'copilot', 'codex-cli', 'mock'])
+    .enum(['sd-cpp', 'google-ai', 'openai', 'openrouter', 'copilot', 'codex-cli', 'mock'])
     .optional(),
   /**
    * Default model id per image provider. `'sd-cpp'` names one of the
@@ -1184,6 +1197,7 @@ const GezelConfigObject = z.object({
       'sd-cpp': z.string().optional(),
       'google-ai': z.string().optional(),
       openai: z.string().optional(),
+      openrouter: z.string().optional(),
     })
     .optional(),
   /**
@@ -1368,6 +1382,7 @@ const GezelConfigObject = z.object({
       remote: z.string().optional(),
       // A namespaced `<serverId>/<model>` default for model servers.
       'openai-compatible': z.string().optional(),
+      openrouter: z.string().optional(),
     })
     .optional(),
   /** Default reasoning effort per provider, for models that support it. */
@@ -1386,6 +1401,7 @@ const GezelConfigObject = z.object({
       ds4: z.string().optional(),
       remote: z.string().optional(),
       'openai-compatible': z.string().optional(),
+      openrouter: z.string().optional(),
     })
     .optional(),
   /**
@@ -2101,6 +2117,7 @@ const GezelConfigObject = z.object({
       copilot: z.number().int().min(1).optional(),
       openai: z.number().int().min(1).optional(),
       anthropic: z.number().int().min(1).optional(),
+      openrouter: z.number().int().min(1).optional(),
       'anthropic-cli': z.number().int().min(1).optional(),
       'codex-cli': z.number().int().min(1).optional(),
       ollama: z.number().int().min(1).optional(),
@@ -3074,6 +3091,7 @@ const GezelConfigObject = z.object({
       ds4: z.string().optional(),
       remote: z.string().optional(),
       'openai-compatible': z.string().optional(),
+      openrouter: z.string().optional(),
     })
     .optional(),
   /**
@@ -3568,6 +3586,19 @@ export const ModelInfoSchema = z.object({
   structuredOutput: z.boolean().optional(),
   /** Short human-friendly size hint (Ollama's `details.parameter_size`, etc). */
   parameterSize: z.string().optional(),
+  /**
+   * Whether the model reads pictures itself. Absent where the provider does
+   * not say; the picker then shows nothing rather than "no".
+   */
+  supportsImages: z.boolean().optional(),
+  /** Price in US dollars per million tokens, where the provider publishes a fixed one. */
+  pricing: z.object({ inputPerMillion: z.number(), outputPerMillion: z.number() }).optional(),
+  /** Costs nothing on this provider. Its own request limits still apply. */
+  free: z.boolean().optional(),
+  /** One Gezel suggests; pickers list these first. */
+  recommended: z.boolean().optional(),
+  /** The day the provider stops serving the model (YYYY-MM-DD), when it has said so. */
+  retiresAt: z.string().optional(),
 });
 export type ModelInfo = z.infer<typeof ModelInfoSchema>;
 
@@ -6697,6 +6728,8 @@ export const NightShiftTaskBriefSchema = z.object({
   stepName: z.string().optional(),
   /** True when this task's next handoff is held by the cloud quota reserve. */
   quotaHeld: z.boolean().optional(),
+  /** With `quotaHeld`: it waits for the person to set a spending limit, not for a reset. */
+  needsSpendingLimit: z.boolean().optional(),
   /** Latest existing report belonging to this task, including an archived nightly review. */
   latestReport: z.object({ projectId: z.string(), path: z.string() }).optional(),
 });
@@ -6783,7 +6816,8 @@ export const NightShiftQuotaHoldReasonSchema = z.object({
   remainingPercent: z.number(),
   /** Effective floor that triggered the hold, 0-100. */
   floorPercent: z.number(),
-  rule: z.enum(['overall', 'per-day']),
+  /** `no-limit`: the key may spend without end, so the night waits for a limit. */
+  rule: z.enum(['overall', 'per-day', 'no-limit']),
   resetDate: z.string().optional(),
 });
 export type NightShiftQuotaHoldReason = z.infer<typeof NightShiftQuotaHoldReasonSchema>;

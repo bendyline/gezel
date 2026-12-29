@@ -274,6 +274,7 @@ describe('SettingsView', () => {
           'codexCli',
           'anthropic',
           'anthropicCli',
+          'openRouter',
           'ollama',
           'modelServers',
           'nightShift',
@@ -1102,8 +1103,9 @@ describe('SettingsView', () => {
     for (const id of developer) {
       expect(screen.queryByTestId(`settings-nav-${id}`)).not.toBeInTheDocument();
     }
-    // Office and LibreOffice setup is for everyone.
+    // Office and LibreOffice setup is for everyone, and so is OpenRouter.
     expect(screen.getByTestId('settings-nav-connectedApps')).toBeInTheDocument();
+    expect(screen.getByTestId('settings-nav-openRouter')).toBeInTheDocument();
     plain.unmount();
 
     vi.mocked(api.getConfig).mockResolvedValue({

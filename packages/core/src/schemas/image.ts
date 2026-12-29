@@ -209,6 +209,8 @@ export const ImageGenerationMetaSchema = z.object({
   widthPx: z.number().int().positive(),
   heightPx: z.number().int().positive(),
   durationMs: z.number().int().nonnegative(),
+  /** What the picture cost in US dollars, from engines that report it. */
+  costUsd: z.number().nonnegative().optional(),
   /**
    * Set when the request supplied `inputImages` but the resolved model
    * does not support img2img — the provider dropped the source images

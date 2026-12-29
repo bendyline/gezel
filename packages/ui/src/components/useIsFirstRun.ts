@@ -39,6 +39,7 @@ async function estimateFirstRun(): Promise<boolean> {
     }
     if (p === 'openai') return !cfg.hasOpenaiApiKey;
     if (p === 'anthropic') return !cfg.hasAnthropicApiKey;
+    if (p === 'openrouter') return !cfg.hasOpenrouterApiKey;
     if (p === 'mlx') {
       const { models } = await api.listMlxModels().catch(() => ({ models: [] }));
       return models.length === 0;

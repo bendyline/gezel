@@ -46,6 +46,7 @@ export type ProviderCredentialName =
   | 'openaiApiKey'
   | 'openaiOrganization'
   | 'anthropicApiKey'
+  | 'openrouterApiKey'
   | 'googleAiApiKey'
   | 'webhookBearerToken'
   | 'webhookBasicAuth'

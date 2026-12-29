@@ -18,6 +18,8 @@ export interface QuotaBucket {
   remainingPercent: number;
   overage: number;
   resetDate?: string;
+  /** The amounts are US dollars. Absent: a count of requests. */
+  unit?: 'usd';
 }
 
 export interface ProviderSessionState {

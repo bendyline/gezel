@@ -96,6 +96,8 @@ export function providerLabel(
       return compact ? 'Remote' : 'Remote server';
     case 'openai-compatible':
       return compact ? 'Server' : 'Model server';
+    case 'openrouter':
+      return 'OpenRouter';
     default:
       return provider;
   }

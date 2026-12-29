@@ -480,6 +480,12 @@ Rules:
   Something in such a row that cannot be pressed (a system job's owner) is a
   flat readout, never a key's face. The Tasks toolbar and a task's header
   are the reference (see "The Tasks toolbar").
+- **Keys with a sentence for a hint stand in a column.** When every choice has to
+  be read before one is picked, each stacked key shows its own hint, and the
+  tray takes `gz-tray--column`: one key under the other, all one width. Side by
+  side they wrapped to ragged widths. Settings → OpenRouter's **Start free** and
+  **Use credits** is the reference. Where one choice already holds, prefer the
+  described tray, which explains only the latched key.
 - **Native `<input type="radio">` stays native** in dense config forms
   (folder scopes, engine settings) — the round dot is a true circle and
   keeps its shape. Reach for keys when the choice is prominent enough to
@@ -871,6 +877,9 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   turns it off when it is placed in a section (`HistoryView`
   `showTitle={false}`). A section heading over the view's own copy of the
   same word was the History section's double title.
+- **One filled key per section.** Its main action keeps the filled face.
+  Everything else beside it (Sign out, Check again, Cancel) is `secondary`. A
+  link takes the app's accent ink from the section, never the browser's blue.
 - **Hints say what changes for the person, in a sentence.** Write "Every
   chat in this project reads it", not "Flows into the system prompt". Leave
   out ids, paths and internal posture names unless the person needs them
@@ -929,6 +938,14 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   made Copilot look installed, and an owner on This PC opened the page to
   "copilot provider failed to start: Pending response rejected since
   connection got disposed".
+- **An account that spends money shows it first.** Settings → OpenRouter is the
+  reference. Signed out, the page is one key, **Sign in with OpenRouter**, and a
+  field for people who have a key already. Signed in, it asks one question as
+  two described keys, **Start free** and **Use credits**, each stating its
+  limits and its catch in the hint, and nothing else shows until it is answered.
+  After that come the model, Spending (today, this month, what is left of the
+  limit, and links to the company's own pages) and Privacy. A choice that costs
+  money or shares more is never made for the person.
 - **Words a person reads are English.** The tempo keys are Relaxed, Steady,
   Brisk and Hectic, each explained as how often check-ins come while a
   project is busy and once it goes quiet. The stored ids (`gezellig`,
@@ -2415,6 +2432,19 @@ heading. Models are listed from fastest to most capable, never alphabetically
 by id. A badge every row would carry, such as " · reasoning" when every model
 reasons, is dropped.
 
+**A long list gets a search box.** Past 20 rows (`LONG_LIST`) a model list is
+`SearchablePicker`, not a select: OpenRouter alone sends several hundred, and
+nobody scans those. The search box keeps focus while the arrow keys move
+through the rows, and every typed word must appear somewhere in what the row
+shows or in its id. The list opens on a short **Recommended** group, then goes
+by company. Each row is a name and a few small facts, always in this order:
+price, how much the model reads at once, "images", the date a model is
+withdrawn, and "reasoning" when only some of the list reasons. A price is "Free" or "$3 in, $15 out", and one line under the list
+says what the numbers count. When nothing matches, what was typed can be used as
+it is. A shorter list stays a plain select. The command line follows the same
+rule: typing narrows its model list, and Escape clears the search before it
+closes.
+
 **Native `<select>`s share one face.** Every single-choice native select
 takes the recipe in [styles/foundation.css](../packages/ui/src/styles/foundation.css):
 brown with cream text in light mode, a panel-colored field in dark mode, and a
@@ -3769,6 +3799,14 @@ quiet warning tray, as plain words without markdown or `[n]` marks, with the
 missing detail named, never in red. They are a reason to check, not an
 error. A marker whose number is not a source stays plain text, because a
 link to nothing is worse than no link.
+
+**What a reply cost is one quiet figure.** When a provider reports dollars, the
+finished reply ends with the amount and nothing else ("$0.012"), muted at
+`--text-xs` (`.msg-cost`), with its tooltip naming whose credit it was. It is
+the total for the whole turn, every tool step included. A small amount keeps
+three decimals and never reads as $0.00. A free reply shows nothing, and a
+provider that counts anything but money (GitHub Copilot's premium requests) is
+never shown as money.
 
 **A reply's machinery waits behind Details.** Outside debug mode, the step
 count, step timings, thinking and attempted-call expanders do not head a

@@ -222,6 +222,7 @@ import { createOfficeIntegrations } from './office-host/integrations.js';
 import { startProductMonitors, withProductHome } from './product-startup.js';
 import { resolveCopilotAvailability } from './providers/copilot-availability.js';
 import { resolveDefaultProviderName } from './providers/default-provider.js';
+import { OpenRouterAccount } from './providers/openrouter/account.js';
 import { RecognitionManager } from './providers/recognition/manager.js';
 import { resolveAutoMode } from './providers/recognition/prompts.js';
 import { VideoProviderManager } from './providers/video/manager.js';
@@ -867,7 +868,24 @@ async function bootProductService(
   // Quota reserve for cloud-subscription night work — one verdict source
   // shared by the runner's per-handoff admission gate and the manager's
   // activeness/status classification, so the two can never disagree.
-  const nightQuotaGate = new NightShiftQuotaGate({ store, usage: chat.usageTracker, home });
+  const openRouterAccount = new OpenRouterAccount({
+    secrets,
+    readConfig: () => store.readConfig(),
+    onKeyChange: async () => {
+      await chat.evictProvider('openrouter');
+      invalidateModelsCache('openrouter');
+    },
+  });
+  const nightQuotaGate = new NightShiftQuotaGate({
+    store,
+    usage: chat.usageTracker,
+    home,
+    openRouter: openRouterAccount,
+    openRouterModelsInUse: async () =>
+      (await store.listGezels()).flatMap((gezel) =>
+        gezel.provider === 'openrouter' && gezel.model ? [gezel.model] : [],
+      ),
+  });
 
   // NightShiftManager owns the Night Shift ON/OFF state (nightly window +
   // manual shifts). Its `isActive` read gates deferred night-shift work in
@@ -956,13 +974,14 @@ async function bootProductService(
   let indexEnrichmentRef: IndexEnrichmentManager | null = null;
   // Set first thing in `stop()`; see pauseTaskAfterFailedHandoff.
   let stopping = false;
-  const pauseTaskAfterFailedHandoff = (args: TaskStepRef & { detail: string }) =>
-    pauseAfterFailedHandoff(tasks, args, () => stopping);
-  chat.setHandoffExhaustedHandler(async ({ taskRef, stepId, detail }) => {
+  const pauseTaskAfterFailedHandoff = (
+    args: TaskStepRef & { detail: string; needsPerson?: boolean },
+  ) => pauseAfterFailedHandoff(tasks, args, () => stopping);
+  chat.setHandoffExhaustedHandler(async ({ taskRef, stepId, detail, needsPerson }) => {
     const [projectId, numText] = taskRef.split('/');
     const num = Number(numText);
     if (!projectId || !Number.isFinite(num)) return;
-    await pauseTaskAfterFailedHandoff({ projectId, num, stepId, taskRef, detail });
+    await pauseTaskAfterFailedHandoff({ projectId, num, stepId, taskRef, detail, needsPerson });
   });
   const taskRunner = new TaskRunner({
     store,
@@ -1209,6 +1228,7 @@ async function bootProductService(
     home,
     store,
     secrets,
+    openRouter: openRouterAccount,
     arbiter: gpuArbiter,
     localOnly: false,
   });
@@ -1255,8 +1275,8 @@ async function bootProductService(
   // Audio (STT + TTS) provider managers. Same lazy-build / reset
   // shape as `imageProvider`; lifecycle hangs off this same scope so
   // shutdown() is awaited below alongside the other managers.
-  const stt = new SpeechToTextProviderManager({ home, store });
-  const tts = new TextToSpeechProviderManager({ home });
+  const stt = new SpeechToTextProviderManager({ home, store, openRouter: openRouterAccount });
+  const tts = new TextToSpeechProviderManager({ home, store, openRouter: openRouterAccount });
   // Remote model execution: route `remote:<id>/…` multimodal models to the
   // hosting paired server (GPU-heavy generation runs there; the artifact still
   // persists into A's project via the existing routes).
@@ -2546,6 +2566,7 @@ async function bootProductService(
     remotes,
     remoteReachability,
     modelServers,
+    openRouterAccount,
     lanBrowser,
     ...(machineEngine ? { machineEngine } : {}),
     remoteServing,

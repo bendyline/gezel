@@ -6,12 +6,14 @@ import {
   AudioTranscribeRequestSchema,
   createLogger,
 } from '@bendyline/gezel';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 
 import type { SynthesizeChunk } from '@bendyline/gezel-inference/internal/providers/audio/types';
 
 import { TextToSpeechNotReadyError } from '../../providers/audio/kokoro.js';
+import { OpenRouterRequestError } from '../../providers/openrouter/errors.js';
+import { speechStaysHere } from '../caller-location.js';
 import type { ServiceContext } from '../context.js';
 import { keptLocalFileRefusal } from '../kept-local-gate.js';
 import { audioModelRoutes } from './audio-models.js';
@@ -39,6 +41,7 @@ export function audioRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
   async function synthesize(
+    c: Context,
     req: AudioSynthesizeRequest,
     signal: AbortSignal,
     onProgress?: (progress: AudioSynthesizeProgress) => void | Promise<void>,
@@ -58,7 +61,14 @@ export function audioRoutes(ctx: ServiceContext): Hono {
     log.info(
       `[synthesize] start chars=${req.text.length} voice=${resolvedVoice ?? '(default)'} gezelId=${req.gezelId ?? '(none)'}`,
     );
-    const provider = await ctx.tts.providerForModel(req.model);
+    const source = req.sourcePath?.replace(/^artifacts\//, '');
+    const provider = await ctx.tts.providerForRequest(req.model, {
+      stayHere: await speechStaysHere(ctx, c, {
+        projectId,
+        sessionId: req.sessionId,
+        ...(source ? { artifactPath: source } : {}),
+      }),
+    });
     let chunked = false;
     const out = await provider.synthesize({
       text: req.text,
@@ -117,6 +127,7 @@ export function audioRoutes(ctx: ServiceContext): Hono {
 
     let bytes: Buffer;
     let mime: string;
+    let artifactPath: string | undefined;
     try {
       if ('artifactPath' in req.audio) {
         const stripped = req.audio.artifactPath.replace(/^artifacts\//, '');
@@ -128,6 +139,7 @@ export function audioRoutes(ctx: ServiceContext): Hono {
           await ctx.store.resolveProjectArtifactReadPath(projectId, stripped),
         );
         if (refused) return c.json({ error: refused }, 403);
+        artifactPath = stripped;
         const found = await ctx.store.readProjectArtifactBinary(projectId, stripped);
         if (!found) {
           return c.json({ error: `Audio not found at artifacts/${stripped}` }, 404);
@@ -146,7 +158,12 @@ export function audioRoutes(ctx: ServiceContext): Hono {
     }
 
     try {
-      const provider = await ctx.stt.providerForModel(req.model);
+      const provider = await ctx.stt.providerForRequest(req.model, {
+        stayHere: await speechStaysHere(ctx, c, {
+          projectId,
+          ...(artifactPath ? { artifactPath } : {}),
+        }),
+      });
       const out = await provider.transcribe({
         audio: { data: bytes, mimeType: mime },
         ...(req.model ? { model: req.model } : {}),
@@ -163,6 +180,9 @@ export function audioRoutes(ctx: ServiceContext): Hono {
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       log.warn(`[transcribe] failed: ${detail}`);
+      if (err instanceof OpenRouterRequestError) {
+        return c.json({ error: 'speech_to_text_failed', message: detail }, 409);
+      }
       return c.json({ error: speechToTextErrorCode(err) }, 503);
     }
   });
@@ -174,11 +194,14 @@ export function audioRoutes(ctx: ServiceContext): Hono {
       return c.json({ error: parsed.error.message }, 400);
     }
     try {
-      return c.json(await synthesize(parsed.data, c.req.raw.signal));
+      return c.json(await synthesize(c, parsed.data, c.req.raw.signal));
     } catch (err) {
       log.warn(`[synthesize] failed: ${err instanceof Error ? err.message : String(err)}`);
       if (err instanceof TextToSpeechNotReadyError) {
         return c.json({ error: err.message, code: err.code }, 409);
+      }
+      if (err instanceof OpenRouterRequestError) {
+        return c.json({ error: err.message, code: err.kind }, 409);
       }
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
     }
@@ -201,7 +224,7 @@ export function audioRoutes(ctx: ServiceContext): Hono {
           totalCharacters: req.text.length,
           completedChunks: 0,
         });
-        const result = await synthesize(req, c.req.raw.signal, writeProgress, (chunk) =>
+        const result = await synthesize(c, req, c.req.raw.signal, writeProgress, (chunk) =>
           stream.writeSSE({
             data: JSON.stringify({
               type: 'chunk',

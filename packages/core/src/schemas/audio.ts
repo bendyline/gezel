@@ -81,6 +81,11 @@ export const AudioSynthesizeRequestSchema = z.object({
   sessionId: z.string().optional(),
   gezelId: z.string().optional(),
   /**
+   * Artifact the text was read from. Text from a file that stays on this
+   * computer is spoken by the engine here, whichever one the person picked.
+   */
+  sourcePath: z.string().max(1024).optional(),
+  /**
    * Set to true to receive the synthesized WAV bytes inline (base64) on
    * the response, in addition to the artifact write. Used by the MCP
    * `synthesize_speech` tool so the bridge can attach the bytes as a

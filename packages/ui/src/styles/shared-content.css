@@ -305,6 +305,13 @@
   position: relative;
 }
 
+/* What a reply cost, under it: worth knowing, never competing with the reply. */
+.msg-cost {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
 /* Per-message hover toolbar — floats in the gutter alongside the
    bubble. Appears on `.msg:hover` (or focus-within so keyboard nav
    surfaces it). Buttons stack vertically; today there's just Copy,

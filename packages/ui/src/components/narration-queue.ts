@@ -420,6 +420,7 @@ export const chatNarrationQueue = new NarrationQueue({
         text: request.text,
         gezelId: request.gezelId,
         projectId: request.projectId,
+        sessionId: request.sessionId,
         persist: false,
       },
       {

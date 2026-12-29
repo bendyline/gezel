@@ -94,6 +94,7 @@ export interface UsageSummary {
     ds4?: ProviderUsage;
     remote?: ProviderUsage;
     'openai-compatible'?: ProviderUsage;
+    openrouter?: ProviderUsage;
   };
   lastUpdated: string | null;
 }

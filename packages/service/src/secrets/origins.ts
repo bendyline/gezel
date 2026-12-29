@@ -23,6 +23,7 @@ export const FIXED_CREDENTIAL_ORIGINS: Readonly<Record<string, readonly string[]
   'anthropic.key': ['https://api.anthropic.com'],
   'brave.key': ['https://api.search.brave.com'],
   'tavily.key': ['https://api.tavily.com'],
+  'openrouter.key': ['https://openrouter.ai'],
 };
 
 const WEBHOOK_CREDENTIALS = new Set(['webhook.bearer', 'webhook.basic']);

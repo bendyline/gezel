@@ -52,8 +52,14 @@ export const FRONTIER_PROVIDER_NAMES: ReadonlyArray<string> = [
   'codex-cli',
 ];
 
-export function isFrontierProvider(providerName: string | undefined): boolean {
-  return providerName !== undefined && FRONTIER_PROVIDER_NAMES.includes(providerName);
+/**
+ * OpenRouter reaches both the frontier models and small open ones, so it
+ * counts as frontier only for a model whose size class is `cloud`.
+ */
+export function isFrontierProvider(providerName: string | undefined, tier?: string): boolean {
+  if (providerName === undefined) return false;
+  if (providerName === 'openrouter') return tier === 'cloud';
+  return FRONTIER_PROVIDER_NAMES.includes(providerName);
 }
 
 /**
@@ -79,17 +85,16 @@ export function isSelfOrchestratingProvider(providerName: string | undefined): b
  *  - explicit `on` / `off` → `generalist` / `stepwise`.
  *  - `auto` **and unset** → `generalist` for frontier providers, `stepwise`
  *    for everything else (local engines, `remote`, `ollama`, `mock`) at
- *    every tier. `tier` is accepted so callers and the eval matrix keep one
- *    signature when the local rule is revisited on evidence.
+ *    every tier. `tier` decides only for OpenRouter, which serves both.
  */
 export function resolveTaskExecutionMode(
   setting: GeneralistModeSetting | undefined,
   providerName: string | undefined,
-  _tier?: string,
+  tier?: string,
 ): TaskExecutionMode {
   if (setting === 'on') return 'generalist';
   if (setting === 'off') return 'stepwise';
-  return isFrontierProvider(providerName) ? 'generalist' : 'stepwise';
+  return isFrontierProvider(providerName, tier) ? 'generalist' : 'stepwise';
 }
 
 /**
@@ -114,7 +119,7 @@ export function resolveGeneralistKickoff(
   tier?: string,
 ): GeneralistMode {
   if (setting === 'on' || setting === 'off') return setting;
-  if (isFrontierProvider(providerName)) return 'on';
+  if (isFrontierProvider(providerName, tier)) return 'on';
   if (tier === 'medium') return 'on';
   return 'off';
 }

@@ -3875,7 +3875,11 @@ function ProjectFileEditor({
           markdown ? (
             <>
               {!isReadOnly && <TransformToolbarButton context="generic" />}
-              <DocumentNarration fileName={file.path} projectId={projectId} />
+              <DocumentNarration
+                fileName={file.path}
+                projectId={projectId}
+                artifactPath={file.source === 'artifacts' ? file.path : undefined}
+              />
             </>
           ) : undefined
         }

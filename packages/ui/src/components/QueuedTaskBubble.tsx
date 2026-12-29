@@ -33,7 +33,11 @@ export function queuedTaskKindLabel(reason: TaskWaitReason): string {
  * Why it hasn't started, in the user's terms. Wording tracks the
  * QueueMeter's panel so the two surfaces explain one hold the same way.
  */
-export function queuedTaskReasonCopy(reason: TaskWaitReason, assignee: string): string {
+export function queuedTaskReasonCopy(
+  reason: TaskWaitReason,
+  assignee: string,
+  needsSpendingLimit = false,
+): string {
   switch (reason) {
     case 'dispatching':
       return `${assignee} is picking it up now.`;
@@ -42,6 +46,9 @@ export function queuedTaskReasonCopy(reason: TaskWaitReason, assignee: string): 
     case 'night-shift':
       return "Parked for Night Shift — it starts when tonight's window opens.";
     case 'night-quota':
+      if (needsSpendingLimit) {
+        return 'Waiting for a spending limit on your OpenRouter key. Set one, or allow night work without it, in Settings → OpenRouter.';
+      }
       return 'Held back by the cloud quota reserve — it starts once the quota frees up.';
     case 'engagement-off':
       return 'Held because AI engagement is off. Turn it back on in Settings to let it start.';
@@ -98,7 +105,7 @@ export function QueuedTaskBubble({
               size={14}
             />
           )}
-          {queuedTaskReasonCopy(wait.reason, assignee)}
+          {queuedTaskReasonCopy(wait.reason, assignee, wait.needsSpendingLimit)}
         </p>
         <div className="msg-queued-task-actions">
           {onTaskReference ? (

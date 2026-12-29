@@ -795,7 +795,7 @@ describe('QueueMeter — night-shift handoffs', () => {
     await userEvent.click(button);
     const panel = await screen.findByLabelText('AI chat queue');
     expect(
-      within(panel).getByText('Holding to protect your subscription quota.'),
+      within(panel).getByText('Held so it does not use up your cloud plan or credit.'),
     ).toBeInTheDocument();
     expect(within(panel).queryByText(/Starts/)).not.toBeInTheDocument();
   });

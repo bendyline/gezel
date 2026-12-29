@@ -20,6 +20,7 @@ import type { GpuArbiter } from '@bendyline/gezel-inference/internal/providers/g
 import { createLocalImageProvider } from '@bendyline/gezel-inference/internal/providers/image/local-factory';
 import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import type { RemotesRegistry } from '../../remotes/registry.js';
+import type { OpenRouterAccount } from '../openrouter/account.js';
 import { ProviderLifecycle } from '../provider-lifecycle.js';
 import { type RemoteTarget, resolveRemoteTarget } from '../remote/resolve.js';
 import { createImageProvider } from './factory.js';
@@ -32,6 +33,7 @@ export interface ImageProviderManagerOptions {
   home: string;
   store: Pick<ConfigStore, 'readConfig'>;
   secrets?: SecretStore;
+  openRouter?: Pick<OpenRouterAccount, 'media'>;
   /** Ignore cloud provider config; used by the machine-only engine broker. */
   localOnly?: boolean;
   /** Override env for tests. */
@@ -52,6 +54,7 @@ export class ImageProviderManager {
   private readonly env: NodeJS.ProcessEnv | undefined;
   private readonly arbiter: GpuArbiter | undefined;
   private readonly localOnly: boolean;
+  private readonly openRouter: Pick<OpenRouterAccount, 'media'> | undefined;
 
   private readonly local = new ProviderLifecycle<ImageProvider>(new Set(['generate']));
   /** The on-device engine while the person renders with a cloud provider. */
@@ -72,6 +75,7 @@ export class ImageProviderManager {
     this.env = opts.env;
     this.arbiter = opts.arbiter;
     this.localOnly = opts.localOnly ?? false;
+    this.openRouter = opts.openRouter;
   }
 
   /** Wire the paired-servers registry so `remote:<id>/…` image models route
@@ -153,6 +157,7 @@ export class ImageProviderManager {
           ...(this.env ? { env: this.env } : {}),
           config,
           ...(this.secrets ? { secrets: this.secrets } : {}),
+          ...(this.openRouter ? { openRouter: this.openRouter } : {}),
           localOnly: this.localOnly,
           ...(this.arbiter ? { arbiter: this.arbiter } : {}),
         });

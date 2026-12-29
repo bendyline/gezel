@@ -130,6 +130,7 @@ import {
   isProactiveAllowed,
   isScheduledRunSession,
   isScheduledTaskRun,
+  isSlowTurnProvider,
   isTaskOrCraftbookSession,
   isTaskWorkAllowed,
   launchFitsNow,
@@ -289,6 +290,9 @@ import {
 } from '../providers/copilot.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
 import type { ModelServerRegistry } from '../providers/openai-compatible/registry.js';
+import { openRouterErrorNeedsPerson } from '../providers/openrouter/errors.js';
+import { isFreeOpenRouterModel } from '../providers/openrouter/models.js';
+import { OpenRouterConnection, OpenRouterProvider } from '../providers/openrouter/provider.js';
 import { type AnthropicCliPoolView, describeAnthropicCliPool } from './anthropic-cli-pool-view.js';
 import {
   promptAppSubjectFor,
@@ -668,6 +672,7 @@ import { buildToolEvidenceReplay, toolEvidenceBudgetChars } from './tool-evidenc
 import type { AvailableToolInfo } from './tools-block.js';
 import { TrajectoryRecorder } from './trajectory-recorder.js';
 import { markTurnCancelled, turnCancelReasonOf } from './turn-cancel-marker.js';
+import { TurnCosts } from './turn-costs.js';
 import { describeTurnError } from './turn-error.js';
 import {
   falseCapabilityDenialCorrection,
@@ -717,6 +722,7 @@ const HOSTED_EFFICIENCY_PROVIDERS: ReadonlySet<string> = new Set([
   'openai',
   'codex-cli',
   'copilot',
+  'openrouter',
 ]);
 
 /**
@@ -1873,6 +1879,7 @@ export class ChatManager extends LocalEngineRuntime {
    * final message and the counter is a proxy, not the bytes.
    */
   private readonly currentTurnContentText = new Map<string, string>();
+  private readonly turnCosts = new TurnCosts();
   /**
    * First/last arrival times for private-reasoning chunks in the current
    * iteration. Their difference is an observed stream span rather than
@@ -2277,6 +2284,8 @@ export class ChatManager extends LocalEngineRuntime {
       stepId: string;
       gezelId: string;
       detail: string;
+      /** No retry can get past it; `detail` tells the person what to do. */
+      needsPerson: boolean;
     }) => Promise<void>,
   ): void {
     this.handoffExhausted = handler;
@@ -2286,6 +2295,7 @@ export class ChatManager extends LocalEngineRuntime {
     stepId: string;
     gezelId: string;
     detail: string;
+    needsPerson: boolean;
   }) => Promise<void>;
 
   setKeurmeester(keurmeester: KeurmeesterManager): void {
@@ -2931,6 +2941,12 @@ export class ChatManager extends LocalEngineRuntime {
   resetTaskBudget(taskRef: string): void {
     this.taskBudget.reset(taskRef);
     this.pendingBudgetNudge.delete(taskRef);
+  }
+
+  private recordSessionUsage(record: ChatSession, usage: TurnUsage): void {
+    this.usageTracker.recordTurn(record.providerName, usage);
+    this.turnCosts.add(record.id, record.providerName, usage);
+    this.accountTaskBudget(record, usage);
   }
 
   /**
@@ -5821,7 +5837,11 @@ export class ChatManager extends LocalEngineRuntime {
               );
               continue;
             }
-            if (attempt === maxHandoffSendAttempts) throw error;
+            // Out of credit, over a limit, key refused: sending it again only
+            // repeats the refusal, so the task pauses at once.
+            if (attempt === maxHandoffSendAttempts || openRouterErrorNeedsPerson(error)) {
+              throw error;
+            }
             if (
               !currentTask ||
               taskEffectiveStatus(currentTask) !== 'active' ||
@@ -5898,6 +5918,7 @@ export class ChatManager extends LocalEngineRuntime {
               stepId: dispatchStepId,
               gezelId: args.gezelId,
               detail,
+              needsPerson: openRouterErrorNeedsPerson(err),
             }).catch((hookErr: unknown) => {
               log.warn(
                 `[chat] handoff-exhausted handler failed for ${args.taskRef}/${dispatchStepId}:`,
@@ -10123,10 +10144,7 @@ export class ChatManager extends LocalEngineRuntime {
                 },
                 false,
               );
-              fresh.onUsage((usage) => {
-                this.usageTracker.recordTurn(state.record.providerName, usage);
-                this.accountTaskBudget(state.record, usage);
-              });
+              fresh.onUsage((usage) => this.recordSessionUsage(state.record, usage));
               state.session = fresh;
               liveSession = fresh;
               liveUnsub = subscribeLive(fresh);
@@ -10257,6 +10275,7 @@ export class ChatManager extends LocalEngineRuntime {
           role: 'assistant',
           content: finalContent,
           at: nowIso(),
+          ...this.turnCosts.take(sessionId),
         };
         // Capture the turn's chain-of-thought — `<think>` /
         // `<reasoning>` tags extracted by the local providers, or the
@@ -11469,7 +11488,7 @@ export class ChatManager extends LocalEngineRuntime {
               if (!active.rerunRequested || this.shuttingDown) return;
               const latest = this.states.get(sessionId)?.record;
               if (!latest || !this.shouldRunMemoryExtraction(latest)) return;
-              if (this.isHeavyExtractionProvider(latest.providerName)) {
+              if (this.savesUpExtractions(latest)) {
                 this.scheduleHeavyExtraction(sessionId, fire);
               } else {
                 fire();
@@ -11477,7 +11496,7 @@ export class ChatManager extends LocalEngineRuntime {
             });
           this.trackBackground(extraction);
         };
-        if (this.isHeavyExtractionProvider(recordSnapshot.providerName)) {
+        if (this.savesUpExtractions(recordSnapshot)) {
           this.scheduleHeavyExtraction(sessionId, fire);
         } else {
           // Cloud — extraction is ~1s and doesn't compete for
@@ -11633,6 +11652,7 @@ export class ChatManager extends LocalEngineRuntime {
           at: nowIso(),
           synthetic: 'turn-aborted',
           warnings: [abortHeadline, ...drainedWarnings],
+          ...this.turnCosts.take(sessionId),
           ...(salvagedReasoning && salvagedReasoning.length > 0
             ? {
                 reasoning: salvagedReasoning,
@@ -12613,10 +12633,7 @@ export class ChatManager extends LocalEngineRuntime {
         // it here duplicates turn one and creates fake prior conversation.
         omitLastUserFromPriorMessages: true,
       });
-      state.session.onUsage((u) => {
-        this.usageTracker.recordTurn(record.providerName, u);
-        this.accountTaskBudget(record, u);
-      });
+      state.session.onUsage((u) => this.recordSessionUsage(record, u));
       this.events.publish(scope, {
         type: 'recall_applied',
         hitCount: hits.length,
@@ -14699,7 +14716,7 @@ export class ChatManager extends LocalEngineRuntime {
           })();
           this.trackBackground(run);
         };
-        if (this.isHeavyExtractionProvider(record.providerName)) {
+        if (this.savesUpExtractions(record)) {
           this.scheduleHeavyExtraction(sessionId, fire);
         } else {
           fire();
@@ -14756,7 +14773,7 @@ export class ChatManager extends LocalEngineRuntime {
     // Nothing new since the cursor — applies to ALL providers. Cloud is
     // effectively per-turn but never re-extracts already-covered messages.
     if (sinceLast === 0) return false;
-    if (!this.isHeavyExtractionProvider(record.providerName)) return true;
+    if (!this.savesUpExtractions(record)) return true;
     return sinceLast >= EXTRACT_LOCAL_EVERY_N_MESSAGES;
   }
 
@@ -15085,7 +15102,22 @@ export class ChatManager extends LocalEngineRuntime {
    * with no debounce.
    */
   private isHeavyExtractionProvider(name: ProviderName): boolean {
-    return usesLocalTurnLoop(name) || name === 'anthropic-cli' || name === 'codex-cli';
+    return isSlowTurnProvider(name) || name === 'anthropic-cli' || name === 'codex-cli';
+  }
+
+  /**
+   * Whether this conversation's extractions wait for several messages and a
+   * quiet moment. A free OpenRouter model is quick, but the account gets a
+   * fixed number of free requests a day, and they are for the person's work.
+   */
+  private savesUpExtractions(record: Pick<ChatSession, 'providerName' | 'model'>): boolean {
+    if (this.isHeavyExtractionProvider(record.providerName)) return true;
+    if (record.providerName !== 'openrouter') return false;
+    const provider = this.providers.get('openrouter');
+    const model =
+      record.model ??
+      (provider instanceof OpenRouterProvider ? provider.getEffectiveModelId() : undefined);
+    return isFreeOpenRouterModel(model);
   }
 
   /**
@@ -15319,6 +15351,7 @@ export class ChatManager extends LocalEngineRuntime {
       return this.getRemoteProvider(modelId);
     }
     if (name === 'openai-compatible') return this.modelServerProvider(modelId);
+    if (name === 'openrouter') return this.openRouterProvider(modelId);
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -15448,6 +15481,7 @@ export class ChatManager extends LocalEngineRuntime {
         modelId ?? (await this.store.readConfig()).defaultModel?.['openai-compatible'];
       return this.modelServerProvider(resolved);
     }
+    if (name === 'openrouter') return this.openRouterProvider(modelId);
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -15660,6 +15694,12 @@ export class ChatManager extends LocalEngineRuntime {
     return provider;
   }
 
+  /** The one OpenRouter connection, seen as `modelId`, whose context window is its own. */
+  private async openRouterProvider(modelId: string | undefined): Promise<LLMProvider> {
+    const provider = await this.ensureProvider('openrouter');
+    return provider instanceof OpenRouterProvider ? provider.forModel(modelId) : provider;
+  }
+
   private async ensureProvider(name: ProviderName, signal?: AbortSignal): Promise<LLMProvider> {
     assertQualificationProvider(name);
     if (name === 'remote') {
@@ -15789,6 +15829,25 @@ export class ChatManager extends LocalEngineRuntime {
           : {}),
         ...(affinity !== undefined ? { affinity } : {}),
       });
+    } else if (name === 'openrouter') {
+      const apiKey = await this.secrets.get({
+        kind: 'providerCredential',
+        name: 'openrouterApiKey',
+      });
+      if (!apiKey) {
+        throw new Error('Gezel is not signed in to OpenRouter. Sign in in Settings → OpenRouter.');
+      }
+      provider = new OpenRouterProvider(
+        new OpenRouterConnection({
+          apiKey,
+          readPreferences: async () => (await this.store.readConfig()).openrouter,
+          ...(config.providerConcurrency?.openrouter
+            ? { concurrency: config.providerConcurrency.openrouter }
+            : {}),
+          ...(affinity !== undefined ? { affinity } : {}),
+        }),
+        config.defaultModel?.openrouter,
+      );
     } else if (name === 'anthropic-cli') {
       const cli = config.anthropicCli ?? {};
       const configuredReasoningEffort = config.defaultReasoningEffort?.['anthropic-cli'];
@@ -15981,8 +16040,11 @@ export class ChatManager extends LocalEngineRuntime {
         mlxVisionAvailable: state.session?.supportsImageInput === true,
         nativeVisionEnabled: state.session?.supportsImageInput === true,
       };
-    // A model server's session was built knowing whether its model takes images.
-    if (state.record.providerName === 'openai-compatible')
+    // These sessions were built knowing whether their model takes images.
+    if (
+      state.record.providerName === 'openai-compatible' ||
+      state.record.providerName === 'openrouter'
+    )
       return {
         ...(modelId ? { modelId } : {}),
         nativeVisionEnabled: state.session?.supportsImageInput === true,
@@ -16835,10 +16897,7 @@ export class ChatManager extends LocalEngineRuntime {
     }
     this.notePromptCompiled(record, sessionOpts);
 
-    session.onUsage((u) => {
-      this.usageTracker.recordTurn(record.providerName, u);
-      this.accountTaskBudget(record, u);
-    });
+    session.onUsage((u) => this.recordSessionUsage(record, u));
 
     // Refresh the auto-injected `## Tools available this turn` block
     // using the LIVE bridge state, now that bridges have actually

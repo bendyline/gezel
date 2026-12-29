@@ -183,6 +183,9 @@ export function classifyModelTier(args: {
   if (!usesLocalTurnLoop(args.providerName)) return 'cloud';
   const billions =
     parseBillionsFromParameterSize(args.parameterSize) ?? parseBillionsFromModelId(args.modelId);
+  // OpenRouter mostly serves the large hosted families (Claude, GPT, Gemini),
+  // whose ids carry no size. Only a model that names one is treated by size.
+  if (billions === undefined && args.providerName === 'openrouter') return 'cloud';
   // A model server's model with no size in its id or settings: `small`, not
   // the on-device `tiny`. Someone who runs a server usually runs something
   // bigger than a phone model, and `tiny` strips most of the prompt.

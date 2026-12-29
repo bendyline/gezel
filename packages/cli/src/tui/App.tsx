@@ -82,6 +82,7 @@ import {
   type ModelDownloadChoice,
   loadModelChoices,
   loadModelDownloadChoices,
+  modelChoiceHint,
   modelProviderLabel,
 } from './model-picker.js';
 import {
@@ -1739,12 +1740,10 @@ export function App(props: {
             ...modelChoices.map((choice) => ({
               label: choice.label,
               value: choice.value,
-              hint:
-                activeGezel?.provider === choice.provider && activeGezel.model === choice.model.id
-                  ? 'current'
-                  : choice.model.supportsReasoning
-                    ? 'reasoning'
-                    : undefined,
+              hint: modelChoiceHint(
+                choice.model,
+                activeGezel?.provider === choice.provider && activeGezel.model === choice.model.id,
+              ),
             })),
           ]}
           initialValue={
@@ -1753,6 +1752,7 @@ export function App(props: {
               : '__default__'
           }
           windowSize={modelPickerWindowSize}
+          filterable
           onCancel={() => setOverlay(null)}
           onSelect={(value) => {
             if (value === '__download__') void openModelDownloadPicker('model');

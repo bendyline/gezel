@@ -213,6 +213,8 @@ export class NightShiftManager {
   private quotaHold: NightShiftQuotaHoldStatus | null = null;
   /** Refs of pending night tasks the quota reserve is holding, per last tick. */
   private quotaHeldRefs = new Set<string>();
+  /** The held refs that wait for a spending limit rather than for a reset. */
+  private spendingLimitHeldRefs = new Set<string>();
 
   constructor(opts: NightShiftManagerOptions) {
     this.store = opts.store;
@@ -296,6 +298,11 @@ export class NightShiftManager {
   /** Refs of the pending night tasks currently held by the quota reserve. */
   quotaHeldTaskRefs(): ReadonlySet<string> {
     return this.quotaHeldRefs;
+  }
+
+  /** Whether a held task waits for the person to set a spending limit. */
+  waitsForSpendingLimit(ref: string): boolean {
+    return this.spendingLimitHeldRefs.has(ref);
   }
 
   /**
@@ -574,6 +581,9 @@ export class NightShiftManager {
 
     this.heldOnBattery = heldOnBattery;
     this.quotaHeldRefs = new Set(quotaHeld.map((h) => h.task.ref));
+    this.spendingLimitHeldRefs = new Set(
+      quotaHeld.filter((h) => h.hold.rule === 'no-limit').map((h) => h.task.ref),
+    );
     this.quotaHold =
       quotaHeld.length > 0
         ? {

@@ -47,20 +47,24 @@ type CredentialView = {
   hasBraveSearchApiKey: boolean;
   tavilyApiKey?: string;
   hasTavilyApiKey: boolean;
+  openrouterApiKey?: string;
+  hasOpenrouterApiKey: boolean;
 };
 
 async function readCredentialView(secrets: SecretStore): Promise<CredentialView> {
-  const [gh, oa, org, anth, google, whBearer, whBasic, brave, tavily] = await Promise.all([
-    secrets.get({ kind: 'providerCredential', name: 'githubToken' }),
-    secrets.get({ kind: 'providerCredential', name: 'openaiApiKey' }),
-    secrets.get({ kind: 'providerCredential', name: 'openaiOrganization' }),
-    secrets.get({ kind: 'providerCredential', name: 'anthropicApiKey' }),
-    secrets.get({ kind: 'providerCredential', name: 'googleAiApiKey' }),
-    secrets.get({ kind: 'providerCredential', name: 'webhookBearerToken' }),
-    secrets.get({ kind: 'providerCredential', name: 'webhookBasicAuth' }),
-    secrets.get({ kind: 'providerCredential', name: 'braveSearchApiKey' }),
-    secrets.get({ kind: 'providerCredential', name: 'tavilyApiKey' }),
-  ]);
+  const [gh, oa, org, anth, google, whBearer, whBasic, brave, tavily, openrouter] =
+    await Promise.all([
+      secrets.get({ kind: 'providerCredential', name: 'githubToken' }),
+      secrets.get({ kind: 'providerCredential', name: 'openaiApiKey' }),
+      secrets.get({ kind: 'providerCredential', name: 'openaiOrganization' }),
+      secrets.get({ kind: 'providerCredential', name: 'anthropicApiKey' }),
+      secrets.get({ kind: 'providerCredential', name: 'googleAiApiKey' }),
+      secrets.get({ kind: 'providerCredential', name: 'webhookBearerToken' }),
+      secrets.get({ kind: 'providerCredential', name: 'webhookBasicAuth' }),
+      secrets.get({ kind: 'providerCredential', name: 'braveSearchApiKey' }),
+      secrets.get({ kind: 'providerCredential', name: 'tavilyApiKey' }),
+      secrets.get({ kind: 'providerCredential', name: 'openrouterApiKey' }),
+    ]);
   return {
     githubToken: gh ? maskValue(gh) : undefined,
     hasGithubToken: gh !== null,
@@ -80,6 +84,8 @@ async function readCredentialView(secrets: SecretStore): Promise<CredentialView>
     hasBraveSearchApiKey: brave !== null,
     tavilyApiKey: tavily ? maskValue(tavily) : undefined,
     hasTavilyApiKey: tavily !== null,
+    openrouterApiKey: openrouter ? maskValue(openrouter) : undefined,
+    hasOpenrouterApiKey: openrouter !== null,
   };
 }
 
@@ -97,6 +103,7 @@ async function applyCredentialPatch(
     webhookBasicAuth?: string;
     braveSearchApiKey?: string;
     tavilyApiKey?: string;
+    openrouterApiKey?: string;
   },
 ): Promise<ProviderCredentialName[]> {
   const changed: ProviderCredentialName[] = [];
@@ -110,6 +117,7 @@ async function applyCredentialPatch(
     ['webhookBasicAuth', patch.webhookBasicAuth],
     ['braveSearchApiKey', patch.braveSearchApiKey],
     ['tavilyApiKey', patch.tavilyApiKey],
+    ['openrouterApiKey', patch.openrouterApiKey],
   ];
   for (const [name, value] of pairs) {
     if (value === undefined) continue;
@@ -256,6 +264,7 @@ export function configRoutes(ctx: ServiceContext): Hono {
       webhookBasicAuth,
       braveSearchApiKey,
       tavilyApiKey,
+      openrouterApiKey,
       ...plainPatch
     } = body;
     const changedCredentials = await applyCredentialPatch(ctx.secrets, {
@@ -268,6 +277,7 @@ export function configRoutes(ctx: ServiceContext): Hono {
       webhookBasicAuth,
       braveSearchApiKey,
       tavilyApiKey,
+      openrouterApiKey,
     });
     // A build that cannot bind the Ollama listener must not persist a setting
     // saying it will. Pinned rather than rejected: generic config writers (the
@@ -284,6 +294,10 @@ export function configRoutes(ctx: ServiceContext): Hono {
     // ceilings, and each has its own control. A patch of one keeps the other.
     if (plainPatch.lookouts) {
       plainPatch.lookouts = { ...previous.lookouts, ...plainPatch.lookouts };
+    }
+    // So do the OpenRouter choices: privacy, night work, and the speech models.
+    if (plainPatch.openrouter) {
+      plainPatch.openrouter = { ...previous.openrouter, ...plainPatch.openrouter };
     }
     const updated = await ctx.store.writeConfig(plainPatch);
     // Engagement and the security level decide which cameras may run.

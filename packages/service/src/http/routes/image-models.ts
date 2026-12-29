@@ -277,7 +277,9 @@ function withResolvers<T>(): { promise: Promise<T>; resolve: (value: T) => void 
   return { promise, resolve };
 }
 export function providerKind(name: string): 'local' | 'cloud' {
-  return ['google-ai', 'openai', 'copilot', 'codex-cli'].includes(name) ? 'cloud' : 'local';
+  return ['google-ai', 'openai', 'openrouter', 'copilot', 'codex-cli'].includes(name)
+    ? 'cloud'
+    : 'local';
 }
 
 /**

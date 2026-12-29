@@ -220,6 +220,8 @@ export function formatProviderLabel(p: ProviderName): string {
       return 'Remote';
     case 'openai-compatible':
       return 'Model server';
+    case 'openrouter':
+      return 'OpenRouter';
   }
 }
 

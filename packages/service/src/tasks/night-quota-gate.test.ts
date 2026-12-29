@@ -1,6 +1,7 @@
-import type { GezelConfig } from '@bendyline/gezel';
+import type { GezelConfig, OpenRouterKeyStatus } from '@bendyline/gezel';
 import { describe, expect, it, vi } from 'vitest';
 import { type QuotaBucket, UsageTracker } from '../chat/usage.js';
+import { openRouterQuotaBuckets } from '../providers/openrouter/account.js';
 import {
   NightShiftQuotaGate,
   type QuotaReserveConfig,
@@ -192,6 +193,9 @@ describe('NightShiftQuotaGate', () => {
     codex?: NonNullable<
       NonNullable<ConstructorParameters<typeof NightShiftQuotaGate>[0]['probes']>['codex']
     >;
+    /** What OpenRouter says about the key; null while signed out. */
+    openRouterKey?: Partial<OpenRouterKeyStatus> | null;
+    openRouterModels?: string[];
   }) {
     const usage = opts.usage ?? new UsageTracker();
     const gate = new NightShiftQuotaGate({
@@ -199,6 +203,10 @@ describe('NightShiftQuotaGate', () => {
       usage,
       home: '/tmp/gezel-test-home',
       now: () => NOW,
+      ...(opts.openRouterKey !== undefined
+        ? { openRouter: openRouterAccount(opts.openRouterKey, opts.config) }
+        : {}),
+      openRouterModelsInUse: async () => opts.openRouterModels ?? [],
       probes: {
         claude: opts.claude ?? (async () => null),
         codex: opts.codex ?? (async () => []),
@@ -206,6 +214,73 @@ describe('NightShiftQuotaGate', () => {
     });
     return { gate, usage };
   }
+
+  function openRouterAccount(
+    key: Partial<OpenRouterKeyStatus> | null,
+    config: GezelConfig | undefined,
+  ) {
+    const status: OpenRouterKeyStatus | null = key && {
+      spentToday: 0,
+      spentThisMonth: 0,
+      limit: null,
+      limitRemaining: null,
+      limitReset: null,
+      expiresAt: null,
+      freeTier: false,
+      freeRequests: null,
+      ...key,
+    };
+    return {
+      keyStatus: async () => status,
+      quotaBuckets: async () =>
+        status ? openRouterQuotaBuckets(status, config?.openrouter?.start, NOW) : [],
+    };
+  }
+
+  describe('on OpenRouter', () => {
+    const NO_LIMIT = { provider: 'openrouter', rule: 'no-limit' };
+
+    it('waits while the key has no spending limit', async () => {
+      const { gate } = makeGate({ openRouterKey: {} });
+      expect(await gate.holdFor('openrouter')).toMatchObject(NO_LIMIT);
+    });
+
+    it('waits even with the quota reserve switched off, until the person allows it', async () => {
+      const nightShift = { quotaReserve: { overall: { enabled: false } } };
+      const off = makeGate({ config: { nightShift } as GezelConfig, openRouterKey: {} });
+      expect(await off.gate.holdFor('openrouter')).toMatchObject(NO_LIMIT);
+      const allowed = makeGate({
+        config: { nightShift, openrouter: { nightWorkWithoutLimit: true } } as GezelConfig,
+        openRouterKey: {},
+      });
+      expect(await allowed.gate.holdFor('openrouter')).toBeNull();
+    });
+
+    it('holds when little of the limit is left, and runs when enough is', async () => {
+      const low = makeGate({ openRouterKey: { limit: 10, limitRemaining: 1 } });
+      expect(await low.gate.holdFor('openrouter')).toMatchObject({
+        bucket: 'spending_limit',
+        rule: 'overall',
+        remainingPercent: 10,
+      });
+      const enough = makeGate({ openRouterKey: { limit: 10, limitRemaining: 9 } });
+      expect(await enough.gate.holdFor('openrouter')).toBeNull();
+    });
+
+    it('needs no limit where nothing can be spent', async () => {
+      const free = { defaultModel: { openrouter: 'z-ai/glm-5.3:free' } } as GezelConfig;
+      for (const opts of [
+        { openRouterKey: { freeTier: true } },
+        { openRouterKey: null },
+        { openRouterKey: {}, config: free },
+      ]) {
+        expect(await makeGate(opts).gate.holdFor('openrouter')).toBeNull();
+      }
+      // One gezel on a paid model is enough to spend.
+      const mixed = makeGate({ openRouterKey: {}, config: free, openRouterModels: ['a/paid'] });
+      expect(await mixed.gate.holdFor('openrouter')).toMatchObject(NO_LIMIT);
+    });
+  });
 
   it('returns null for providers that do not report quota', async () => {
     const claude = vi.fn(async () => null);

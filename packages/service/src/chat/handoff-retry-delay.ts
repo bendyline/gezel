@@ -2,6 +2,7 @@ import {
   isCapacityDeniedError,
   isEngineBusyError,
 } from '@bendyline/gezel-inference/internal/providers/native/capacity-broker';
+import { OpenRouterRequestError } from '../providers/openrouter/errors.js';
 
 /**
  * How long a handoff waits before its second and third send when the engine
@@ -14,7 +15,13 @@ import {
  * waits for a teardown it started itself; this covers what it cannot see,
  * such as another program releasing the graphics card.
  */
-const ENGINE_REFUSAL_RETRY_DELAYS_MS = [2_000, 8_000] as const;
+const ENGINE_REFUSAL_RETRY_DELAYS_MS: readonly number[] = [2_000, 8_000];
+
+/**
+ * OpenRouter's request already waited out the short ones (`fetch.ts`). Its
+ * limits on free models are per minute, so the last wait covers one.
+ */
+const OPENROUTER_RETRY_DELAYS_MS: readonly number[] = [20_000, 65_000];
 
 // A refusal rewrapped on its way up keeps the pool's wording but not its code.
 // Both wordings: the pool's, and NOT_ENOUGH_MEMORY_MESSAGE from a context plan.
@@ -35,7 +42,18 @@ export function isEngineRefusal(err: unknown): boolean {
 
 /** Milliseconds to wait after failed send number `attempt` (1-based); 0 for a turn that ran and failed. */
 export function handoffRetryDelayMs(err: unknown, attempt: number): number {
-  if (!isEngineRefusal(err)) return 0;
-  const index = Math.min(Math.max(attempt, 1), ENGINE_REFUSAL_RETRY_DELAYS_MS.length) - 1;
-  return ENGINE_REFUSAL_RETRY_DELAYS_MS[index] ?? 0;
+  const delays = isEngineRefusal(err)
+    ? ENGINE_REFUSAL_RETRY_DELAYS_MS
+    : isOpenRouterWait(err)
+      ? OPENROUTER_RETRY_DELAYS_MS
+      : [];
+  return delays[Math.min(Math.max(attempt, 1), delays.length) - 1] ?? 0;
+}
+
+/** The model, or the company serving it, is busy or down: it passes on its own. */
+function isOpenRouterWait(err: unknown): boolean {
+  return (
+    err instanceof OpenRouterRequestError &&
+    (err.kind === 'busy' || err.kind === 'unavailable' || err.kind === 'unreachable')
+  );
 }

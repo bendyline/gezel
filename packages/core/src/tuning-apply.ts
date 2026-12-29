@@ -444,6 +444,21 @@ export const VLLM_TUNING_MAP: TuningMap = {
   'reasoning.templateKwargs': { write: writeChatTemplateKwargs },
 };
 
+/**
+ * OpenRouter's `/chat/completions`: the public fields plus the samplers its API
+ * documents. Reasoning controls are written the way a local engine takes them
+ * and turned into OpenRouter's one `reasoning` object by the provider, which
+ * knows what the model supports (service `providers/openrouter/request.ts`).
+ */
+export const OPENROUTER_TUNING_MAP: TuningMap = {
+  ...OPENAI_CHAT_COMPLETIONS_TUNING_MAP,
+  'sampling.topK': { key: 'top_k' },
+  'sampling.minP': { key: 'min_p' },
+  'sampling.repetitionPenalty': { key: 'repetition_penalty' },
+  'reasoning.thinkingBudget': { key: 'reasoning_budget_tokens' },
+  'reasoning.enableThinking': { write: writeChatTemplateKwarg('enable_thinking') },
+};
+
 export const MLX_TUNING_MAP: TuningMap = {
   'sampling.temperature': { key: 'temperature' },
   'sampling.topP': { key: 'top_p' },
@@ -599,6 +614,8 @@ export function tuningMapFor(provider: ProviderName): TuningMap {
       // The public API's fields. A server's flavor can widen this (llama.cpp
       // takes its own samplers); its session reads the flavor's wire profile.
       return OPENAI_CHAT_COMPLETIONS_TUNING_MAP;
+    case 'openrouter':
+      return OPENROUTER_TUNING_MAP;
     default: {
       const _exhaustive: never = provider;
       return _exhaustive;

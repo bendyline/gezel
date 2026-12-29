@@ -96,7 +96,12 @@ export function nightShiftRoutes(ctx: ServiceContext): Hono {
         title: t.title,
         projectName,
         ...(stepName ? { stepName } : {}),
-        ...(quotaHeld.has(t.ref) ? { quotaHeld: true } : {}),
+        ...(quotaHeld.has(t.ref)
+          ? {
+              quotaHeld: true,
+              ...(ctx.nightShift.waitsForSpendingLimit(t.ref) ? { needsSpendingLimit: true } : {}),
+            }
+          : {}),
         ...(latestReport ? { latestReport } : {}),
       };
       if (running.has(t.ref)) active.push(brief);
