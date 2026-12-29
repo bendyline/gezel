@@ -61,8 +61,13 @@ unavailable, preserve it and show the reason; do not silently pick another model
 ## Contract and lifecycle
 
 - Text messages (`system`, `user`, `assistant`), streaming, explicit model ID,
-  and `max_tokens` are supported. Tools, images, JSON constraints, sampling
-  options and other unsupported controls reject with `unsupported_capability`.
+  and `max_tokens` are supported. Tools, images, sampling options and other
+  unsupported controls reject with `unsupported_capability`.
+- A llama.cpp model whose host has structured chat also takes `temperature`,
+  `reasoning_effort` and `response_format`: `json_object`, or a `json_schema` of
+  at most 32,000 characters that the engine holds the reply to. Its
+  `supported_options` in `app.models()` lists them. A reply cut off by
+  `max_tokens` is unfinished JSON, so check `finish_reason` before parsing.
 - Without `max_tokens`, a reply may use up to half the context window (at most
   4096 tokens on llama.cpp, 1024 on the system models). On llama.cpp that is a
   ceiling within whatever room the prompt leaves, not a reservation.
