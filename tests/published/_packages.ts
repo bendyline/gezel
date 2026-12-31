@@ -40,9 +40,8 @@ export interface PackageJson {
   scripts?: Record<string, string>;
 }
 
-export type ExportValue =
-  | string
-  | { types?: string; import?: string; require?: string; default?: string };
+/** Conditions nest when a package ships ESM and CommonJS, each with its own declarations. */
+export type ExportValue = string | { [condition: string]: ExportValue };
 
 export interface PublicPackage {
   /** npm name, e.g. `@bendyline/gezel-cli`. */
@@ -77,21 +76,22 @@ export function loadPublishedPackages(): PublicPackage[] {
   });
 }
 
-/** Flatten an `exports` map into `[subpath, condition, target]` triples. */
+/** Flatten an `exports` map into targets; a nested condition reads `require.types`. */
 export function exportTargets(pkg: PackageJson): Array<{
   subpath: string;
   condition: string;
   target: string;
 }> {
   const out: Array<{ subpath: string; condition: string; target: string }> = [];
-  for (const [subpath, value] of Object.entries(pkg.exports ?? {})) {
+  const visit = (subpath: string, value: ExportValue, conditions: string[]): void => {
     if (typeof value === 'string') {
-      out.push({ subpath, condition: 'default', target: value });
-      continue;
+      out.push({ subpath, condition: conditions.join('.') || 'default', target: value });
+      return;
     }
-    for (const [condition, target] of Object.entries(value)) {
-      if (typeof target === 'string') out.push({ subpath, condition, target });
+    for (const [condition, nested] of Object.entries(value)) {
+      visit(subpath, nested, [...conditions, condition]);
     }
-  }
+  };
+  for (const [subpath, value] of Object.entries(pkg.exports ?? {})) visit(subpath, value, []);
   return out;
 }

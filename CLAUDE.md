@@ -122,11 +122,12 @@ A packaged install hosts `gezeld` as a least-privileged machine-wide service on 
 | `sdk`, `app-sdk`, `app-kit`, `plugin-sdk` | Outside surfaces: extensions, apps beside gezel, their UI kit, and the legacy plugin helpers. |
 | `script-runtime`, `script-stdlib` | Script execution and the scripts craftbooks call. |
 | `sandbox` | Runs any program in the OS sandbox, for apps. No gezel dependency. |
+| `speech` | Kokoro speech for desktop apps. Bundles what it needs from `core`. |
 | `capacitor`, `mobile` | The phone plugin and app. |
 | `vscode` | The VS Code extension. |
 | `evals` (top level) | Eval harness that drives a real `gezeld`. |
 
-**Consumers read siblings through their built `dist/`.** A checkout whose `dist/` predates a pull fails typecheck and tests on exports its sources already have, so rebuild the stale package before diagnosing further. `ui` builds before `service`, which ships it. Twenty-two packages are public under semver; the list is [scripts/published-packages.mjs](scripts/published-packages.mjs). Full roles and build order: [packages-and-publishing.md](docs/engineering/packages-and-publishing.md).
+**Consumers read siblings through their built `dist/`.** A checkout whose `dist/` predates a pull fails typecheck and tests on exports its sources already have, so rebuild the stale package before diagnosing further. `ui` builds before `service`, which ships it. Twenty-three packages are public under semver; the list is [scripts/published-packages.mjs](scripts/published-packages.mjs). Full roles and build order: [packages-and-publishing.md](docs/engineering/packages-and-publishing.md).
 
 **Catalog content is not in this repo.** Models, toolsets, craftbooks, role templates and project types live in [`bendyline/gilde`](https://github.com/bendyline/gilde), which gezel consumes as an exact-pinned npm package. Edit the sibling `../gilde` checkout under `pnpm link:gilde`. After adding a value to a core Zod schema that content uses, run `pnpm gilde:export-schemas`. The two are not in lockstep: the runtime drops values it doesn't understand and logs once, so content that would be *wrong* without a new field sets `minGezelVersion`.
 
