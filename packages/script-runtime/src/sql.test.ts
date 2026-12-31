@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import loadSqlite from '@sqlite.org/sqlite-wasm';
@@ -19,6 +19,19 @@ const SEED = `INSERT INTO customers VALUES (1, 'Foundry; east'), (2, 'Mill Lane'
 INSERT INTO orders VALUES (1, 100.1), (1, 227.9), (2, 166.25);`;
 
 const run = (request: Partial<SqlRequest>) => runSql(engine, { load: [], run: [], ...request });
+
+function databaseFile(sql: string): Uint8Array {
+  const db = new engine.oo1.DB(':memory:');
+  try {
+    db.exec(sql);
+    const { sqlite3_js_db_export } = engine.capi as unknown as {
+      sqlite3_js_db_export(from: typeof db): Uint8Array;
+    };
+    return sqlite3_js_db_export(db);
+  } finally {
+    db.close();
+  }
+}
 
 describe('runSql', () => {
   it('builds the database from the project scripts and answers the query file', () => {
@@ -94,17 +107,28 @@ describe('runSql', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gezel-sql-'));
     try {
       const secret = join(dir, 'secret.db');
-      writeFileSync(secret, 'not for SQL');
+      const contents = databaseFile("CREATE TABLE t (v); INSERT INTO t VALUES ('private')");
+      writeFileSync(secret, contents);
       const outside = join(dir, 'escape.db');
       for (const text of [
-        `ATTACH '${secret}' AS s; SELECT * FROM s.sqlite_master`,
-        `ATTACH '${outside}' AS e; CREATE TABLE e.t (x)`,
-        `VACUUM INTO '${outside}'`,
+        `ATTACH '${secret}' AS s; SELECT v FROM s.t`,
         `SELECT readfile('${secret}')`,
       ]) {
-        expect(run({ run: [{ text }] }).ok, text).toBe(false);
+        const result = run({ run: [{ text }] });
+        expect(result.ok, text).toBe(false);
+        expect(result.output, text).not.toContain('private');
+      }
+      // These can succeed on Windows, where a path with no forward slash is a
+      // plain file name in the build's own memory. The disk is what counts.
+      for (const text of [
+        `ATTACH '${secret}' AS s; CREATE TABLE s.added (x)`,
+        `ATTACH '${outside}' AS e; CREATE TABLE e.t (x)`,
+        `VACUUM INTO '${outside}'`,
+      ]) {
+        run({ run: [{ text }] });
       }
       expect(readdirSync(dir)).toEqual(['secret.db']);
+      expect(readFileSync(secret).equals(contents)).toBe(true);
       // The build has a virtual /tmp of its own; the machine's stays untouched.
       const virtual = `/tmp/gezel-sql-${process.pid}-${Date.now()}.db`;
       run({ run: [{ text: `VACUUM INTO '${virtual}'` }] });

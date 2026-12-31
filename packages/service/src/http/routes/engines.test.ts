@@ -32,10 +32,13 @@ describe('engines routes', () => {
     await writeFile(uvPath, 'uv');
     process.env.GEZEL_UV_BIN = uvPath;
     try {
-      const app = makeApp({
-        engineStatus: async () => null,
-        reconcileEnginePool: async () => {},
-      });
+      const app = makeApp(
+        {
+          engineStatus: async () => null,
+          reconcileEnginePool: async () => {},
+        },
+        { store: { readConfig: async () => ({}) } },
+      );
       const res = await app.request('/api/engines/binaries/status');
       expect(res.status).toBe(200);
       const body = NativeEngineStatusResponseSchema.parse(await res.json());
