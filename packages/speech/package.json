@@ -46,7 +46,7 @@
   },
   "files": ["dist", "lexicon", "!dist/**/*.map"],
   "scripts": {
-    "build": "tsup && node scripts/copy-lexicon.mjs",
+    "build": "tsup && node ../../scripts/strip-sourcemap-comments.mjs && node scripts/copy-lexicon.mjs",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

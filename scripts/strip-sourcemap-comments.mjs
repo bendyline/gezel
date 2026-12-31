@@ -3,9 +3,14 @@
  * map files themselves. Published npm packages exclude `*.map`; leaving the
  * comments behind makes browsers and debuggers request files that cannot
  * exist in the installed package.
+ *
+ * A package with one tsup build calls `stripSourcemapCommentsFromBuild` from
+ * `onSuccess`. One with several must run this file after tsup exits: they build
+ * in parallel, and the first to finish would miss the rest.
  */
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const LINE_COMMENT = /^[\t ]*\/\/[#@]\s*sourceMappingURL=[^\r\n]*(?:\r?\n|$)/gm;
 const BLOCK_COMMENT = /\/\*[#@]\s*sourceMappingURL=[\s\S]*?\*\//g;
@@ -56,4 +61,8 @@ export async function stripSourcemapCommentsFromBuild(root = 'dist') {
     `[strip-sourcemaps] removed ${result.commentsRemoved} comment(s) from ${result.filesChanged} JavaScript file(s)`,
   );
   return result;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await stripSourcemapCommentsFromBuild(process.argv[2]);
 }

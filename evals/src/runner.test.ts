@@ -76,6 +76,13 @@ import {
   usesDeliverableAnchoredCeiling,
   workspacePathSignature,
 } from './runner.ts';
+
+/** Physical memory the runner sees; undefined reads the real machine. */
+const hostRam = vi.hoisted(() => ({ bytes: undefined as number | undefined }));
+vi.mock('node:os', async (importOriginal) => {
+  const os = await importOriginal<typeof import('node:os')>();
+  return { ...os, totalmem: () => hostRam.bytes ?? os.totalmem() };
+});
 import type { EvalContext, EvalScenario } from './types.ts';
 
 function terminalHandoffTestClient(): GezelClient {
@@ -2061,6 +2068,10 @@ describe('llama.cpp reasoning effort experiment override', () => {
 describe('ds4 eval residency policy', () => {
   const GB = 1024 ** 3;
 
+  afterEach(() => {
+    hostRam.bytes = undefined;
+  });
+
   it('keeps capability tuning in the catalog manifest', () => {
     const actual = ds4EvalLaunchOverridesForModel('deepseek-v4-flash-284b-q2');
 
@@ -2117,6 +2128,7 @@ describe('ds4 eval residency policy', () => {
   });
 
   it('uses Qwen resident-weight hints instead of its disk-only n-gram file size', () => {
+    hostRam.bytes = 128 * GB;
     const actual = ds4EvalLaunchOverridesForModel('qwen3.8-flash-next-q2');
 
     expect(actual?.config).toMatchObject({
