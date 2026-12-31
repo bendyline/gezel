@@ -83,7 +83,8 @@ export const TIER_DEFAULT_BEHAVIORS: Record<ModelTier, ReadonlyArray<BehaviorEnt
  * Any explicit style on a manifest wins.
  */
 export function defaultStyleForProvider(providerName: ProviderName): ModelStyle {
-  if (!usesLocalTurnLoop(providerName)) {
+  // OpenRouter sends reasoning on its own channel, whatever the model.
+  if (!usesLocalTurnLoop(providerName) || providerName === 'openrouter') {
     return { family: 'other', reasoningFormat: 'none', toolCallFormat: 'function-call' };
   }
   return { family: 'other', reasoningFormat: 'think', toolCallFormat: 'function-call' };

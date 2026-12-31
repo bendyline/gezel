@@ -341,6 +341,12 @@ import type {
   NightShiftTasksResponse,
   OnThisDayResponse,
   OpenCodeSetupStatusResponse,
+  OpenRouterAudioModelsResponse,
+  OpenRouterSignInCompleteRequest,
+  OpenRouterSignInStartRequest,
+  OpenRouterSignInStartResponse,
+  OpenRouterStart,
+  OpenRouterStatus,
   OutlineFileRequest,
   OutlineFileResponse,
   PageCheckRequest,
@@ -769,6 +775,8 @@ export interface QuotaBucket {
   remainingPercent: number;
   overage: number;
   resetDate?: string;
+  /** The amounts are US dollars. Absent: a count of requests. */
+  unit?: 'usd';
 }
 
 export interface ProviderUsage {
@@ -918,6 +926,7 @@ export interface UsageResponse {
     ds4?: ProviderUsage;
     remote?: ProviderUsage;
     'openai-compatible'?: ProviderUsage;
+    openrouter?: ProviderUsage;
   };
   lastUpdated: string | null;
 }
@@ -3867,6 +3876,44 @@ export class GezelClient {
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Video model pull stream',
     });
+  }
+
+  // ── OpenRouter: sign-in, spending, and what the key may use ──
+
+  /** `fresh` asks OpenRouter again instead of using an answer up to a minute old. */
+  getOpenRouterStatus(opts?: { fresh?: boolean }): Promise<OpenRouterStatus> {
+    return this.request('GET', `/api/openrouter${opts?.fresh ? '?fresh=1' : ''}`);
+  }
+
+  startOpenRouterSignIn(
+    body: OpenRouterSignInStartRequest,
+  ): Promise<OpenRouterSignInStartResponse> {
+    return this.request('POST', '/api/openrouter/sign-in', body);
+  }
+
+  completeOpenRouterSignIn(body: OpenRouterSignInCompleteRequest): Promise<OpenRouterStatus> {
+    return this.request('POST', '/api/openrouter/sign-in/complete', body);
+  }
+
+  /** Save a key made on OpenRouter's own page. The daemon checks it first. */
+  saveOpenRouterKey(apiKey: string): Promise<OpenRouterStatus> {
+    return this.request('POST', '/api/openrouter/key', { apiKey });
+  }
+
+  /** Forget the key here. It keeps working until it is removed on OpenRouter's page. */
+  removeOpenRouterKey(): Promise<OpenRouterStatus> {
+    return this.request('DELETE', '/api/openrouter/key');
+  }
+
+  /** "Start free" or "Use credits": picks a tested model for it. */
+  startWithOpenRouter(
+    start: OpenRouterStart,
+  ): Promise<OpenRouterStatus & { madeDefault: boolean }> {
+    return this.request('POST', '/api/openrouter/start', { start });
+  }
+
+  listOpenRouterAudioModels(): Promise<OpenRouterAudioModelsResponse> {
+    return this.request('GET', '/api/openrouter/audio-models');
   }
 
   // ── Audio (whisper.cpp STT + Kokoro TTS) ──

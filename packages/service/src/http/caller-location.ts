@@ -1,10 +1,10 @@
-import type { ProjectConnectorBinding } from '@bendyline/gezel';
+import { type ProjectConnectorBinding, createLogger } from '@bendyline/gezel';
 import type { Context } from 'hono';
 import { KeptLocalData, sourceNames } from '../connectors/kept-local.js';
 import { cameraAllowsCloud, cameraBindingForFile } from '../connectors/live/camera/frame-access.js';
 import { isOwnerCaller } from './auth.js';
 import type { ServiceContext } from './context.js';
-import { keptLocalFileRefusal } from './kept-local-gate.js';
+import { callerSessionId, keptLocalFileRefusal } from './kept-local-gate.js';
 
 /**
  * Whether this caller may see where a photo was taken. A photo's coordinates
@@ -20,6 +20,8 @@ export async function callerMaySeeLocation(ctx: ServiceContext, c: Context): Pro
   }
   return isOwnerCaller(c);
 }
+
+const log = createLogger('kept-local');
 
 type CameraProject = { id: string; connectors?: ProjectConnectorBinding[] };
 
@@ -88,6 +90,55 @@ async function keptLocalInputRefusal(
   if (sources.length === 0) return null;
   const names = sourceNames(sources);
   return `${names} stays on this computer, so this picture can't be sent to ${engine === 'cloud' ? 'a cloud' : "another computer's"} image engine. Pick a model on this computer, or turn on "Let cloud AI read this" for ${names} under the project's Connections.`;
+}
+
+/**
+ * Whether a recording or a text to speak must be handled by the engine on this
+ * computer, whichever one the person picked: it comes from a conversation or a
+ * file whose data stays here, or from a caller that is neither the person nor
+ * a gezel and so may not spend the person's credit.
+ */
+export async function speechStaysHere(
+  ctx: ServiceContext,
+  c: Context,
+  from: SpeechSource,
+): Promise<boolean> {
+  const caller = callerSessionId(c);
+  if (!caller && !isOwnerCaller(c)) return true;
+  try {
+    return await speechSourceStaysHere(ctx, caller, from);
+  } catch (err) {
+    log.warn(`could not check whether speech may leave this computer, so it stays: ${String(err)}`);
+    return true;
+  }
+}
+
+interface SpeechSource {
+  projectId: string;
+  sessionId?: string | undefined;
+  artifactPath?: string;
+}
+
+async function speechSourceStaysHere(
+  ctx: ServiceContext,
+  caller: string | null,
+  from: SpeechSource,
+): Promise<boolean> {
+  for (const sessionId of new Set([caller, from.sessionId])) {
+    if (sessionId && (await ctx.chat.keptLocalSources(sessionId)).length > 0) return true;
+  }
+  if (!from.artifactPath) return false;
+  const project = await ctx.store.getProject(from.projectId).catch(() => null);
+  if (!project) return false;
+  const file = await ctx.store
+    .resolveProjectArtifactReadPath(from.projectId, from.artifactPath)
+    .catch(() => null);
+  const data = new KeptLocalData(ctx.store);
+  const areas = await data.areas(from.projectId);
+  if ((await data.sourcesFor(from.projectId, areas, from.artifactPath, file)).length > 0) {
+    return true;
+  }
+  return file ? cameraKeepsFileLocal(ctx, project, file) : false;
 }
 
 /**

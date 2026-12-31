@@ -13,6 +13,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { realpath, rename, rm, stat } from 'node:fs/promises';
+import type { RequestListener } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -74,6 +75,7 @@ import { mainProcessIssueUrl } from './main-process-errors.js';
 import { publishExportedBundle, verifyUnlessSkipped } from './model-bundle-export.js';
 import { findGezmodelArguments } from './model-bundle-files.js';
 import { ELECTRON_NODE_VERSION, NODE_VERSION } from './node-version.js';
+import { type LoopbackListener, listenOnLoopback } from './oauth-loopback.js';
 import {
   createOfficeVerifyScheduler,
   registerOfficeIntegrationIpc,
@@ -1994,15 +1996,15 @@ appIpc.handle(
 
 // ── Mailbox OAuth: loopback redirect capture ─────────────────────────────
 // The desktop half of the cloud-mail OAuth flow. `mail:oauth-listen` stands up
-// an ephemeral 127.0.0.1 listener and returns its redirect URI; the renderer
+// an ephemeral loopback listener and returns its redirect URI; the renderer
 // hands that to the service's /mail/oauth/start to build the consent URL, then
 // calls `mail:oauth-await`, which opens the browser and resolves the captured
 // `code`/`state`. The listener is torn down as soon as the redirect lands (or
-// after a timeout) so no port lingers.
+// after a timeout) so no port lingers. Signing in to OpenRouter uses it too.
 const oauthSessions = new Map<
   string,
   {
-    server: import('node:http').Server;
+    listener: LoopbackListener;
     done: Promise<{ code: string; state: string }>;
     settle: (v: { code?: string; state?: string; error?: string }) => void;
   }
@@ -2012,10 +2014,8 @@ appIpc.handle(
   'mail:oauth-listen',
   async (
     _event,
-    opts?: { port?: number } | null,
+    opts?: { port?: number; localhost?: boolean } | null,
   ): Promise<{ requestId: string; redirectUri: string }> => {
-    const http = require('node:http') as typeof import('node:http');
-    const { randomUUID } = require('node:crypto') as typeof import('node:crypto');
     // Providers that match redirect URIs exactly (X, Meta) need the same port
     // every time; the connector manifest declares it and the renderer passes
     // it through. Absent, the OS picks an ephemeral port (RFC 8252 loopback —
@@ -2035,7 +2035,7 @@ appIpc.handle(
         else reject(new Error(v.error ?? 'authorization failed'));
       };
     });
-    const server = http.createServer((req, res) => {
+    const onRequest: RequestListener = (req, res) => {
       let u: URL;
       try {
         u = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -2068,61 +2068,37 @@ appIpc.handle(
       if (error) settle({ error });
       else if (code) settle({ code, state });
       else settle({ error: 'no authorization code in redirect' });
-    });
+    };
     if (requestedPort !== undefined) {
       // A previous abandoned flow (start failed, user closed the consent tab)
       // may still hold this exact port until its reap timer fires. It's our
       // own listener — reclaim it rather than failing the retry.
       for (const [staleId, stale] of oauthSessions) {
-        const staleAddr = stale.server.address();
-        if (typeof staleAddr === 'object' && staleAddr?.port === requestedPort) {
+        if (stale.listener.port === requestedPort) {
           oauthSessions.delete(staleId);
-          try {
-            stale.server.closeAllConnections();
-          } catch {
-            /* nothing to drop */
-          }
           // Await the close so the re-listen below can't race the handle
-          // release; closeAllConnections above keeps it from hanging on a
-          // lingering keep-alive from the consent tab.
-          await new Promise<void>((resolve) => {
-            try {
-              stale.server.close(() => resolve());
-            } catch {
-              resolve();
-            }
-          });
+          // release.
+          await stale.listener.close();
         }
       }
     }
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', (err) => {
-        const code = (err as NodeJS.ErrnoException).code;
-        reject(
-          code === 'EADDRINUSE' && requestedPort !== undefined
-            ? new Error(
-                `port ${requestedPort} is in use by another app — close it and retry, or wait a moment`,
-              )
-            : err,
-        );
-      });
-      server.listen(requestedPort ?? 0, '127.0.0.1', resolve);
+    const listener = await listenOnLoopback(onRequest, {
+      ...(requestedPort !== undefined ? { port: requestedPort } : {}),
+      ...(opts?.localhost ? { host: 'localhost' as const } : {}),
+    }).catch((err: NodeJS.ErrnoException) => {
+      throw err.code === 'EADDRINUSE' && requestedPort !== undefined
+        ? new Error(
+            `port ${requestedPort} is in use by another app — close it and retry, or wait a moment`,
+          )
+        : err;
     });
-    const addr = server.address();
-    const port = typeof addr === 'object' && addr ? addr.port : 0;
-    oauthSessions.set(requestId, { server, done, settle });
+    oauthSessions.set(requestId, { listener, done, settle });
     // Safety net: reclaim the port if the renderer abandons the flow.
     const reap = setTimeout(() => {
-      if (oauthSessions.delete(requestId)) {
-        try {
-          server.close();
-        } catch {
-          /* already closed */
-        }
-      }
+      if (oauthSessions.delete(requestId)) void listener.close();
     }, 10 * 60_000);
     reap.unref?.();
-    return { requestId, redirectUri: `http://127.0.0.1:${port}/callback` };
+    return { requestId, redirectUri: listener.redirectUri };
   },
 );
 
@@ -2147,11 +2123,7 @@ appIpc.handle(
       return { error: err instanceof Error ? err.message : String(err) };
     } finally {
       oauthSessions.delete(args.requestId);
-      try {
-        session.server.close();
-      } catch {
-        /* already closed */
-      }
+      void session.listener.close();
     }
   },
 );
@@ -2166,11 +2138,7 @@ appIpc.handle('mail:oauth-cancel', (_event, args: { requestId: string }): { ok: 
     // Nothing awaits `done` when the cancel lands before `mail:oauth-await`.
     session.done.catch(() => {});
     session.settle({ error: 'cancelled' });
-    try {
-      session.server.close();
-    } catch {
-      /* already closed */
-    }
+    void session.listener.close();
   }
   return { ok: true };
 });

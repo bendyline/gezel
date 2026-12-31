@@ -74,6 +74,8 @@ const VISION_NATIVE: Record<ProviderName, 'always' | 'never' | 'per-model'> = {
    * bound session reports the answer (`supportsImageInput`).
    */
   'openai-compatible': 'per-model',
+  /** OpenRouter's list says which models take images; the bound session reports it. */
+  openrouter: 'per-model',
 };
 
 export interface VisionCapabilityInput {
@@ -167,6 +169,12 @@ export function resolveVisionCapability(input: VisionCapabilityInput): {
           native: false,
           reason: `${model} is not set to take images on its model server`,
         };
+  }
+  if (input.provider === 'openrouter') {
+    const model = input.modelId ?? 'this model';
+    return input.nativeVisionEnabled
+      ? { native: true, reason: `${model} takes images on OpenRouter` }
+      : { native: false, reason: `${model} takes only text on OpenRouter` };
   }
   if (input.provider === 'mlx') {
     return input.mlxVisionAvailable && input.nativeVisionEnabled

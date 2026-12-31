@@ -83,7 +83,9 @@ function abortableSseResponse(
         }
         const payload = ev === '[DONE]' ? '[DONE]' : JSON.stringify(ev);
         ctrl.enqueue(encoder.encode(`data: ${payload}\n\n`));
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        // Lets the reader take the chunk and abort. Not `setTimeout(0)`: Windows
+        // rounds it up to a ~15ms tick, so a 900-chunk stream took 14 seconds.
+        await new Promise((resolve) => setImmediate(resolve));
       }
       ctrl.close();
     },

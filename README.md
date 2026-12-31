@@ -18,6 +18,7 @@ Gezel is a free, open-source desktop app that does research, writing, coding and
 - **Tested plans for real jobs.** Hundreds of [craftbooks](https://gezel.com/docs/craftbooks-index/) — step-by-step plans with a quality check at the end — cover jobs such as research briefs, slide decks, Word documents, code reviews and websites. The index shows the current count; it is generated from the catalog, not typed by hand.
 - **Built for the AI on your computer.** Gezel recommends [models](https://gezel.com/docs/model-catalog/) that fit your hardware and runs them on bundled engines (llama.cpp and MLX). Focused roles and step-by-step plans are what let smaller models finish multi-step work, and we publish [measured results](https://gezel.com/docs/model-scorecard/) for the models we test.
 - **Or use the plan you already pay for.** Gezel can work through the Claude, ChatGPT or GitHub Copilot plan you already have, using the Claude and Codex command-line tools or a Copilot sign-in. OpenAI and Anthropic API keys work too, and each crew member can use a different provider.
+- **Or sign in with OpenRouter.** [One account](https://gezel.com/docs/openrouter/) reaches hundreds of models, some of them free. You set a spending limit, and Gezel shows what each reply cost.
 - **Yours, as plain files.** Projects, conversations and memories are saved on your own disk as Markdown, JSON and SQLite you can read, search and back up.
 
 ## What you need
@@ -27,7 +28,7 @@ Gezel is a free, open-source desktop app that does research, writing, coding and
 | **Mac** | M1 or newer with 16 GB of memory | 24 GB of memory or more |
 | **Windows or Linux** | A graphics card with 8 GB of its own memory (NVIDIA RTX 2070, 3070, 4060, 5060; AMD Radeon 6600, 7600) | 16 GB or more (NVIDIA RTX 4080, 5070 Ti; AMD Radeon 9070) |
 
-The minimum runs everyday models for chat, drafting and focused single tasks. The recommended tier adds larger models for multi-step work with tools. Models download the first time you use them. Without hardware like this, you can use a cloud plan instead.
+The minimum runs everyday models for chat, drafting and focused single tasks. The recommended tier adds larger models for multi-step work with tools. Models download the first time you use them. Without hardware like this, you can use a cloud plan or [OpenRouter](https://gezel.com/docs/openrouter/) instead.
 
 [gezel.com](https://gezel.com/#download) picks the right installer for your machine, and every build is also on the [releases page](https://github.com/bendyline/gezel/releases). Prefer a terminal? The command line needs Node.js 24 or newer (`brew install node` on a Mac, `winget install OpenJS.NodeJS.LTS` on Windows, `nvm install 24` anywhere), then `npx gezel-cli` to try it, or `npm install -g gezel-cli` to keep it and run it as `gezel`. (`gezel-cli` is the short name for `@bendyline/gezel-cli`.) The [CLI reference](https://gezel.com/docs/cli-reference/) covers the rest, and [Gezel on a server](https://gezel.com/docs/gezel-on-a-server/) a headless install.
 

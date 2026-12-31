@@ -25,12 +25,17 @@ export function usageRoutes(ctx: ServiceContext): Hono {
       const prior = ctx.chat.usageTracker.summary();
       const refreshCodexQuota =
         config.provider === 'codex-cli' || prior.providers['codex-cli'] !== undefined;
-      const [codexBuckets, claudeSnapshot] = await Promise.all([
+      const [codexBuckets, claudeSnapshot, openRouterBuckets] = await Promise.all([
         refreshCodexQuota && detections.codexCli.installed && detections.codexCli.path
           ? readCodexQuotaBucketsCached({ binaryPath: detections.codexCli.path }).catch(() => null)
           : Promise.resolve(null),
         readClaudeQuotaSnapshot(join(ctx.home, 'runtime', 'anthropic-cli')),
+        ctx.openRouterAccount.quotaBuckets(),
       ]);
+      // Empty clears the meter: signed out, or a key with no limit.
+      if (openRouterBuckets.length > 0 || prior.providers.openrouter !== undefined) {
+        ctx.chat.usageTracker.recordQuotaBuckets('openrouter', openRouterBuckets);
+      }
       if (codexBuckets) {
         ctx.chat.usageTracker.recordQuotaBuckets('codex-cli', codexBuckets);
       }

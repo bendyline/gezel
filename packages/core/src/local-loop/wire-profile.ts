@@ -1,4 +1,8 @@
-import { LLAMA_CPP_TUNING_MAP, OPENAI_CHAT_COMPLETIONS_TUNING_MAP } from '../tuning-apply.js';
+import {
+  LLAMA_CPP_TUNING_MAP,
+  OPENAI_CHAT_COMPLETIONS_TUNING_MAP,
+  OPENROUTER_TUNING_MAP,
+} from '../tuning-apply.js';
 import type { TuningMap } from '../tuning-apply.js';
 
 /**
@@ -37,6 +41,18 @@ export interface ChatWireProfile {
    * Absent: no filter.
    */
   allowedBodyKeys?: ReadonlySet<string>;
+  /**
+   * Keep each reply's `reasoning_details` and send them back unchanged for as
+   * long as this session's transcript lives. Dropping them at the end of a
+   * turn would rewrite the prefix the model has cached.
+   */
+  replayReasoningDetails?: boolean;
+  /**
+   * Every request is paid for, so a turn reports the tokens and the cost of
+   * all its tool rounds. Absent: usage is the last request's, which is what a
+   * local engine's context meter needs.
+   */
+  billedUsage?: boolean;
 }
 
 export type ReasoningDeltaField = 'reasoning_content' | 'reasoning';
@@ -87,6 +103,34 @@ export const OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE: ChatWireProfile = Object.free
   reasoningFields: Object.freeze(['reasoning_content', 'reasoning'] as const),
   standardCachedTokens: true,
   allowedBodyKeys: OPENAI_CHAT_COMPLETIONS_BODY_KEYS,
+});
+
+/** Fields OpenRouter documents beyond the public ones. */
+export const OPENROUTER_BODY_KEYS: ReadonlySet<string> = new Set([
+  ...[...OPENAI_CHAT_COMPLETIONS_BODY_KEYS].filter((key) => key !== 'reasoning_effort'),
+  'top_k',
+  'min_p',
+  'top_a',
+  'repetition_penalty',
+  'reasoning',
+  'provider',
+  'models',
+  'session_id',
+  'cache_control',
+]);
+
+/** OpenRouter, whose base URL already ends in `/api/v1`. */
+export const OPENROUTER_WIRE_PROFILE: ChatWireProfile = Object.freeze({
+  id: 'openrouter',
+  chatPath: '/chat/completions',
+  tuningMap: OPENROUTER_TUNING_MAP,
+  requestTimings: false,
+  promptCacheDefault: false,
+  reasoningFields: Object.freeze(['reasoning', 'reasoning_content'] as const),
+  standardCachedTokens: true,
+  allowedBodyKeys: OPENROUTER_BODY_KEYS,
+  replayReasoningDetails: true,
+  billedUsage: true,
 });
 
 /** The request body as it goes on the wire: only the fields the profile allows. */

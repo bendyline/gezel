@@ -16,7 +16,7 @@ function routes(
         return `artifacts/${relPath}`;
       }),
     },
-    tts: { providerForModel: vi.fn(async () => provider) },
+    tts: { providerForRequest: vi.fn(async () => provider) },
   } as unknown as ServiceContext;
   const app = audioRoutes(ctx);
   const post = (path: string, body: unknown) =>

@@ -57,9 +57,15 @@ export function enginesRoutes(ctx: EngineContext): Hono {
    * daemon-runtime view: an executable only reads installed when its resolved
    * path exists and has been stamped into this process.
    */
-  app.get('/binaries/status', (c) => {
+  app.get('/binaries/status', async (c) => {
+    // With no engine here yet, a client downloads the build named below: the pinned one, before
+    // whatever the hardware probe would have chosen.
+    const pinnedBackend = (await ctx.store.readConfig()).llamaCppBackendOverride;
     const backendRaw =
-      process.env.GEZEL_LLAMA_SERVER_BACKEND ?? process.env.GEZEL_LLAMA_DETECTED_BACKEND;
+      process.env.GEZEL_LLAMA_SERVER_BACKEND ??
+      (pinnedBackend && pinnedBackend !== 'auto'
+        ? pinnedBackend
+        : process.env.GEZEL_LLAMA_DETECTED_BACKEND);
     const llamaBackend = ['cuda', 'rocm', 'vulkan', 'metal', 'cpu'].find(
       (value) => value === backendRaw,
     ) as 'cuda' | 'rocm' | 'vulkan' | 'metal' | 'cpu' | undefined;

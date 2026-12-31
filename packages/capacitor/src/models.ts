@@ -96,7 +96,7 @@ export async function listModels(inference: PortableInference): Promise<ModelLis
             ...(provider.id === 'llama-cpp' &&
             provider.capabilities.structuredChat &&
             inference.chat
-              ? ['temperature', 'reasoning_effort']
+              ? ['temperature', 'reasoning_effort', 'response_format']
               : []),
           ],
           availability: provider.availability,

@@ -25,6 +25,7 @@ export const EvalProviderIdSchema = z.enum([
   'copilot',
   'anthropic',
   'openai',
+  'openrouter',
   'apple-foundation-models',
 ]);
 export type EvalProviderId = z.infer<typeof EvalProviderIdSchema>;

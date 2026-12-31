@@ -148,6 +148,8 @@ declare global {
        */
       mailOAuthListen?: (opts?: {
         port?: number;
+        /** Spell the address `localhost` instead of `127.0.0.1` (OpenRouter). */
+        localhost?: boolean;
       }) => Promise<{ requestId: string; redirectUri: string }>;
       mailOAuthAwait?: (
         requestId: string,

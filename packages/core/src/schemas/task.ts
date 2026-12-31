@@ -1273,6 +1273,11 @@ export const TaskWaitStateSchema = z.object({
   sessionId: z.string().optional(),
   /** ISO time the handoff went onto the queue. */
   since: z.string(),
+  /**
+   * With `'night-quota'`: what it waits for is a spending limit on the
+   * person's OpenRouter key, which only they can set.
+   */
+  needsSpendingLimit: z.boolean().optional(),
 });
 export type TaskWaitState = z.infer<typeof TaskWaitStateSchema>;
 

@@ -180,6 +180,14 @@ export class EvalTargets {
           : 'Add an OpenAI API key in Settings first.',
       },
       {
+        provider: 'openrouter',
+        reason: (await this.deps.secrets
+          .get({ kind: 'providerCredential', name: 'openrouterApiKey' })
+          .catch(() => null))
+          ? null
+          : 'Sign in to OpenRouter in Settings first.',
+      },
+      {
         provider: 'anthropic-cli',
         reason:
           cli.anthropicCli.installed && !config.anthropicCli?.binaryPath
@@ -272,6 +280,15 @@ export class EvalTargets {
           .catch(() => null);
         if (org) env.OPENAI_ORG_ID = org;
       }
+    }
+
+    if (target.provider === 'openrouter') {
+      const key = await this.deps.secrets.get({
+        kind: 'providerCredential',
+        name: 'openrouterApiKey',
+      });
+      if (!key) throw new Error('Sign in to OpenRouter in Settings first.');
+      env.OPENROUTER_API_KEY = key;
     }
 
     const config = await this.deps.readConfig();

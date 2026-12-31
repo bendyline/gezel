@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import { TaskManager } from '../tasks/manager.js';
 import type { ServiceContext } from './context.js';
+import { audioRoutes } from './routes/audio.js';
 import { connectorRoutes } from './routes/connectors.js';
 import { projectTaskRoutes } from './routes/project-tasks.js';
 import { projectRoutes } from './routes/projects.js';
@@ -436,6 +437,89 @@ describe('what leaves a kept folder', () => {
   it('keeps whose account it is from a cloud gezel', async () => {
     expect((await as('cloud').get('/connectors')).text).not.toContain('sam@example.com');
     expect((await as('person').get('/connectors')).text).toContain('sam@example.com');
+  });
+});
+
+describe('speech and transcription', () => {
+  /** Whether the request was held to the engine on this computer. */
+  async function stayedHere(
+    caller: Caller,
+    path: '/synthesize' | '/transcribe',
+    body: Record<string, unknown>,
+    kept: KeptLocalSource[] = [],
+  ): Promise<boolean> {
+    let stayHere: boolean | undefined;
+    const providerForRequest = async (_model: unknown, opts: { stayHere: boolean }) => {
+      stayHere = opts.stayHere;
+      throw new Error('far enough');
+    };
+    const ctx = {
+      home,
+      store,
+      chat: {
+        keptLocalSources: async (id: string) => (id === 'kept' || id === 'local' ? kept : []),
+        sessionRunsOnThisComputer: async (id: string) => id === 'local',
+        markKeptLocal: async () => {},
+      },
+      tts: { providerForRequest },
+      stt: { providerForRequest },
+    } as unknown as ServiceContext;
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('auth', AUTH[caller] as never);
+      await next();
+    });
+    app.route('/', audioRoutes(ctx));
+    await app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId, ...body }),
+    });
+    if (stayHere === undefined) throw new Error('the request never asked for an engine');
+    return stayHere;
+  }
+
+  it('may use the engine the person picked for ordinary text', async () => {
+    expect(await stayedHere('person', '/synthesize', { text: 'Hi.' })).toBe(false);
+    expect(await stayedHere('cloud', '/synthesize', { text: 'Hi.' })).toBe(false);
+    expect(await stayedHere('person', '/synthesize', { text: 'Hi.', sourcePath: REPORT })).toBe(
+      false,
+    );
+    expect(
+      await stayedHere('person', '/transcribe', { audio: { data: 'AAAA', mimeType: 'audio/wav' } }),
+    ).toBe(false);
+  });
+
+  it('stays here for a file that is kept here, whoever asks', async () => {
+    expect(await stayedHere('person', '/synthesize', { text: SECRET, sourcePath: EVENT })).toBe(
+      true,
+    );
+    expect(
+      await stayedHere('person', '/synthesize', { text: SECRET, sourcePath: `artifacts/${EVENT}` }),
+    ).toBe(true);
+    expect(await stayedHere('person', '/transcribe', { audio: { artifactPath: EVENT } })).toBe(
+      true,
+    );
+  });
+
+  it('stays here for a conversation that read what is kept here', async () => {
+    const source = { projectId, bindingId: 'calendar-google:ab12', name: 'Work' };
+    // The gezel speaks, and the app reads its reply aloud.
+    expect(await stayedHere('local', '/synthesize', { text: SECRET }, [source])).toBe(true);
+    expect(
+      await stayedHere('person', '/synthesize', { text: SECRET, sessionId: 'kept' }, [source]),
+    ).toBe(true);
+  });
+
+  it('never spends the person’s credit for another app', async () => {
+    for (const caller of ['outside-app', 'app-grant'] as const) {
+      expect(await stayedHere(caller, '/synthesize', { text: 'Hi.' })).toBe(true);
+    }
+  });
+
+  it('stays here when it cannot be checked', async () => {
+    await writeFile(join(home, 'projects', projectId, 'kept-local.json'), '{ damaged');
+    expect(await stayedHere('person', '/synthesize', { text: 'x', sourcePath: REPORT })).toBe(true);
   });
 });
 

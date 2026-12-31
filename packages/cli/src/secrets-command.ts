@@ -10,6 +10,7 @@ const credentialFlags = {
   openaiApiKey: 'hasOpenaiApiKey',
   openaiOrganization: 'hasOpenaiOrganization',
   anthropicApiKey: 'hasAnthropicApiKey',
+  openrouterApiKey: 'hasOpenrouterApiKey',
   googleAiApiKey: 'hasGoogleAiApiKey',
   webhookBearerToken: 'hasWebhookBearerToken',
   webhookBasicAuth: 'hasWebhookBasicAuth',

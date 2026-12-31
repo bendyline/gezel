@@ -10,6 +10,8 @@ import {
 } from '../model-inventory.js';
 import { Select } from '../primitives/index.js';
 import { onRadioKeyDown } from '../primitives/radio-keyboard.js';
+import { LONG_LIST, SearchablePicker, type SearchableRow } from './SearchablePicker.js';
+import { modelFacts, priceNote } from './model-facts.js';
 
 // Cache models per-provider for the lifetime of the page load so multiple
 // <ModelPicker /> instances don't each issue their own request.
@@ -21,6 +23,11 @@ function invalidateModels(provider: ProviderName): void {
   cacheGeneration.set(provider, (cacheGeneration.get(provider) ?? 0) + 1);
   cached.delete(provider);
   inflight.delete(provider);
+}
+
+/** A sign-in or sign-out changes what a provider lists. */
+export function forgetProviderModels(provider: ProviderName): void {
+  invalidateModels(provider);
 }
 
 async function loadModels(provider: ProviderName, refresh = false): Promise<ModelInfo[]> {
@@ -432,33 +439,65 @@ export function ModelPicker({
           },
         })
       : null;
+  const long = (models?.length ?? 0) > LONG_LIST;
+  const rows: SearchableRow[] = long
+    ? [
+        { value: '__DEFAULT__', label: placeholder },
+        ...(isCustom && value ? [{ value: '__CUSTOM__', label: `${value} (custom)` }] : []),
+        ...groups.flatMap((group) =>
+          group.models.map((m) => ({
+            value: m.id,
+            label: m.name,
+            group: group.label,
+            facts: [
+              ...modelFacts(m),
+              ...(markReasoning && m.supportsReasoning ? ['reasoning'] : []),
+            ],
+          })),
+        ),
+      ]
+    : [];
   return (
     <span className="model-picker-wrap">
-      <Select.Root value={selectValue} onValueChange={handleSelect}>
-        <Select.Trigger>
-          <Select.Value placeholder={placeholder} />
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="__DEFAULT__">{placeholder}</Select.Item>
-          {groups.map((group) =>
-            group.label === undefined ? (
-              <Fragment key="__ungrouped__">{group.models.map(renderModel)}</Fragment>
-            ) : (
-              <Fragment key={group.label}>
-                <Select.Separator />
-                <Select.Group>
-                  <Select.Label>{group.label}</Select.Label>
-                  {group.models.map(renderModel)}
-                </Select.Group>
-              </Fragment>
-            ),
-          )}
-          {/* Under a heading, these would read as members of the last group. */}
-          {headed && <Select.Separator />}
-          {isCustom && <Select.Item value="__CUSTOM__">{value} (custom)</Select.Item>}
-          <Select.Item value="__OTHER__">Other…</Select.Item>
-        </Select.Content>
-      </Select.Root>
+      {long ? (
+        <SearchablePicker
+          value={selectValue}
+          rows={rows}
+          onChange={handleSelect}
+          ariaLabel="Model"
+          placeholder={placeholder}
+          searchPlaceholder={`Search ${models?.length ?? 0} models`}
+          onUseTyped={onChange}
+          typedLabel={(typed) => `Use “${typed}” as the model ID`}
+          note={priceNote(models ?? [])}
+        />
+      ) : (
+        <Select.Root value={selectValue} onValueChange={handleSelect}>
+          <Select.Trigger>
+            <Select.Value placeholder={placeholder} />
+          </Select.Trigger>
+          <Select.Content>
+            <Select.Item value="__DEFAULT__">{placeholder}</Select.Item>
+            {groups.map((group) =>
+              group.label === undefined ? (
+                <Fragment key="__ungrouped__">{group.models.map(renderModel)}</Fragment>
+              ) : (
+                <Fragment key={group.label}>
+                  <Select.Separator />
+                  <Select.Group>
+                    <Select.Label>{group.label}</Select.Label>
+                    {group.models.map(renderModel)}
+                  </Select.Group>
+                </Fragment>
+              ),
+            )}
+            {/* Under a heading, these would read as members of the last group. */}
+            {headed && <Select.Separator />}
+            {isCustom && <Select.Item value="__CUSTOM__">{value} (custom)</Select.Item>}
+            <Select.Item value="__OTHER__">Other…</Select.Item>
+          </Select.Content>
+        </Select.Root>
+      )}
       {toolsUnknown && (
         <span
           className="model-picker-warn"

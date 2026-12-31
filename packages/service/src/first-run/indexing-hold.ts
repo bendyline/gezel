@@ -21,7 +21,9 @@ const RECHECK_MS = 60_000;
 export interface ChatModelReadinessDeps {
   config: GezelConfig;
   listInstalledModels: (provider: LocalProviderName) => Promise<readonly unknown[]>;
-  hasCredential: (name: 'openaiApiKey' | 'anthropicApiKey') => Promise<boolean>;
+  hasCredential: (
+    name: 'openaiApiKey' | 'anthropicApiKey' | 'openrouterApiKey',
+  ) => Promise<boolean>;
   copilotAvailable: () => Promise<boolean>;
 }
 
@@ -35,6 +37,7 @@ export async function defaultProviderCanAnswer(deps: ChatModelReadinessDeps): Pr
   if (isLocalProvider(provider)) return (await deps.listInstalledModels(provider)).length > 0;
   if (provider === 'openai') return deps.hasCredential('openaiApiKey');
   if (provider === 'anthropic') return deps.hasCredential('anthropicApiKey');
+  if (provider === 'openrouter') return deps.hasCredential('openrouterApiKey');
   if (provider === 'copilot') return deps.copilotAvailable();
   // The CLI providers, Ollama and the platform models are tools the person
   // chose and set up themselves; there is no download to wait for.

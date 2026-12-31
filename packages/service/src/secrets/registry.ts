@@ -22,6 +22,7 @@ const SCREENED: Record<ProviderCredentialName, true> = {
   webhookBasicAuth: true,
   braveSearchApiKey: true,
   tavilyApiKey: true,
+  openrouterApiKey: true,
 };
 const ALL_PROVIDER_CREDENTIAL_NAMES = Object.keys(SCREENED) as ProviderCredentialName[];
 
@@ -151,6 +152,7 @@ const PROVIDER_CREDENTIAL_NAMES: Record<string, ProviderCredentialName> = {
   'webhook.basic': 'webhookBasicAuth',
   'brave.key': 'braveSearchApiKey',
   'tavily.key': 'tavilyApiKey',
+  'openrouter.key': 'openrouterApiKey',
 };
 
 /**

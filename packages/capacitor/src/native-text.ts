@@ -37,6 +37,12 @@ export async function generateText(
         ...(request.reasoning_effort === undefined
           ? {}
           : { reasoning_effort: request.reasoning_effort }),
+        // The template's switch is not enough: Gemma 4 E2B with thinking off still thinks aloud now
+        // and then, and here that comes out of the reply's own tokens. No budget ends it at once.
+        ...(request.reasoning_effort === 'none' ? { reasoning_budget_tokens: 0 } : {}),
+        ...(request.response_format === undefined
+          ? {}
+          : { response_format: request.response_format }),
       },
     },
     (chunk) => {

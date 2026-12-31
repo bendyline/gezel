@@ -38,6 +38,7 @@ const SECTIONS = [
   },
   { id: 'anthropic', name: 'provider-anthropic', desc: 'Settings — Anthropic Claude provider' },
   { id: 'openai', name: 'provider-openai', desc: 'Settings — OpenAI provider' },
+  { id: 'openRouter', name: 'provider-openrouter', desc: 'Settings — OpenRouter, signed out' },
   { id: 'ollama', name: 'provider-ollama', desc: 'Settings — Ollama provider / model manager' },
   { id: 'securityCompliance', name: 'security', desc: 'Settings — Security & compliance levels' },
   { id: 'about', name: 'about', desc: 'Settings — About / diagnostics' },

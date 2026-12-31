@@ -11652,7 +11652,7 @@ Worked example — a tiny red heart on white:
 
   server.tool(
     'transcribe_audio',
-    'Transcribe a recorded audio file (voice memo, meeting recording, podcast track, …) into text using the local whisper.cpp engine. Pass `artifactPath` for audio already in the project (most efficient — bytes never round-trip through the model context); pass `data` for inline base64 bytes. Engine + model must be installed via Settings → Audio first.',
+    'Transcribe a recorded audio file (voice memo, meeting recording, podcast track, …) into text with the speech engine set up in Gezel. Pass `artifactPath` for audio already in the project (most efficient — bytes never round-trip through the model context); pass `data` for inline base64 bytes. If none is ready, the person sets one up in Settings → Audio.',
     {
       audio: z
         .union([
@@ -11683,7 +11683,9 @@ Worked example — a tiny red heart on white:
       language: z
         .string()
         .optional()
-        .describe('BCP-47 language hint (e.g. "en", "es"). Whisper auto-detects when omitted.'),
+        .describe(
+          'BCP-47 language hint (e.g. "en", "es"). The engine detects the language when omitted.',
+        ),
     },
     async (args) => {
       try {
@@ -11701,7 +11703,8 @@ Worked example — a tiny red heart on white:
         let msg = err instanceof Error ? err.message : String(err);
         const details = (err as { details?: unknown }).details;
         if (details && typeof details === 'object' && 'error' in details) {
-          const inner = (details as { error?: unknown }).error;
+          const said = details as { error?: unknown; message?: unknown };
+          const inner = said.message ?? said.error;
           if (typeof inner === 'string' && inner.length > 0) msg = inner;
         }
         return {
@@ -11714,7 +11717,7 @@ Worked example — a tiny red heart on white:
 
   server.tool(
     'synthesize_speech',
-    'Generate spoken audio from text using the local Kokoro TTS engine. The WAV is written to `artifacts/audio/` and surfaces as a playable row in the chat. Use this for narration, read-alongs, voice-overs, or to produce an audio version of a draft. Engine must be installed via Settings → Audio first.',
+    'Generate spoken audio from text with the voice engine set up in Gezel. The WAV is written to `artifacts/audio/` and surfaces as a playable row in the chat. Use this for narration, read-alongs, voice-overs, or to produce an audio version of a draft. If none is ready, the person sets one up in Settings → Audio.',
     {
       text: z
         .string()
@@ -11725,7 +11728,7 @@ Worked example — a tiny red heart on white:
         .string()
         .optional()
         .describe(
-          "Voice id (e.g. 'af_heart', 'bm_george'). Defaults to 'af_heart'. Choose a voice shown in Settings → Audio, or omit this field to use the default.",
+          "Voice id shown in Settings → Audio (e.g. 'af_heart', 'bm_george'). Omit it to use the default voice.",
         ),
       speed: z
         .number()

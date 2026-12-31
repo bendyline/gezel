@@ -108,6 +108,7 @@ if (appDocument) {
     // captured authorization code. Used by the New Project dialog's email kind.
     // `opts.port` pins the listener to a fixed port for providers that match
     // redirect URIs exactly (X, Meta); omitted, the OS picks an ephemeral one.
+    // `opts.localhost` spells the address `localhost`, for OpenRouter.
     mailOAuthListen: (opts) => ipcRenderer.invoke('mail:oauth-listen', opts ?? null),
     mailOAuthAwait: (requestId, authUrl) =>
       ipcRenderer.invoke('mail:oauth-await', { requestId, authUrl }),

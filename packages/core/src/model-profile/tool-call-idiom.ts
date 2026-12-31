@@ -69,7 +69,9 @@ export function toolCallIdiomFor(ctx: {
   providerName: ProviderName;
   family: ModelFamily;
 }): ToolCallIdiom | null {
-  if (!usesLocalTurnLoop(ctx.providerName)) return null;
+  // OpenRouter gives every model the structured channel; the host serving it
+  // renders the calls, so Gezel cannot vouch for a textual form.
+  if (!usesLocalTurnLoop(ctx.providerName) || ctx.providerName === 'openrouter') return null;
   const hint = familyToToolGrammarHint({ family: ctx.family });
   return hint ? IDIOMS[hint.format] : null;
 }

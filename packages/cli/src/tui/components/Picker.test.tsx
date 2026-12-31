@@ -1,5 +1,7 @@
-import { renderToString } from 'ink';
-import { describe, expect, it } from 'vitest';
+import { PassThrough } from 'node:stream';
+import { stripVTControlCharacters } from 'node:util';
+import { render, renderToString } from 'ink';
+import { describe, expect, it, vi } from 'vitest';
 import { Picker } from './Picker.js';
 
 const items = [
@@ -75,5 +77,74 @@ describe('Picker', () => {
     );
     expect(output).toContain('(nothing to choose)');
     expect(output).not.toContain('❯');
+  });
+
+  describe('searching a long list', () => {
+    /** Ink's real input parser, on streams that say they are a terminal. */
+    function open() {
+      const tty = () =>
+        Object.assign(new PassThrough(), {
+          isTTY: true,
+          columns: 80,
+          rows: 30,
+          setRawMode: () => {},
+          ref: () => {},
+          unref: () => {},
+        });
+      const stdin = tty();
+      const stdout = tty();
+      let frame = '';
+      stdout.on('data', (chunk: Buffer) => {
+        frame = stripVTControlCharacters(chunk.toString());
+      });
+      const onSelect = vi.fn();
+      const onCancel = vi.fn();
+      const app = render(
+        <Picker title="Models" items={items} filterable onSelect={onSelect} onCancel={onCancel} />,
+        {
+          stdin: stdin as unknown as NodeJS.ReadStream,
+          stdout: stdout as unknown as NodeJS.WriteStream,
+          debug: true,
+          interactive: true,
+          patchConsole: false,
+        },
+      );
+      return {
+        app,
+        onSelect,
+        onCancel,
+        type: (text: string) => stdin.write(text),
+        shows: (text: string) => vi.waitFor(() => expect(frame).toContain(text)),
+        frame: () => frame,
+      };
+    }
+
+    it('narrows as you type and chooses from what is left', async () => {
+      const list = open();
+      await list.shows('Type to search');
+      list.type('ta');
+      await list.shows('Search: ta');
+      expect(list.frame()).toContain('❯ Beta');
+      expect(list.frame()).toContain('Delta');
+      expect(list.frame()).not.toContain('Alpha');
+      list.type('\u001B[B');
+      await list.shows('❯ Delta');
+      list.type('\r');
+      await vi.waitFor(() => expect(list.onSelect).toHaveBeenCalledWith('delta'));
+      list.app.unmount();
+    });
+
+    it('clears the search on Escape before it closes', async () => {
+      const list = open();
+      await list.shows('Type to search');
+      list.type('zzz');
+      await list.shows('(nothing matches)');
+      list.type('\u001B');
+      await list.shows('Alpha');
+      expect(list.onCancel).not.toHaveBeenCalled();
+      list.type('\u001B');
+      await vi.waitFor(() => expect(list.onCancel).toHaveBeenCalledOnce());
+      list.app.unmount();
+    });
   });
 });

@@ -5,6 +5,7 @@ import {
   configuredModelProviders,
   loadModelChoices,
   loadModelDownloadChoices,
+  modelChoiceHint,
   modelProviderLabel,
 } from './model-picker.js';
 
@@ -65,6 +66,41 @@ describe('configuredModelProviders', () => {
         totalRamBytes: 32 * 1024 ** 3,
       }),
     ).toEqual(['llama-cpp', 'ds4', 'ollama']);
+  });
+});
+
+describe('OpenRouter in the picker', () => {
+  it('comes last, and only once a key is saved', () => {
+    const machine = {
+      platform: 'win32',
+      arch: 'x64',
+      copilotAvailable: false,
+      totalRamBytes: 32 * 1024 ** 3,
+    } as const;
+    expect(configuredModelProviders(config(), machine)).not.toContain('openrouter');
+    expect(
+      configuredModelProviders(
+        config({ hasOpenrouterApiKey: true, hasOpenaiApiKey: true }),
+        machine,
+      ),
+    ).toEqual(['llama-cpp', 'ollama', 'openai', 'openrouter']);
+    expect(modelProviderLabel('openrouter')).toBe('OpenRouter');
+  });
+
+  it('says what a model costs, and marks the one in use', () => {
+    const paid: ModelInfo = {
+      id: 'anthropic/claude-sonnet-5.5',
+      name: 'Claude Sonnet 5.5',
+      supportsReasoning: true,
+      pricing: { inputPerMillion: 3, outputPerMillion: 15 },
+    };
+    expect(modelChoiceHint(paid, false)).toBe('$3 in, $15 out per million tokens');
+    expect(modelChoiceHint(paid, true)).toBe('current');
+    expect(modelChoiceHint({ id: 'a', name: 'A', free: true }, false)).toBe('free');
+    expect(modelChoiceHint({ id: 'a', name: 'A', supportsReasoning: true }, false)).toBe(
+      'reasoning',
+    );
+    expect(modelChoiceHint({ id: 'a', name: 'A' }, false)).toBeUndefined();
   });
 });
 

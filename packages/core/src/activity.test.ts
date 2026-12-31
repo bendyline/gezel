@@ -79,6 +79,20 @@ describe('Activity reflects execution rather than task lifecycle', () => {
     const result = resolve({ waiting: [{ ref: 'shop/1', gezelId: 'maya', reason, since: at }] });
     expect(result.items[0]).toMatchObject({ section, detail: expect.stringContaining(text) });
   });
+  it('says which limit is missing when night work waits for one', () => {
+    const result = resolve({
+      waiting: [
+        {
+          ref: 'shop/1',
+          gezelId: 'maya',
+          reason: 'night-quota',
+          since: at,
+          needsSpendingLimit: true,
+        },
+      ],
+    });
+    expect(result.items[0]?.detail).toContain('Settings → OpenRouter');
+  });
   it('counts a task, its handoff, live turn and provider slot once', () => {
     const queue = queues();
     queue.providers.openai = {

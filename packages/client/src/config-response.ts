@@ -41,6 +41,9 @@ export interface ConfigResponse {
   /** Anthropic API key (masked when set). Drives the `anthropic` provider. */
   anthropicApiKey?: string;
   hasAnthropicApiKey?: boolean;
+  /** OpenRouter key (masked when set). Signing in goes through `/api/openrouter`. */
+  openrouterApiKey?: string;
+  hasOpenrouterApiKey?: boolean;
   /** Google AI Studio API key (masked when set). Drives the `google-ai`
    *  image provider (Nano Banana 2). */
   googleAiApiKey?: string;
@@ -200,6 +203,7 @@ export interface ConfigResponse {
     remote?: string;
     /** Namespaced `<serverId>/<model>` default for model servers. */
     'openai-compatible'?: string;
+    openrouter?: string;
   };
   defaultReasoningEffort?: {
     copilot?: string;
@@ -215,6 +219,7 @@ export interface ConfigResponse {
     ds4?: string;
     remote?: string;
     'openai-compatible'?: string;
+    openrouter?: string;
   };
   /**
    * Install-wide per-model tuning overrides, keyed by catalog model id.
@@ -635,7 +640,14 @@ export interface ConfigResponse {
     'sd-cpp'?: string;
     'google-ai'?: string;
     openai?: string;
+    openrouter?: string;
   };
+  /** The person's choices for OpenRouter; the key itself is never here. */
+  openrouter?: GezelConfig['openrouter'];
+  /** What turns speech into text; undefined means the engine on this computer. */
+  transcriptionEngine?: GezelConfig['transcriptionEngine'];
+  /** What reads replies aloud; undefined means the engine on this computer. */
+  speechEngine?: GezelConfig['speechEngine'];
   /** Fast mode per local image model id; a model it omits has fast mode on. */
   imageFastMode?: Record<string, boolean>;
   /**

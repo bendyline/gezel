@@ -213,7 +213,11 @@ interface OllamaChatStreamChunk {
   eval_count?: number;
 }
 
-/** Never an agent CLI: the chat routes refuse them (see caller-providers.ts). */
+/**
+ * Never an agent CLI: the chat routes refuse them (see caller-providers.ts).
+ * Never OpenRouter: hundreds of models an app could spend the person's credit
+ * on, and it would count that app's use as Gezel's.
+ */
 const PROVIDERS_FOR_TAGS: readonly ProviderName[] = [
   'copilot',
   'openai',

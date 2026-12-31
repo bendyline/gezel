@@ -1,3 +1,4 @@
+import { GezelApiError } from '@bendyline/gezel-client';
 import {
   requestMicStream,
   resolveFormat,
@@ -250,6 +251,12 @@ async function blobToBase64(blob: Blob): Promise<string> {
 
 function humanizeNarrationError(caught: unknown): string {
   const error = caught instanceof Error ? caught : new Error(String(caught));
+  // OpenRouter's refusals already say what to do, in words that would trip the
+  // microphone checks below ("key was denied").
+  if (error instanceof GezelApiError && error.status === 409) {
+    const explained = (error.details as { message?: unknown } | null | undefined)?.message;
+    if (typeof explained === 'string' && explained) return explained;
+  }
   const message = apiErrorDetail(error) ?? error.message;
   if (error.name === 'NotAllowedError' || /permission|not allowed|denied/i.test(message)) {
     return 'Microphone access was not granted. Allow it in your system settings, then try again.';

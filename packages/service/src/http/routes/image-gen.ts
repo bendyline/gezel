@@ -12,6 +12,7 @@ import {
   chooseImageLoras,
   chooseImageModel,
   createLogger,
+  formatUsd,
   imageModelDefaultSide,
   imagePromptGuide,
   nowIso,
@@ -32,6 +33,7 @@ import {
   type ImageProvider,
   ImageSourceRequiredError,
 } from '../../providers/image/types.js';
+import { OpenRouterRequestError } from '../../providers/openrouter/errors.js';
 import { parseRemoteModelId } from '../../providers/remote/model-id.js';
 import { cameraInputWithheld } from '../caller-location.js';
 import type { ServiceContext } from '../context.js';
@@ -177,7 +179,19 @@ export function imageGenRoutes(ctx: ServiceContext): Hono {
           gezelId: req.gezelId,
           sessionId: req.sessionId,
           provider: provider.name,
-          model: req.model?.trim() || `${provider.name}-default`,
+          model:
+            req.model?.trim() ||
+            (await provider.resolveDefaultModelId?.().catch(() => undefined)) ||
+            `${provider.name}-default`,
+          costUsd: await provider
+            .estimateCostUsd?.({
+              ...(req.model ? { model: req.model } : {}),
+              ...(req.width ? { width: req.width } : {}),
+              ...(req.height ? { height: req.height } : {}),
+              ...(req.aspectRatio ? { aspectRatio: req.aspectRatio } : {}),
+              ...(req.quality ? { quality: req.quality } : {}),
+            })
+            .catch(() => undefined),
           prompt: req.prompt,
           width: req.width,
           height: req.height,
@@ -388,6 +402,11 @@ export function imageGenRoutes(ctx: ServiceContext): Hono {
       if (err instanceof NoLocalImageModelError) {
         return c.json({ error: 'no_local_image_model', hint: err.message }, 409);
       }
+      // Out of credit, a refused key, a privacy choice no company meets: each
+      // says what to do, which a 5xx would replace with `internal_error`.
+      if (err instanceof OpenRouterRequestError) {
+        return c.json({ error: err.message, code: err.kind }, 409);
+      }
       if (err instanceof ImageSourceRequiredError) {
         return c.json({ error: err.message, code: err.code }, 400);
       }
@@ -447,6 +466,8 @@ async function awaitImageApproval(
     height?: number | undefined;
     aspectRatio?: ImageAspectRatio | undefined;
     quality?: ImageQuality | undefined;
+    /** What the engine expects one picture to cost, when it can say. */
+    costUsd?: number | undefined;
     inputImageCount: number;
   },
 ): Promise<'allow' | 'always' | 'declined' | 'timeout'> {
@@ -466,7 +487,7 @@ async function awaitImageApproval(
     projectId: args.projectId,
     gezelId: args.gezelId,
     sessionId: args.sessionId,
-    prompt: buildPrompt(args.provider, args.model, args.prompt, args.inputImageCount),
+    prompt: buildPrompt(args),
     choices: ['Allow once', 'Always allow', 'Decline'],
     allowWriteIn: false,
     multiSelect: false,
@@ -501,19 +522,32 @@ async function awaitImageApproval(
   return 'timeout';
 }
 
-function buildPrompt(
-  provider: string,
-  model: string,
-  prompt: string,
-  inputImageCount: number,
-): string {
+function buildPrompt({
+  provider,
+  model,
+  prompt,
+  inputImageCount,
+  costUsd,
+}: {
+  provider: string;
+  model: string;
+  prompt: string;
+  inputImageCount: number;
+  costUsd?: number | undefined;
+}): string {
   const friendly = providerLabel(provider);
   const trimmed = truncate(prompt, 200);
   const action =
     inputImageCount > 0
       ? `edit ${inputImageCount} reference image${inputImageCount === 1 ? '' : 's'}`
       : 'generate an image';
-  return `**${friendly}** is about to ${action} (model \`${model}\`). Use a credit?\n\n> ${trimmed}`;
+  const question =
+    costUsd !== undefined
+      ? `It costs up to ${formatUsd(costUsd)}. Go ahead?`
+      : provider === 'openrouter'
+        ? 'It is paid for from your OpenRouter credit. Go ahead?'
+        : 'Use a credit?';
+  return `**${friendly}** is about to ${action} (model \`${model}\`). ${question}\n\n> ${trimmed}`;
 }
 
 /**
@@ -556,6 +590,7 @@ async function resolveInputImages(
 function providerLabel(provider: string): string {
   if (provider === 'google-ai') return 'Google Nano Banana';
   if (provider === 'openai') return 'OpenAI GPT Image';
+  if (provider === 'openrouter') return 'OpenRouter';
   if (provider === 'copilot') return 'GitHub Copilot';
   if (provider === 'codex-cli') return 'OpenAI Codex';
   return provider;

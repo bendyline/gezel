@@ -23,6 +23,7 @@ const VALID_PROVIDERS: readonly ProviderName[] = [
   'apple-foundation-models',
   'remote',
   'openai-compatible',
+  'openrouter',
 ];
 
 /**

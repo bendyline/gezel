@@ -74,6 +74,10 @@ import {
  * API key) throw on `listModels` — we swallow those silently and emit
  * what we can. The Settings UI is where users discover that a provider
  * needs setup.
+ *
+ * OpenRouter is left out here and in the chat route's model ids: an app would
+ * see hundreds of models that spend the person's credit, and OpenRouter would
+ * count the app's use as Gezel's. A gezel that runs on it still answers.
  */
 const PROVIDERS_TO_ENUMERATE: readonly ProviderName[] = [
   'copilot',

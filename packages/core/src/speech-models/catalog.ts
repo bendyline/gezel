@@ -1,3 +1,5 @@
+import { KOKORO_VOICES as KOKORO_VOICE_INFO, type KokoroVoiceInfo } from '../voices.js';
+
 export interface SpeechModelFile {
   /** Path inside the model folder, `/`-separated. */
   readonly name: string;
@@ -142,6 +144,33 @@ export const KOKORO_MODEL_FILE = 'onnx/model.onnx';
 /** The Transformers.js dtype that loads {@link KOKORO_MODEL_FILE}. */
 export const KOKORO_MODEL_DTYPE = 'fp32';
 
+export type KokoroPrecision = 'fp32' | 'int8';
+
+const kokoroModelUrl = (file: string) =>
+  `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/${KOKORO_MODEL_COMMIT}/${file}`;
+
+/**
+ * The timestamped export in both precisions. `durations` contains float
+ * predictions BEFORE ONNX Round (ties to even) and Clip(min=1). Each resulting
+ * frame is 600 samples at 24 kHz. On x64 the gap is wider still than on Apple
+ * Silicon: 6.1× against 2.2× realtime at four threads on a Ryzen AI 9 HX 370,
+ * and 3.6× against 1.3× with eight other threads busy.
+ */
+export const KOKORO_WEIGHTS: Readonly<Record<KokoroPrecision, SpeechModelFile>> = {
+  fp32: {
+    name: KOKORO_MODEL_FILE,
+    url: kokoroModelUrl(KOKORO_MODEL_FILE),
+    sha256: '651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054',
+    size: 325_532_171,
+  },
+  int8: {
+    name: 'onnx/model_quantized.onnx',
+    url: kokoroModelUrl('onnx/model_quantized.onnx'),
+    sha256: 'c0c02b3299fd97c34ea92a98e6d41eaa1a739c8f77bf685aac34bd7b34c1132c',
+    size: 92_361_055,
+  },
+};
+
 export const SPEECH_MODEL_CATALOG: readonly SpeechModelEntry[] = [
   whisper(
     'whisper-tiny.en',
@@ -177,14 +206,7 @@ export const SPEECH_MODEL_CATALOG: readonly SpeechModelEntry[] = [
     license: 'Apache-2.0',
     licenseUrl: 'https://huggingface.co/hexgrad/Kokoro-82M/blob/main/LICENSE',
     files: [
-      {
-        name: KOKORO_MODEL_FILE,
-        // `durations` contains float predictions BEFORE ONNX Round (ties to
-        // even) and Clip(min=1). Each resulting frame is 600 samples at 24 kHz.
-        url: `https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX-timestamped/resolve/${KOKORO_MODEL_COMMIT}/${KOKORO_MODEL_FILE}`,
-        sha256: '651ea8291843a92276a4a003581a215cb07d15e47dde6fcfb1b768f9a1682054',
-        size: 325_532_171,
-      },
+      KOKORO_WEIGHTS.fp32,
       ...KOKORO_VOICES.map((voice) => ({
         name: `voices/${voice.id}.bin`,
         url: kokoroVoiceUrl(`voices/${voice.id}.bin`),
@@ -235,3 +257,65 @@ export const KOKORO_TRANSFORMERS_METADATA: Readonly<Record<string, string>> = {
   'tokenizer_config.json':
     '{\n  "model_max_length": 512,\n  "pad_token": "$",\n  "tokenizer_class": "PreTrainedTokenizer",\n  "unk_token": "$"\n}',
 };
+
+/**
+ * English voices beyond the eight every install gets. An app that bundles its
+ * own model picks from these; they stay out of {@link SPEECH_MODEL_CATALOG},
+ * because a longer file list there would mark every installed copy out of date.
+ */
+const KOKORO_EXTRA_VOICE_SHA256: Readonly<Record<string, string>> = {
+  af_aoede: '4a004c33430762e2461eedb2013fad808ef4ab3121f5300f554476caf58d8361',
+  af_kore: '9be5221b6a941c04b561959b8ff0b06e809444dcc4ab7e75a7b23606f691819e',
+  af_sarah: '4409fbc125afabacc615d94db5398d847006a737b0247d6892b7a9a0007a2f0a',
+  af_alloy: 'c4a6b876047fd7fb472edf4ebd63cfac7c3b958a7cae7c106e8f038ca6308c45',
+  af_nova: '18778272caa0d0eebaea251c35fd635f038434f9eee5e691d02a174bd328414f',
+  af_sky: '4435255c9744f3f31659e0d714ab7689bf65d9e77ec1cce060f083912614f0b9',
+  af_jessica: 'a240a5e3c15b43563d6e923bdca8ef5613a23471d9b77653694012435df23bd8',
+  af_river: '00a2bcf82b1d86e8f19902ede58c65ccf6c0e43b44b7d74fad54e5d8933c9c30',
+  am_fenrir: 'c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43',
+  am_puck: 'fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0',
+  am_echo: '3968b92c3c4cd1c4416dbded36c13eaa388a90d5788d02a13e4d781f5f8cf3c3',
+  am_eric: 'e8b5be17edd1e3636901ce7598baafe2dc8dd8ff707a0c23bf9e461add7e2832',
+  am_liam: '52403be32fd047c6a44517cb0bcd6b134f2a18baa73e70ef41651e0eab921ade',
+  am_onyx: 'da5d135b424164916d75a68ffb4c2abce3d7d5ccc82dd1ee6cf447ce286145e6',
+  am_santa: '61150cf726ab6c5ed7a99f90a304f91f5a72c00c592e89ec94e5df11c319227a',
+  bf_isabella: '3754352c4aaa46d17f27654ab7518d65b62ad6163a0f55a5f4330c2da2c4e94f',
+  bf_alice: '08afa6ba24da61ea5e8efa139e5aadc938d83f0a6da5a900adaf763ac1da5573',
+  bf_lily: '5e0ee32ebe64a467124976b14e69590746f1c4ce41a12b587a50c862edfea335',
+  bm_fable: 'f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1',
+  bm_daniel: '6b3194bbceffb746733cbc22c8f593dd44e401a71d53895a2dca891bc595a1e8',
+};
+
+export interface KokoroPinnedVoice extends KokoroVoiceInfo {
+  readonly sha256: string;
+}
+
+/** Every English Kokoro voice, pinned, in upstream's order. */
+export const KOKORO_ENGLISH_VOICES: readonly KokoroPinnedVoice[] = KOKORO_VOICE_INFO.flatMap(
+  (voice) => {
+    const sha256 =
+      KOKORO_VOICES.find((curated) => curated.id === voice.id)?.sha256 ??
+      KOKORO_EXTRA_VOICE_SHA256[voice.id];
+    return sha256 ? [{ ...voice, sha256 }] : [];
+  },
+);
+
+/** One Kokoro file set for an app to ship: the weights and the voices it names. */
+export function kokoroModelFiles(
+  precision: KokoroPrecision,
+  voiceIds: readonly string[],
+): SpeechModelFile[] {
+  return [
+    KOKORO_WEIGHTS[precision],
+    ...[...new Set(voiceIds)].map((id) => {
+      const voice = KOKORO_ENGLISH_VOICES.find((entry) => entry.id === id);
+      if (!voice) throw new Error(`Unknown Kokoro voice: ${id}`);
+      return {
+        name: `voices/${id}.bin`,
+        url: kokoroVoiceUrl(`voices/${id}.bin`),
+        sha256: voice.sha256,
+        size: KOKORO_VOICE_BYTES,
+      };
+    }),
+  ];
+}

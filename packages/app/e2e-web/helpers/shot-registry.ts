@@ -67,6 +67,7 @@ export const SHOT_REGISTRY: Record<ShotArea, string[]> = {
     'security',
     'about',
     'provider-ds4',
+    'provider-openrouter',
   ],
   dialogs: ['create-gezel', 'create-project', 'create-project-configure'],
   handboek: ['home'],

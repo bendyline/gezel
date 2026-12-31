@@ -35,6 +35,27 @@ async function reviewTask() {
   return { projectId: 'p1', num: task.num, taskRef: task.ref };
 }
 
+describe('pauseTaskAfterFailedHandoff', () => {
+  it('says what the person has to do, and nothing about retries, when only they can fix it', async () => {
+    const ref = await reviewTask();
+    await pauseTaskAfterFailedHandoff(
+      tasks,
+      {
+        ...ref,
+        stepId: 'review',
+        detail: 'Your OpenRouter credit has run out. Buy more on OpenRouter.',
+        needsPerson: true,
+      },
+      () => false,
+    );
+    expect((await store.readTask('p1', ref.num))?.status).toBe('paused');
+    const note = (await tasks.listNotes('p1', ref.num)).at(-1)?.text ?? '';
+    expect(note).toContain('Paused: this needs you');
+    expect(note).toContain('Your OpenRouter credit has run out');
+    expect(note).not.toMatch(/retries|Handoff failed/);
+  });
+});
+
 describe('pauseTaskStoppedByUser', () => {
   it('pauses the task whose running step the person stopped, and says so in its notes', async () => {
     const ref = await reviewTask();

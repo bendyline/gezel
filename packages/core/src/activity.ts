@@ -113,7 +113,9 @@ export function resolveActivity(input: {
           item.scheduled = true;
           break;
         case 'night-quota':
-          item.detail = 'Waiting for the cloud quota reserve to free up.';
+          item.detail = wait.needsSpendingLimit
+            ? 'Waiting for a spending limit on your OpenRouter key. Set one, or allow night work without it, in Settings → OpenRouter.'
+            : 'Waiting for the cloud quota reserve to free up.';
           item.scheduled = true;
           break;
         case 'provider-busy':

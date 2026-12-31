@@ -49,6 +49,7 @@ const PROVIDER_ORDER = Object.keys({
   anthropic: null,
   'anthropic-cli': null,
   'codex-cli': null,
+  openrouter: null,
   ollama: null,
   'llama-cpp': null,
   'apple-foundation-models': null,
@@ -180,7 +181,7 @@ function scheduledHandoffNote(nightShift: TaskRunnerState['nightShift']): string
   if (!nightShift) return 'Held for the next Night Shift.';
   // The reserve outranks the clock: "starts 22:00" would be a lie while
   // the hold is what's actually parking the work.
-  if (nightShift.quotaHold) return 'Holding to protect your subscription quota.';
+  if (nightShift.quotaHold) return 'Held so it does not use up your cloud plan or credit.';
   if (!nightShift.opensAt) return 'Night Shift is off — turn it on to run these.';
   if (nightShift.active) return 'Held for the next window.';
   const opensAt = formatClock(nightShift.opensAt);

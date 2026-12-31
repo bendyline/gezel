@@ -2,7 +2,7 @@
 id: providers-and-engines
 title: Providers and engines
 order: 3
-summary: Working with cloud models through the Claude and Codex CLIs or the Claude and OpenAI APIs, local engines, and how credentials are handled.
+summary: Working with cloud models through the Claude and Codex CLIs, the Claude and OpenAI APIs or OpenRouter, local engines, and how credentials are handled.
 subcategory:
   id: how-gezel-works
   title: How Gezel works
@@ -15,7 +15,7 @@ A **provider** is where Gezel's intelligence comes from. Gezel supports both kin
 
 ## Cloud providers
 
-Gezel reaches cloud models three ways: through a coding CLI you already use, directly through the Claude and OpenAI APIs, or through GitHub Copilot.
+Gezel reaches cloud models four ways: through a coding CLI you already use, directly through the Claude and OpenAI APIs, through OpenRouter, or through GitHub Copilot.
 
 Cloud models are the strongest option and need no hardware to speak of. The trade is that conversation content goes to that provider to be processed, under their terms.
 
@@ -42,6 +42,10 @@ Gezel also talks to both APIs directly, with no CLI involved:
 - **OpenAI API**, which serves the models behind ChatGPT — create a key at [platform.openai.com](https://platform.openai.com/api-keys) and paste it in **Settings → OpenAI**. An organization ID is optional.
 
 Gezel runs its own tools in these conversations too, so a conversation on an API key keeps the same craft as one on a CLI. Usage is billed per token by Anthropic or OpenAI, separately from any Claude or ChatGPT subscription. Choose this route on a machine without the CLIs, or when you would rather pay per use than through a subscription.
+
+### OpenRouter
+
+One OpenRouter account reaches hundreds of models from many companies, some of them free. Sign in under **Settings → OpenRouter**, choose whether to start with free models or use credit, and pick a model from a list you can search. Gezel runs its own tools here too, shows what each reply cost, and holds night work until your key has a spending limit. [Use Gezel with OpenRouter](openrouter.md) has the details.
 
 ### GitHub Copilot
 

@@ -1,0 +1,71 @@
+{
+  "name": "@bendyline/gezel-speech",
+  "version": "0.1.0",
+  "description": "Kokoro text to speech for desktop apps: a supervised ONNX Runtime utility process, pronunciation dictionaries, and a build step that stages the pinned model and voices to ship inside an app.",
+  "license": "MIT",
+  "keywords": ["gezel", "kokoro", "tts", "text-to-speech", "electron", "onnx", "local-first"],
+  "homepage": "https://github.com/bendyline/gezel",
+  "bugs": {
+    "url": "https://github.com/bendyline/gezel/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bendyline/gezel.git",
+    "directory": "packages/speech"
+  },
+  "author": {
+    "name": "Bendyline",
+    "email": "support@bendyline.com"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./staging": {
+      "types": "./dist/staging.d.ts",
+      "import": "./dist/staging.js"
+    },
+    "./utility": "./dist/utility.cjs",
+    "./fake-utility": "./dist/fake-utility.cjs",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "lexicon", "!dist/**/*.map"],
+  "scripts": {
+    "build": "tsup && node scripts/copy-lexicon.mjs",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "node ../../scripts/clean-dirs.mjs dist lexicon .turbo"
+  },
+  "peerDependencies": {
+    "onnxruntime-node": "^1.24.0"
+  },
+  "peerDependenciesMeta": {
+    "onnxruntime-node": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@bendyline/gezel": "workspace:*",
+    "@types/node": "^24.10.1",
+    "onnxruntime-node": "1.30.0",
+    "tsup": "^8.5.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.10"
+  }
+}

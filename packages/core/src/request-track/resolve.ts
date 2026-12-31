@@ -304,7 +304,11 @@ export function resolveRequestTracks(input: RequestTrackInput): RequestTrack[] {
     else if (held) doing = HOLD_LINES[held];
     else if (state === 'waiting') {
       const wait = waits[0];
-      doing = wait ? WAIT_LINES[wait.reason] : 'is about to start';
+      doing = wait?.needsSpendingLimit
+        ? 'is waiting for a spending limit on your OpenRouter key'
+        : wait
+          ? WAIT_LINES[wait.reason]
+          : 'is about to start';
     } else if (awaitingParts) {
       doing = 'is working through it in parts';
     } else if (active) {

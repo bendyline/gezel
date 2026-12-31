@@ -90,6 +90,7 @@ import {
 } from './navigation/destinations.js';
 import { startIdleWarmup } from './navigation/idle-warmup.js';
 import { DropdownMenu } from './primitives/index.js';
+import { formatQuotaAmount, humanizeBucketName, quotaUsedPercent } from './quota-format.js';
 import { forEachEvent, reconnectingStream } from './reconnecting-stream.js';
 import { runtimeCapabilities } from './runtime-capabilities.js';
 import { requestSettingsSection } from './settings-nav.js';
@@ -475,7 +476,7 @@ function FullApp() {
     [openArea],
   );
   const openProviderSettings = useCallback(
-    (section: 'copilot' | 'codexCli' | 'anthropicCli') => {
+    (section: QuotaSettingsSection) => {
       requestSettingsSection(section);
       openArea('settings');
       window.dispatchEvent(
@@ -1475,7 +1476,8 @@ function NightShiftTaskRow({
   active?: boolean;
 }) {
   const base = task.stepName ? `${task.projectName} · ${task.stepName}` : task.projectName;
-  const meta = task.quotaHeld ? `${base} · waiting for quota` : base;
+  const wait = task.needsSpendingLimit ? 'waiting for a spending limit' : 'waiting for quota';
+  const meta = task.quotaHeld ? `${base} · ${wait}` : base;
   const report = task.latestReport;
   return (
     <DropdownMenu.Item
@@ -1713,8 +1715,12 @@ function nightShiftTallyItems(
  */
 function quotaHoldLine(hold: NonNullable<NightShiftStatusResponse['quotaHold']>): string {
   const n = hold.heldTaskCount;
-  const head = `Holding ${n} task${n === 1 ? '' : 's'} to protect your quota`;
+  const tasks = `${n} task${n === 1 ? '' : 's'}`;
   const reason = hold.reasons[0];
+  if (reason?.rule === 'no-limit') {
+    return `Holding ${tasks} until your OpenRouter key has a spending limit. Set one, or allow night work without it, in Settings → OpenRouter.`;
+  }
+  const head = `Holding ${tasks} to protect your quota`;
   if (!reason) return `${head}.`;
   const label = QUOTA_PROVIDERS.find((p) => p.key === reason.provider)?.label ?? reason.provider;
   const bucket = humanizeBucketName(reason.bucket).toLowerCase();
@@ -1751,6 +1757,12 @@ const QUOTA_PROVIDERS = [
     key: 'anthropic-cli',
     label: 'Claude',
     settingsSection: 'anthropicCli',
+    showTurnsFallback: false,
+  },
+  {
+    key: 'openrouter',
+    label: 'OpenRouter',
+    settingsSection: 'openRouter',
     showTurnsFallback: false,
   },
 ] as const;
@@ -1957,9 +1969,7 @@ function ProviderQuotaMeter({
   const tooltip = [
     `${label} quota`,
     ...buckets.map((bucket) => {
-      const bucketUsedPercent =
-        bucket.limit > 0 ? Math.round((bucket.used / bucket.limit) * 100) : 0;
-      return `${humanizeBucketName(bucket.name)}: ${bucketUsedPercent}% used, ${Math.round(bucket.remainingPercent)}% left${bucket.resetDate ? `; resets ${formatResetDate(bucket.resetDate)}` : ''}`;
+      return `${humanizeBucketName(bucket.name)}: ${quotaUsedPercent(bucket)}% used, ${Math.round(bucket.remainingPercent)}% left${bucket.resetDate ? `; resets ${formatResetDate(bucket.resetDate)}` : ''}`;
     }),
     `${todayTurns} turns today in Gezel`,
     `Tokens to ${label}: ${tokensToValue}`,
@@ -1973,7 +1983,7 @@ function ProviderQuotaMeter({
         className="quota-meter"
         onClick={toggle}
         aria-expanded={open}
-        aria-label={`${label} quota: ${q.used}/${q.limit} used, ${Math.round(q.remainingPercent)}% left`}
+        aria-label={`${label} quota: ${formatQuotaAmount(q, q.used)}/${formatQuotaAmount(q, q.limit)} used, ${Math.round(q.remainingPercent)}% left`}
         title={tooltip}
       >
         <div className="quota-ring-wrap">
@@ -2010,14 +2020,12 @@ function ProviderQuotaMeter({
           <div className="quota-popover-header">{label} quota</div>
           <dl className="quota-popover-stats">
             {buckets.map((bucket) => {
-              const bucketUsedPercent =
-                bucket.limit > 0 ? Math.round((bucket.used / bucket.limit) * 100) : 0;
               return (
                 <div className="quota-popover-bucket" key={bucket.name}>
                   <dt>{humanizeBucketName(bucket.name)}</dt>
                   <dd>
-                    {formatQuotaCount(bucket.used)} / {formatQuotaCount(bucket.limit)} (
-                    {bucketUsedPercent}%)
+                    {formatQuotaAmount(bucket, bucket.used)} /{' '}
+                    {formatQuotaAmount(bucket, bucket.limit)} ({quotaUsedPercent(bucket)}%)
                     {bucket.resetDate && (
                       <span className="quota-popover-reset">
                         Resets {formatResetDate(bucket.resetDate)}
@@ -2025,7 +2033,7 @@ function ProviderQuotaMeter({
                     )}
                   </dd>
                   <dt>Remaining</dt>
-                  <dd>{formatQuotaCount(bucket.remaining)}</dd>
+                  <dd>{formatQuotaAmount(bucket, bucket.remaining)}</dd>
                 </div>
               );
             })}
@@ -2052,10 +2060,6 @@ function ProviderQuotaMeter({
   );
 }
 
-function formatQuotaCount(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
 /**
  * Compact token count for the quota popover: raw below 1K, then K/M with
  * one decimal until the number is wide enough that the fraction is noise
@@ -2080,18 +2084,6 @@ function formatTokensWithCache(tokensIn: number, tokensCached: number): string {
     return `${formatTokenCount(tokensIn)} (${pct < 1 ? '<1' : pct}% cached)`;
   }
   return formatTokenCount(tokensIn);
-}
-
-/**
- * Format a bucket's machine-style name ("premium_interactions") into
- * something we can show to a human ("Premium interactions"). Only the
- * first word gets capitalized — "premium_interactions" reads more
- * naturally as a sentence than in title case.
- */
-function humanizeBucketName(raw: string): string {
-  const spaced = raw.replace(/_/g, ' ').trim();
-  if (!spaced) return raw;
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 /**

@@ -8,6 +8,9 @@ import {
 } from '../providers/anthropic-cli/quota.js';
 import { getCliPresence } from '../providers/cli-detection.js';
 import { readCodexQuotaBucketsCached } from '../providers/codex-cli/quota.js';
+import { hostedProviderDefaultModel } from '../providers/hosted-default-models.js';
+import { KEY_LIMIT_BUCKET, type OpenRouterAccount } from '../providers/openrouter/account.js';
+import { isFreeOpenRouterModel } from '../providers/openrouter/models.js';
 
 const log = createLogger('night-shift');
 
@@ -15,9 +18,15 @@ export const DEFAULT_QUOTA_RESERVE_OVERALL_PERCENT = 20;
 export const DEFAULT_QUOTA_RESERVE_PER_DAY_PERCENT = 10;
 
 /** The only providers that report account quota today. */
-export const QUOTA_RESERVE_PROVIDERS = ['copilot', 'anthropic-cli', 'codex-cli'] as const;
+export const QUOTA_RESERVE_PROVIDERS = [
+  'copilot',
+  'anthropic-cli',
+  'codex-cli',
+  'openrouter',
+] as const;
 
-export type QuotaReserveRule = 'overall' | 'per-day';
+/** `no-limit` is OpenRouter's own rule, in force whatever the reserve says. */
+export type QuotaReserveRule = 'overall' | 'per-day' | 'no-limit';
 
 export type QuotaReserveConfig = NonNullable<
   NonNullable<GezelConfig['nightShift']>['quotaReserve']
@@ -124,6 +133,10 @@ export interface NightShiftQuotaGateOptions {
   usage: UsageTracker;
   /** GEZEL_HOME — locates the anthropic-cli runtime snapshot. */
   home: string;
+  /** What OpenRouter says about the saved key; absent = never hold on it. */
+  openRouter?: Pick<OpenRouterAccount, 'keyStatus' | 'quotaBuckets'>;
+  /** Models night work may run on OpenRouter besides the default. */
+  openRouterModelsInUse?: () => Promise<readonly string[]>;
   /** Clock override for tests. */
   now?: () => Date;
   /** Probe seams for tests; production uses the real readers. */
@@ -149,13 +162,15 @@ export interface NightShiftQuotaGateOptions {
  * stream that `ChatWorker` folds into each turn's usage;
  * codex-cli probes `codex app-server` behind its 60s success/failure
  * cache, and only ever from here when a night handoff actually resolves
- * to codex-cli.
+ * to codex-cli; openrouter asks for the key's own figures, cached for a minute.
  */
 export class NightShiftQuotaGate {
   private readonly store: { readConfig(): Promise<GezelConfig> };
   private readonly usage: UsageTracker;
   private readonly home: string;
   private readonly now: () => Date;
+  private readonly openRouter: NightShiftQuotaGateOptions['openRouter'];
+  private readonly openRouterModelsInUse: () => Promise<readonly string[]>;
   private readonly claudeProbe: (runtimeDir: string) => Promise<ClaudeQuotaSnapshot | null>;
   private readonly codexProbe: (opts: { binaryPath: string }) => Promise<QuotaBucket[]>;
   /** Last verdict key per provider, to log transitions rather than every call. */
@@ -166,6 +181,8 @@ export class NightShiftQuotaGate {
     this.usage = opts.usage;
     this.home = opts.home;
     this.now = opts.now ?? (() => new Date());
+    this.openRouter = opts.openRouter;
+    this.openRouterModelsInUse = opts.openRouterModelsInUse ?? (async () => []);
     this.claudeProbe = opts.probes?.claude ?? readClaudeQuotaSnapshot;
     this.codexProbe = opts.probes?.codex ?? readCodexQuotaBucketsCached;
   }
@@ -179,6 +196,17 @@ export class NightShiftQuotaGate {
     try {
       if (!(QUOTA_RESERVE_PROVIDERS as readonly string[]).includes(provider)) return null;
       const config = await this.store.readConfig();
+      if (provider === 'openrouter' && (await this.openRouterSpendsWithoutLimit(config))) {
+        const hold: QuotaReserveHold = {
+          provider,
+          bucket: KEY_LIMIT_BUCKET,
+          remainingPercent: 100,
+          floorPercent: 100,
+          rule: 'no-limit',
+        };
+        this.logTransition(provider, hold);
+        return hold;
+      }
       const reserve = config.nightShift?.quotaReserve;
       if (!quotaReserveEnabled(reserve)) return null;
       const buckets = await this.bucketsFor(provider, config);
@@ -189,6 +217,26 @@ export class NightShiftQuotaGate {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Whether tonight's OpenRouter work could spend the person's credit with
+   * nothing to stop it. Nobody is watching at night, so the limit has to be on
+   * the key, where OpenRouter enforces it. Free models cost nothing, an account
+   * that never bought credit has none to spend, and a key OpenRouter will not
+   * describe cannot run anything either.
+   */
+  private async openRouterSpendsWithoutLimit(config: GezelConfig): Promise<boolean> {
+    if (!this.openRouter || config.openrouter?.nightWorkWithoutLimit) return false;
+    const key = await this.openRouter.keyStatus();
+    if (!key || key.limit !== null || key.freeTier) return false;
+    const night = config.nightShift?.modelOverride;
+    const models = [
+      config.defaultModel?.openrouter ?? hostedProviderDefaultModel('openrouter'),
+      ...(night?.provider === 'openrouter' ? [night.model] : []),
+      ...(await this.openRouterModelsInUse()),
+    ];
+    return models.some((model) => model !== undefined && !isFreeOpenRouterModel(model));
   }
 
   private async bucketsFor(provider: ProviderName, config: GezelConfig): Promise<QuotaBucket[]> {
@@ -226,6 +274,11 @@ export class NightShiftQuotaGate {
         }
       }
       return this.usage.quotaBucketsFor('codex-cli');
+    }
+    if (provider === 'openrouter' && this.openRouter) {
+      const buckets = await this.openRouter.quotaBuckets();
+      this.usage.recordQuotaBuckets('openrouter', buckets);
+      return buckets;
     }
     return this.usage.quotaBucketsFor(provider);
   }

@@ -46,6 +46,12 @@ export const ON_DEVICE_MODEL_PROVIDER_NAMES: ReadonlyArray<string> = [
   'openai-compatible',
 ];
 
+/**
+ * OpenRouter serves the same frontier and open models the two groups above
+ * were measured on, so an unmeasured one also runs outcome without the recipe.
+ */
+const GOAL_ONLY_ROUTER_PROVIDER = 'openrouter';
+
 export const TASK_STRATEGIES = ['stepwise', 'generalist', 'outcome'] as const;
 export type TaskStrategy = (typeof TASK_STRATEGIES)[number];
 export type TaskStrategySetting = 'auto' | TaskStrategy;
@@ -178,7 +184,9 @@ export function resolveAutoTaskStrategy(args: {
 
 function defaultsToGoalOnly(providerName: string | undefined): boolean {
   return (
-    ON_DEVICE_MODEL_PROVIDER_NAMES.includes(providerName ?? '') || isFrontierProvider(providerName)
+    providerName === GOAL_ONLY_ROUTER_PROVIDER ||
+    ON_DEVICE_MODEL_PROVIDER_NAMES.includes(providerName ?? '') ||
+    isFrontierProvider(providerName)
   );
 }
 

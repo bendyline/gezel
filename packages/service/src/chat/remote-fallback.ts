@@ -52,6 +52,8 @@ function answeredBy(provider: ProviderName): string {
       return 'OpenAI';
     case 'anthropic':
       return 'Claude';
+    case 'openrouter':
+      return 'OpenRouter';
     case 'anthropic-cli':
       return 'Claude CLI';
     case 'codex-cli':

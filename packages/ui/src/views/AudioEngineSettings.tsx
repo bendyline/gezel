@@ -4,11 +4,12 @@ import type {
   AudioVoice,
   InstalledAudioModel,
 } from '@bendyline/gezel';
-import { GezelApiError } from '@bendyline/gezel-client';
+import { type ConfigResponse, GezelApiError } from '@bendyline/gezel-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { AudioModelManager } from '../components/AudioModelManager.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
+import { OpenRouterAudioChoice } from './OpenRouterAudioChoice.js';
 
 /**
  * Settings subsection for audio (STT + TTS). Surfaces an honest
@@ -28,6 +29,7 @@ export function AudioEngineSettings() {
   const [previewState, setPreviewState] = useState<
     { kind: 'idle' } | { kind: 'synthesizing' } | { kind: 'error'; msg: string }
   >({ kind: 'idle' });
+  const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [defaultSttModel, setDefaultSttModel] = useState<string | undefined>(undefined);
   const [narrate, setNarrate] = useState<boolean>(false);
   const [narrateProgress, setNarrateProgress] = useState<boolean>(true);
@@ -43,6 +45,7 @@ export function AudioEngineSettings() {
         managedModels ? Promise.resolve({ models: [] }) : api.listInstalledSttModels(),
       ]);
       setStatus(s);
+      setConfig(cfg);
       setVoices(v.voices);
       setSttModels(installed?.models ?? []);
       setNarrate(cfg.narrateAssistantReplies ?? false);
@@ -109,13 +112,17 @@ export function AudioEngineSettings() {
     [refresh],
   );
 
+  const speechAway = config?.speechEngine === 'openrouter';
+  const canSpeak = status?.tts.status === 'ok' || speechAway;
+
   const onPreview = useCallback(async () => {
     if (!previewText.trim()) return;
     setPreviewState({ kind: 'synthesizing' });
     try {
       const res = await api.synthesizeSpeech({
         text: previewText,
-        voice: selectedVoice,
+        // Through OpenRouter, the voice picked above the engine speaks.
+        ...(speechAway ? {} : { voice: selectedVoice }),
         // Inline so the renderer can play immediately without an
         // extra artifact-fetch round-trip.
         inline: true,
@@ -128,7 +135,7 @@ export function AudioEngineSettings() {
     } catch (err) {
       setPreviewState({ kind: 'error', msg: formatPreviewError(err) });
     }
-  }, [previewText, selectedVoice]);
+  }, [previewText, selectedVoice, speechAway]);
 
   return (
     <div className="provider-card">
@@ -138,7 +145,10 @@ export function AudioEngineSettings() {
 
       <p className="muted small">
         {managedModels ? (
-          <>Speech-to-text via Whisper and text-to-speech via Kokoro both run locally.</>
+          <>
+            Speech-to-text via Whisper and text-to-speech via Kokoro run on this computer
+            {config?.hasOpenrouterApiKey ? ', unless you choose OpenRouter for one.' : '.'}
+          </>
         ) : (
           <>
             Speech recognition prefers this device's offline recognizer and uses Whisper when it is
@@ -158,6 +168,9 @@ export function AudioEngineSettings() {
           </h4>
           {status && <EngineStatusPill engine={status.stt} />}
         </div>
+        {config && (
+          <OpenRouterAudioChoice kind="transcription" config={config} onSaved={setConfig} />
+        )}
         <EngineGuidance engine={status?.stt} managedModels={managedModels} />
         {!managedModels && (
           <>
@@ -210,6 +223,7 @@ export function AudioEngineSettings() {
           <h4 style={{ margin: 0 }}>Text-to-speech (Kokoro)</h4>
           {status && <EngineStatusPill engine={status.tts} />}
         </div>
+        {config && <OpenRouterAudioChoice kind="speech" config={config} onSaved={setConfig} />}
         <EngineGuidance engine={status?.tts} managedModels={managedModels} />
         {managedModels && (
           <AudioModelManager
@@ -224,7 +238,7 @@ export function AudioEngineSettings() {
         {/* Shown while narration is on even without a voice, so it can still
             be turned off: a voice that stopped counting as installed used to
             hide the only switch for a setting that stayed on. */}
-        {status && (status.tts.status === 'ok' || narrate) && (
+        {status && (canSpeak || narrate) && (
           <div className="ollama-section" style={{ marginTop: '1rem' }}>
             <label className="provider-row">
               <input
@@ -241,7 +255,7 @@ export function AudioEngineSettings() {
                 </span>
               </span>
             </label>
-            {status.tts.status !== 'ok' && (
+            {!canSpeak && (
               <p className="muted small" style={{ margin: '0.25rem 0 0 1.5rem' }}>
                 No voice is installed, so nothing is read aloud. Download Kokoro above, or turn this
                 off.
@@ -265,7 +279,7 @@ export function AudioEngineSettings() {
           </div>
         )}
 
-        {status?.tts.status === 'ok' && (
+        {canSpeak && (
           <div className="ollama-section" style={{ marginTop: '1rem' }}>
             <h4>Preview a voice</h4>
             <div
@@ -276,16 +290,18 @@ export function AudioEngineSettings() {
                 flexWrap: 'wrap',
               }}
             >
-              <label className="provider-row">
-                <span>Voice</span>
-                <select value={selectedVoice} onChange={(e) => setSelectedVoice(e.target.value)}>
-                  {voices.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.language})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!speechAway && (
+                <label className="provider-row">
+                  <span>Voice</span>
+                  <select value={selectedVoice} onChange={(e) => setSelectedVoice(e.target.value)}>
+                    {voices.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name} ({v.language})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <input
                 type="text"
                 aria-label="Voice preview text"

@@ -34,7 +34,7 @@ const TOGGLES: ReadonlyArray<{
   {
     key: 'allowExternalChat',
     label: 'External chat providers',
-    help: 'Expose cloud models (Claude, Copilot, ChatGPT). Off = local models only. You can still download new local models from Hugging Face.',
+    help: 'Expose cloud models (Claude, Copilot, ChatGPT, OpenRouter). Off = local models only. You can still download new local models from Hugging Face.',
   },
   {
     key: 'allowExternalServices',

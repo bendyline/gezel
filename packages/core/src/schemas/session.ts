@@ -1040,6 +1040,8 @@ export const TimelineMessageSchema = z.object({
    * not expose enough timing data to measure it honestly.
    */
   reasoningDurationMs: z.number().int().nonnegative().optional(),
+  /** Mirrors `ChatMessage.costUsd`. */
+  costUsd: ChatMessageSchema.shape.costUsd,
   /**
    * Mirrors `ChatMessage.attemptedToolCalls` — tool-call bodies the
    * salvage layer couldn't parse. The bubble renders an "Attempted

@@ -13,6 +13,15 @@ export interface PickerItem {
   section?: string;
 }
 
+function matching(items: ReadonlyArray<PickerItem>, filter: string): ReadonlyArray<PickerItem> {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return items;
+  return items.filter((item) => {
+    const text = [item.label, item.hint, item.value].join(' ').toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
 /**
  * Modal list selector used by `/project`, `/gezel`, `/model`, and `/task`. Arrow keys
  * move, Enter selects, Esc cancels. Rendered as an overlay above the feed;
@@ -24,14 +33,24 @@ export function Picker(props: {
   initialValue?: string;
   /** Bound long inventories to the terminal while keeping every item reachable. */
   windowSize?: number;
+  /** Typing narrows the list; Esc clears what was typed before it closes. */
+  filterable?: boolean;
   onSelect: (value: string) => void;
   onCancel: () => void;
 }): JSX.Element {
-  const { title, items, initialValue, windowSize, onSelect, onCancel } = props;
+  const { title, initialValue, windowSize, filterable = false, onSelect, onCancel } = props;
   const [index, setIndex] = useState(() => {
-    const initialIndex = initialValue ? items.findIndex((item) => item.value === initialValue) : -1;
+    const initialIndex = initialValue
+      ? props.items.findIndex((item) => item.value === initialValue)
+      : -1;
     return Math.max(initialIndex, 0);
   });
+  const [filter, setFilter] = useState('');
+  const items = matching(props.items, filter);
+  const narrow = (next: string) => {
+    setFilter(next);
+    setIndex(0);
+  };
   const visibleCount = Math.max(1, Math.min(windowSize ?? items.length, items.length || 1));
   const start = Math.min(
     Math.max(0, index - Math.floor(visibleCount / 2)),
@@ -39,9 +58,10 @@ export function Picker(props: {
   );
   const visibleItems = items.slice(start, start + visibleCount);
 
-  useInput((_input, key) => {
+  useInput((input, key) => {
     if (key.escape) {
-      onCancel();
+      if (filter) narrow('');
+      else onCancel();
       return;
     }
     if (key.upArrow) {
@@ -55,7 +75,11 @@ export function Picker(props: {
     if (key.return) {
       const chosen = items[index];
       if (chosen) onSelect(chosen.value);
+      return;
     }
+    if (!filterable) return;
+    if (key.backspace || key.delete) narrow(filter.slice(0, -1));
+    else if (input && !key.ctrl && !key.meta && !key.tab) narrow(filter + input);
   });
 
   return (
@@ -63,8 +87,9 @@ export function Picker(props: {
       <Text bold color="cyan">
         {title}
       </Text>
+      {filter ? <Text>Search: {filter}</Text> : null}
       {items.length === 0 ? (
-        <Text dimColor>(nothing to choose)</Text>
+        <Text dimColor>{filter ? '(nothing matches)' : '(nothing to choose)'}</Text>
       ) : (
         <>
           {start > 0 ? <Text dimColor> ↑ {start} more</Text> : null}
@@ -88,7 +113,10 @@ export function Picker(props: {
           ) : null}
         </>
       )}
-      <Text dimColor>↑/↓ move · Enter select · Esc cancel</Text>
+      <Text dimColor>
+        {filterable ? 'Type to search · ' : ''}↑/↓ move · Enter select · Esc{' '}
+        {filter ? 'clear' : 'cancel'}
+      </Text>
     </Box>
   );
 }

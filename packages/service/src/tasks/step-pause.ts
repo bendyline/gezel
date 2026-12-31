@@ -11,8 +11,13 @@ const log = createLogger('tasks');
  * message: "Not enough graphics memory to load qwen3.5-9b-q4 (about 6.3 GB
  * on the card)…" sat on a bakery owner's task (default/2, 2026-11-09).
  * A turn that ran and failed keeps its detail for whoever retries it.
+ * `needsPerson`: no retry gets past it (the credit ran out, the key was
+ * refused), and its message already says what to do.
  */
-export function failedHandoffNote(stepId: string, detail: string): string {
+export function failedHandoffNote(stepId: string, detail: string, needsPerson = false): string {
+  if (needsPerson) {
+    return `# Paused: this needs you\n\n${detail}\n\nThe work so far is saved. Resume the task when you have sorted it out.`;
+  }
   if (isEngineRefusal(detail)) {
     return `# Paused: this step couldn't start\n\nStep \`${stepId}\` never started. The computer didn't have room to load its model just then, usually because another model was still busy or unloading. Nothing was lost.\n\nTry again once other work has finished.`;
   }
@@ -39,7 +44,14 @@ export interface TaskStepRef {
  */
 export async function pauseTaskAfterFailedHandoff(
   tasks: TaskManager,
-  { projectId, num, stepId, taskRef, detail }: TaskStepRef & { detail: string },
+  {
+    projectId,
+    num,
+    stepId,
+    taskRef,
+    detail,
+    needsPerson = false,
+  }: TaskStepRef & { detail: string; needsPerson?: boolean },
   stopping: () => boolean,
 ): Promise<void> {
   if (stopping()) {
@@ -50,7 +62,7 @@ export async function pauseTaskAfterFailedHandoff(
   if (!current || current.status !== 'active' || current.activeStepId !== stepId) return;
   await tasks
     .appendNote(projectId, num, {
-      text: failedHandoffNote(stepId, detail),
+      text: failedHandoffNote(stepId, detail, needsPerson),
       author: { kind: 'workflow' },
       stepId,
     })
@@ -63,11 +75,13 @@ export async function pauseTaskAfterFailedHandoff(
       task: paused,
       stepId,
       reason: 'step_stalled',
-      detail: `Handoff for step "${stepId}" failed after bounded retries: ${detail}`,
+      detail: needsPerson
+        ? detail
+        : `Handoff for step "${stepId}" failed after bounded retries: ${detail}`,
     });
   }
   log.warn(
-    `[tasks] ${taskRef} step "${stepId}": handoff failed after bounded retries — paused for help`,
+    `[tasks] ${taskRef} step "${stepId}": ${needsPerson ? 'only the person can fix this' : 'handoff failed after bounded retries'} — paused for help`,
   );
 }
 

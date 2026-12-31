@@ -17,6 +17,12 @@ type NarrationStatus = 'idle' | 'creating' | 'ready' | 'error';
 export interface DocumentNarrationProps {
   fileName?: string;
   projectId?: string;
+  /**
+   * The artifact this text came from. The daemon speaks text from a file that
+   * stays on this computer with the voice engine here, even when the person
+   * picked OpenRouter.
+   */
+  artifactPath?: string | undefined;
 }
 
 function normalizeNarrationText(text: string): string {
@@ -80,7 +86,7 @@ export function DocumentNarration(props: DocumentNarrationProps) {
   return runtimeCapabilities().audio ? <AvailableDocumentNarration {...props} /> : null;
 }
 
-function AvailableDocumentNarration({ fileName, projectId }: DocumentNarrationProps) {
+function AvailableDocumentNarration({ fileName, projectId, artifactPath }: DocumentNarrationProps) {
   const { markdownDoc, markdownSource } = useEditorContext();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioCleanupRef = useRef<(() => void) | null>(null);
@@ -215,6 +221,7 @@ function AvailableDocumentNarration({ fileName, projectId }: DocumentNarrationPr
           {
             text: cleanText,
             ...(projectId ? { projectId } : {}),
+            ...(artifactPath ? { sourcePath: artifactPath } : {}),
             inline: true,
           },
           {
@@ -325,7 +332,7 @@ function AvailableDocumentNarration({ fileName, projectId }: DocumentNarrationPr
         abortRef.current = null;
       }
     },
-    [projectId, releaseAudio],
+    [artifactPath, projectId, releaseAudio],
   );
 
   const contextMenuItems = useMemo<readonly EditorContextMenuItem[]>(

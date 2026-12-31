@@ -495,9 +495,40 @@ describe('native chat parity with desktop', () => {
         messages: request.messages,
         temperature: 0.2,
         reasoning_effort: 'none',
+        reasoning_budget_tokens: 0,
         stream: true,
       });
       expect(listeners.size).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+  it('holds a reply to a JSON schema, and refuses a malformed one', async () => {
+    const { plugin } = nativeChatFixture();
+    const app = connectRuntime(plugin);
+    const response_format = {
+      type: 'json_schema' as const,
+      json_schema: { name: 'line', schema: { type: 'object', required: ['say'] } },
+    };
+    try {
+      expect((await app.models()).data[0]!.supported_options).toContain('response_format');
+      await app.chat({ ...request, response_format });
+      expect(JSON.parse(vi.mocked(plugin.chat!).mock.calls[0]![0].requestJson)).toMatchObject({
+        response_format,
+      });
+      for (const wrong of [
+        null,
+        'json',
+        { type: 'grammar' },
+        { type: 'json_object', grammar: 'root ::= "x"' },
+        { type: 'json_schema' },
+        { type: 'json_schema', json_schema: { schema: [] } },
+        { type: 'json_schema', json_schema: { schema: { description: 'x'.repeat(40_000) } } },
+      ])
+        await expect(
+          app.chat({ ...request, response_format: wrong } as never),
+        ).rejects.toMatchObject({ code: 'invalid_request' });
+      expect(plugin.chat).toHaveBeenCalledOnce();
     } finally {
       await app.close();
     }

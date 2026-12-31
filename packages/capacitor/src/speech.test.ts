@@ -161,6 +161,36 @@ describe('createMobileSpeech', () => {
     expect([...(await speech.status()).installed]).toEqual(['whisper-base.en']);
   });
 
+  it('counts a shipped Kokoro as installed with the voices the app names', async () => {
+    const files = ['onnx/model_quantized.onnx', 'voices/bm_george.bin'];
+    const { plugin } = fixture({
+      status: vi.fn(async () => ({ available: true, models: [{ id: 'kokoro-82m-v1.0', files }] })),
+    });
+    const ids = async (voices?: string[]) => [
+      ...(await createMobileSpeech({ plugin, lexicon: async () => LEXICON, voices }).status())
+        .installed,
+    ];
+    expect(await ids(['bm_george'])).toEqual(['kokoro-82m-v1.0']);
+    expect(await ids(['bm_george', 'bf_lily'])).toEqual([]);
+    expect(await ids()).toEqual([]);
+  });
+
+  it('speaks a voice the app ships that the catalog does not list', async () => {
+    const { plugin } = fixture();
+    const speech = createMobileSpeech({
+      plugin,
+      lexicon: async () => LEXICON,
+      voices: ['bf_lily'],
+    });
+    await speech.synthesize({ text: 'Good morning.', voice: 'bf_lily' });
+    expect(plugin.synthesize).toHaveBeenCalledWith(
+      expect.objectContaining({ voices: 'voices/bf_lily.bin' }),
+    );
+    await expect(speech.synthesize({ text: 'Good morning.', voice: 'bm_nobody' })).rejects.toThrow(
+      'not available',
+    );
+  });
+
   it('resumes an interrupted download while it keeps making progress', async () => {
     let attempt = 0;
     const { speech, progress, plugin } = fixture();

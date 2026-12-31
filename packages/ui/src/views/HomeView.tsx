@@ -171,10 +171,12 @@ export function HomeView({
         ? Boolean(config?.hasOpenaiApiKey)
         : provider === 'anthropic'
           ? Boolean(config?.hasAnthropicApiKey)
-          : // Ollama has no credential — the base URL is its "connection".
-            // Treat it as always configured; the probe tells us if the server
-            // is actually reachable.
-            true;
+          : provider === 'openrouter'
+            ? Boolean(config?.hasOpenrouterApiKey)
+            : // Ollama has no credential — the base URL is its "connection".
+              // Treat it as always configured; the probe tells us if the server
+              // is actually reachable.
+              true;
 
   // Auto-probe once config loads — gives the user a green checkmark
   // without clicking. Copilot can authenticate via the SDK's own flow
@@ -193,6 +195,7 @@ export function HomeView({
     config?.hasGithubToken,
     config?.hasOpenaiApiKey,
     config?.hasAnthropicApiKey,
+    config?.hasOpenrouterApiKey,
     config?.ollamaBaseUrl,
   ]);
 

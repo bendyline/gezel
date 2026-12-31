@@ -57,3 +57,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0048](0048-any-program-in-the-sandbox.md) | Proposed | Any program runs in the sandbox, from a small package of its own |
 | [0049](0049-an-app-linked-to-the-persons-gezel.md) | Proposed | An app with engines of its own can also use the person's Gezel, whenever that is open |
 | [0050](0050-calculations-in-an-interpreter.md) | Accepted | Calculations and queries run in an interpreter that can only read, and save nothing |
+| [0051](0051-openrouter.md) | Accepted | OpenRouter is a provider of its own, on Gezel's turn loop, credited by released builds only |

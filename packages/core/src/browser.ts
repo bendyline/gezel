@@ -85,6 +85,7 @@ export * from './media-memory.js';
 export * from './media-memory-coefficients.js';
 export * from './video-geometry.js';
 export * from './video-size.js';
+export * from './format-usd.js';
 export * from './image-size.js';
 export * from './image-model-choice.js';
 export * from './video-model-choice.js';

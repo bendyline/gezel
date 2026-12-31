@@ -546,6 +546,70 @@
   cursor: not-allowed;
 }
 
+/* ── Searchable picker ── */
+
+/* The select's own menu with a search box over it, for lists too long to
+   scan. The box and the note stay put; only the rows scroll. */
+.gz-popover.gz-search-picker {
+  display: flex;
+  flex-direction: column;
+  width: min(34rem, 92vw);
+  max-width: var(--radix-popover-content-available-width);
+  max-height: min(30rem, var(--radix-popover-content-available-height));
+  padding: 0;
+  background: var(--surface, var(--panel));
+  border-radius: 2px;
+  overflow: hidden;
+  z-index: 1100;
+}
+
+.gz-search-picker-input {
+  flex: none;
+  margin: 0.4rem;
+}
+
+.gz-search-picker-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 0.25rem 0.25rem;
+  overflow-y: auto;
+}
+
+.gz-search-picker-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+
+.gz-search-picker-row[aria-selected="true"] > span:first-child {
+  font-weight: 600;
+}
+
+.gz-search-picker-row > .model-picker-option-hint {
+  margin-inline-start: 0;
+}
+
+.gz-search-picker-typed {
+  flex: none;
+  margin: 0 0.4rem 0.4rem;
+  text-align: start;
+}
+
+.gz-search-picker-empty,
+.gz-search-picker-note {
+  flex: none;
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.gz-search-picker-note {
+  border-top: 1px solid var(--border);
+}
+
 /* ── Tabs ── */
 
 .gz-tabs-list {

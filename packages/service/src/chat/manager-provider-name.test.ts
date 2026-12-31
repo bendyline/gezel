@@ -187,6 +187,7 @@ describe('ChatManager.providerForGezel — exhaustiveness', () => {
           'ollama',
           'openai',
           'openai-compatible',
+          'openrouter',
           'remote',
         ] satisfies ProviderName[]
       ).sort(),

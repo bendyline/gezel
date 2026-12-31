@@ -6,6 +6,7 @@ import { ImageGeneratorGezelHint } from '../components/ImageGeneratorGezelHint.j
 import { ImageModelManager } from '../components/ImageModelManager.js';
 import { CodexImageSettings } from './CodexImageSettings.js';
 import { CopilotImageSettings } from './CopilotImageSettings.js';
+import { OpenRouterImageSettings } from './OpenRouterImageSettings.js';
 
 type ProbeState =
   | { kind: 'idle' | 'probing' }
@@ -20,7 +21,7 @@ type ProviderChoice = NonNullable<ConfigResponse['imageProvider']>;
 /**
  * Settings subsection for image generation. Lets the user pick between
  * the local stable-diffusion.cpp engine and cloud providers (Google
- * Nano Banana 2 / OpenAI GPT Image 2 / Copilot / Codex), configure access,
+ * Nano Banana 2 / OpenAI GPT Image 2 / Copilot / Codex / OpenRouter), configure access,
  * and decide whether each cloud generation should prompt for
  * confirmation.
  */
@@ -63,7 +64,7 @@ export function ImageEngineSettings() {
   const provider: ProviderChoice = config?.imageProvider ?? 'sd-cpp';
   const engineKind: 'local' | 'cloud' =
     'status' in probe ? (probe.status.engine.kind ?? 'local') : 'local';
-  const isCloud = ['google-ai', 'openai', 'copilot', 'codex-cli'].includes(provider);
+  const isCloud = ['google-ai', 'openai', 'copilot', 'codex-cli', 'openrouter'].includes(provider);
 
   const onProviderChange = useCallback(async (next: ProviderChoice) => {
     setStatus('switching engine…');
@@ -117,15 +118,15 @@ export function ImageEngineSettings() {
     }
   }, [provider]);
 
-  const onActiveModelChange = useCallback(
-    async (id: string) => {
+  const onDefaultModelChange = useCallback(
+    async (slot: 'sd-cpp' | 'openrouter', id: string) => {
       setStatus('saving…');
       try {
-        // `defaultImageModel` is keyed by provider, so patch the sd-cpp slot
-        // and carry the cloud entries through — a bare `{ 'sd-cpp': id }`
-        // would drop whichever cloud default the user had set.
+        // `defaultImageModel` is keyed by provider, so patch one slot and
+        // carry the others through — a bare `{ 'sd-cpp': id }` would drop
+        // whichever cloud default the user had set.
         const updated = await api.updateConfig({
-          defaultImageModel: { ...config?.defaultImageModel, 'sd-cpp': id },
+          defaultImageModel: { ...config?.defaultImageModel, [slot]: id },
         });
         setConfig(updated);
         setStatus(null);
@@ -186,6 +187,7 @@ export function ImageEngineSettings() {
           <option value="openai">OpenAI GPT Image 2 (cloud)</option>
           <option value="copilot">GitHub Copilot CLI (cloud, experimental)</option>
           <option value="codex-cli">OpenAI Codex CLI (cloud, experimental)</option>
+          <option value="openrouter">OpenRouter (cloud)</option>
         </select>
       </label>
 
@@ -242,7 +244,7 @@ export function ImageEngineSettings() {
             {...(config?.defaultImageModel?.['sd-cpp']
               ? { configuredDefaultModelId: config.defaultImageModel['sd-cpp'] }
               : {})}
-            onSetActiveModel={onActiveModelChange}
+            onSetActiveModel={(id) => onDefaultModelChange('sd-cpp', id)}
             {...(config?.imageFastMode ? { fastMode: config.imageFastMode } : {})}
             onFastModeChange={onFastModeChange}
             onModelsChanged={() => setRefreshTick((n) => n + 1)}
@@ -297,6 +299,13 @@ export function ImageEngineSettings() {
           error={probe.kind === 'probe-failed' ? probe.error : undefined}
           checking={probe.kind === 'probing'}
           onRefresh={() => void refresh()}
+        />
+      )}
+
+      {provider === 'openrouter' && config && (
+        <OpenRouterImageSettings
+          config={config}
+          onModelChange={(id) => void onDefaultModelChange('openrouter', id)}
         />
       )}
 

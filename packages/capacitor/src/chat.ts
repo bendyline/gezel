@@ -8,6 +8,24 @@ const unsupported = () =>
     code: 'unsupported_capability',
   });
 
+/** Largest JSON schema a reply can be held to, in characters. */
+const MAX_SCHEMA = 32_000;
+
+/** Whether this is one of the reply formats the native engine turns into a grammar. */
+function validResponseFormat(format: unknown): boolean {
+  if (!format || typeof format !== 'object' || Array.isArray(format)) return false;
+  const { type, json_schema: wrapper } = format as { type?: unknown; json_schema?: unknown };
+  if (type === 'text' || type === 'json_object') return Object.keys(format).length === 1;
+  if (type !== 'json_schema' || !wrapper || typeof wrapper !== 'object') return false;
+  const { schema } = wrapper as { schema?: unknown };
+  return (
+    Boolean(schema) &&
+    typeof schema === 'object' &&
+    !Array.isArray(schema) &&
+    JSON.stringify(schema).length <= MAX_SCHEMA
+  );
+}
+
 export async function prepareChat(inference: PortableInference, input: unknown) {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new GezelSdkError('A chat request is required', { code: 'invalid_request' });
@@ -24,6 +42,7 @@ export async function prepareChat(inference: PortableInference, input: unknown) 
           'stream_options',
           'temperature',
           'reasoning_effort',
+          'response_format',
         ].includes(key),
     )
   )
@@ -95,6 +114,11 @@ export async function prepareChat(inference: PortableInference, input: unknown) 
       !['none', 'minimal', 'low', 'medium', 'high'].includes(request.reasoning_effort))
   )
     throw unsupported();
+  if (request.response_format !== undefined) {
+    if (!structuredChat) throw unsupported();
+    if (!validResponseFormat(request.response_format))
+      throw new GezelSdkError('Invalid response_format', { code: 'invalid_request' });
+  }
   let budget: ReturnType<typeof resolveMobileInferenceBudget>;
   try {
     budget = resolveMobileInferenceBudget(provider, {

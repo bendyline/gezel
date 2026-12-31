@@ -41,6 +41,7 @@ import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import { isProjectStartingCall } from '../work-routing/project-macro.js';
+import { BilledUsage } from './billed-usage.js';
 import { prepareSalvagedCodeBlocks } from './code-block-salvage.js';
 import { IN_TURN_KEEP_INTACT, condenseTurnToolResults } from './condense-presented-output.js';
 import {
@@ -171,6 +172,7 @@ import type {
   ToolSurfaceSize,
   TraceMessage,
   TurnTraceEvent,
+  TurnUsage,
   WireTranscriptEntry,
 } from './provider-contract.js';
 import { runOnLiveProvider } from './provider-disposal.js';
@@ -194,6 +196,11 @@ import {
   downgradeReasoningDepthKwargs,
   matchReasoningEffortLevel,
 } from './reasoning-depth.js';
+import {
+  type ReasoningDetail,
+  ReasoningDetailsAccumulator,
+  reasoningDetailsChars,
+} from './reasoning-details.js';
 import { replaysReasoning } from './reasoning-replay.js';
 import {
   type RequiredInput,
@@ -226,7 +233,7 @@ import {
 import { ToolRepeatTracker } from './tool-repeat-tracker.js';
 import { TurnAbortError } from './turn-abort-error.js';
 import { type TurnStepFoldState, foldTurnSteps } from './turn-step-fold.js';
-import { buildTurnUsage } from './usage-builder.js';
+import { type BuildTurnUsageOpts, buildTurnUsage } from './usage-builder.js';
 import {
   type ChatWireProfile,
   LLAMA_SERVER_WIRE_PROFILE,
@@ -640,6 +647,11 @@ export interface ChatMessage {
    * the cached path instead of a minutes-long full-tail re-prefill.
    */
   reasoning_content?: string;
+  /**
+   * The same turn's structured reasoning, on a server that signs or encrypts it
+   * (`ChatWireProfile.replayReasoningDetails`). Sent back exactly as received.
+   */
+  reasoning_details?: ReasoningDetail[];
   /**
    * Images the user attached to this turn. Held in their decoded form rather
    * than pre-serialized so the in-memory history stays plain-string `content`
@@ -1632,6 +1644,23 @@ export interface LlamaCppSessionDeps {
   /** Correlate a transport teardown with a supervised child exit. */
   waitForNativeEngineExit?: (sinceMs: number) => Promise<NativeEngineExitSnapshot | undefined>;
   fetchImpl: typeof fetch;
+  /**
+   * The last change to a request body before its wire profile filters it, for a
+   * server whose requests depend on the model (what it supports, how it thinks).
+   */
+  prepareBody?: (body: Record<string, unknown>) => Record<string, unknown>;
+  /**
+   * Put a failure the server reports inside the stream into words a person can
+   * act on. The turn then ends with that error; without it, or when it returns
+   * null, the turn goes on with what had arrived.
+   */
+  describeStreamError?: (event: unknown) => Error | null;
+  /**
+   * Whether wording-driven file turns may narrow the tools, switch thinking off
+   * and cap the reply. On by default: small local models need it. Off for a
+   * large hosted model, which only loses its judgment to it.
+   */
+  fileTurnModes?: boolean;
   model: string;
   /** Append `stream_options:{include_usage:true}` to chat requests (ds4 opt-in). */
   includeUsageInStream?: boolean;
@@ -1905,6 +1934,22 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     return this.deps.wire ?? LLAMA_SERVER_WIRE_PROFILE;
   }
 
+  /** What this turn's requests were billed for; null on a server that does not bill. */
+  private billed: BilledUsage | null = null;
+
+  /** The body as it leaves: shaped for the model, then filtered by the wire profile. */
+  private wireBody(body: Record<string, unknown>): string {
+    const prepared = this.deps.prepareBody ? this.deps.prepareBody(body) : body;
+    return JSON.stringify(applyWireProfileBodyFilter(withWireMessages(prepared), this.wire));
+  }
+
+  /** One turn's usage: every billed request, or the last one's on a local engine. */
+  private turnUsage(last: BuildTurnUsageOpts): TurnUsage {
+    const totals = this.billed?.totals();
+    this.billed?.markReported();
+    return buildTurnUsage(totals ? { ...last, ...totals } : last);
+  }
+
   /** Whether past reasoning goes back to the engine: its own choice (ds4) or the model's. */
   private get replaysReasoning(): boolean {
     return this.deps.replayReasoningContent === true || replaysReasoning(this.deps.tuning);
@@ -2075,6 +2120,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     for (const m of this.messages) {
       if (typeof m.content === 'string') total += m.content.length;
       total += m.reasoning_content?.length ?? 0;
+      total += reasoningDetailsChars(m.reasoning_details);
       total += (m.attachments?.length ?? 0) * 8192;
       if (m.tool_calls) {
         for (const tc of m.tool_calls)
@@ -2211,7 +2257,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       const res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
+        body: this.wireBody(body),
         signal: requestSignal,
       });
       if (!res.ok) {
@@ -2260,10 +2306,24 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // the same rationale.
     return runOnLiveProvider(this.deps.provider, opts, async (lease) => {
       this.beginTrace(opts?.trace);
+      const billed = this.wire.billedUsage ? new BilledUsage() : null;
+      this.billed = billed;
+      const startedAt = Date.now();
       try {
         return await this.sendAndWaitInner(prompt, opts, lease);
       } finally {
         this.activeTrace = null;
+        // A turn that failed or was stopped still paid for the rounds it ran.
+        if (billed?.unreported) {
+          this.emitUsage(
+            this.turnUsage({
+              model: this.deps.model,
+              inputTokens: 0,
+              outputTokens: 0,
+              durationMs: Date.now() - startedAt,
+            }),
+          );
+        }
       }
     });
   }
@@ -2585,7 +2645,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     const maxToolRounds = toolRoundLimit(opts?.maxToolRounds);
     // The wording-driven file-turn modes below end the turn once a write
     // lands; an unattended run has no one to take it from there.
-    const fileTurnModes = opts?.unattended !== true;
+    const fileTurnModes = opts?.unattended !== true && this.deps.fileTurnModes !== false;
     const turnTimeoutError = () =>
       new Error(
         `[llama-cpp] timed out after ${Math.round(totalTimeoutMs / 1000)}s${budget.describeSuspension()}`,
@@ -4226,7 +4286,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
+            body: this.wireBody(body),
             signal: ctrl.signal,
           });
           responseStarted = true;
@@ -4491,6 +4551,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let iterationUsage: { prompt_tokens: number; completion_tokens: number } | null = null;
         let finishReason: string | null = null;
         let engineStreamError: string | null = null;
+        let engineStreamFailure: Error | null = null;
+        const reasoningDetails = this.wire.replayReasoningDetails
+          ? new ReasoningDetailsAccumulator()
+          : null;
         const visibleReplyTokens = visibleReplyCap !== null ? new VisibleReplyTokenCounter() : null;
         let lastPromptTokens: number | null = null;
         // Reasoning tokens at the moment this request was cut off for
@@ -4620,6 +4684,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             const streamError = llamaServerStreamErrorMessage(event);
             if (streamError !== null) {
               engineStreamError = streamError;
+              engineStreamFailure = this.deps.describeStreamError?.(event) ?? null;
               break;
             }
             const chunk = event as ChatCompletionChunk;
@@ -4628,6 +4693,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             const hasContent = Boolean(delta?.content);
             const hasToolCalls = Boolean(delta?.tool_calls && delta.tool_calls.length > 0);
             const reasoningChunk = reasoningDeltaOf(delta, this.wire);
+            reasoningDetails?.add(delta?.reasoning_details);
             const hasReasoning = reasoningChunk !== null && reasoningChunk.length > 0;
             if (visibleReplyTokens !== null) {
               const live = (chunk as { timings?: { predicted_n?: unknown; prompt_n?: unknown } })
@@ -4977,6 +5043,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 ...(cacheN !== undefined && cacheN > 0 ? { cache_n: cacheN } : {}),
               };
               lastUsage = iterationUsage;
+              this.billed?.observe(body, chunk.usage);
             }
             if (choice?.finish_reason) {
               finishReason = choice.finish_reason;
@@ -5308,6 +5375,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           heldForcedProse = '';
         }
         visibleStream.flush();
+        if (engineStreamFailure !== null) throw engineStreamFailure;
         if (degenerateRun !== null) {
           throw await this.degenerateEngineOutputError({
             kind: 'repeated-output',
@@ -5883,8 +5951,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
         }
 
-        const replayedReasoning =
-          this.replaysReasoning && stepReasoning ? { reasoning_content: stepReasoning } : {};
+        const stepReasoningDetails = reasoningDetails?.result();
+        const replayedReasoning = {
+          ...(this.replaysReasoning && stepReasoning ? { reasoning_content: stepReasoning } : {}),
+          ...(stepReasoningDetails ? { reasoning_details: stepReasoningDetails } : {}),
+        };
 
         // Preserve the exact visible bytes DS4 sampled before a tool call.
         // `foldPreToolPreamble` intentionally removes that narration from the
@@ -6044,7 +6115,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           });
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6071,7 +6142,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6765,7 +6836,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6795,7 +6866,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           fullText = terminalActionClosing;
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6864,7 +6935,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6887,7 +6958,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6914,7 +6985,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -6937,7 +7008,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
             this.emitUsage(
-              buildTurnUsage({
+              this.turnUsage({
                 model: this.deps.model,
                 inputTokens: lastUsage.prompt_tokens,
                 outputTokens: lastUsage.completion_tokens,
@@ -7451,6 +7522,8 @@ interface ChatCompletionChunk {
       reasoning_content?: string | null;
       /** The same channel under the name vLLM and others use; read only when the wire profile lists it. */
       reasoning?: string | null;
+      /** Structured reasoning; read only when the wire profile replays it. */
+      reasoning_details?: unknown;
       tool_calls?: ToolCallDelta[];
     };
     finish_reason?: string | null;
@@ -7460,6 +7533,8 @@ interface ChatCompletionChunk {
     completion_tokens: number;
     total_tokens?: number;
     prompt_tokens_details?: { cached_tokens?: number };
+    /** US dollars, on a server that prices its own requests. */
+    cost?: number;
   };
 }
 

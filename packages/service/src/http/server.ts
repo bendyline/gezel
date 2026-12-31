@@ -105,6 +105,7 @@ import { oauthClientRoutes } from './routes/oauth-clients.js';
 import { ollamaCompatRoutes } from './routes/ollama-compat.js';
 import { ollamaRoutes } from './routes/ollama.js';
 import { opencodeSetupRoutes } from './routes/opencode-setup.js';
+import { openRouterRoutes } from './routes/openrouter.js';
 import { pageCheckRoutes } from './routes/page-check.js';
 import { pageImportRoutes } from './routes/page-imports.js';
 import { pageInvokeRoutes } from './routes/page-invoke.js';
@@ -616,6 +617,7 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   // Bring-your-own OAuth apps (per-provider client id + keychain secret).
   app.route('/api/oauth-clients', oauthClientRoutes(ctx));
   app.route('/api/model-servers', modelServerRoutes(ctx));
+  app.route('/api/openrouter', openRouterRoutes(ctx));
   app.route('/api/memory', memoryRoutes(ctx));
   app.route(
     '/api/projects',

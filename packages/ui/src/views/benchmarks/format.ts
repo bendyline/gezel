@@ -17,6 +17,7 @@ export const PROVIDER_LABELS: Record<EvalProviderId, string> = {
   'anthropic-cli': 'Claude CLI',
   'codex-cli': 'Codex CLI',
   copilot: 'GitHub Copilot',
+  openrouter: 'OpenRouter',
 };
 
 export function providerLabel(provider: string | undefined): string {

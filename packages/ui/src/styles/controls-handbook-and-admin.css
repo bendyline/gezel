@@ -93,6 +93,12 @@
   text-align: left;
 }
 
+/* Stacked keys whose hints run to a sentence or more: one under the other, all
+   the same width, so the choice reads as a list and not as ragged tiles. */
+.gz-tray--column {
+  flex-direction: column;
+}
+
 /* The two lines inside a stacked key. Generic so a settings tray does not have
    to invent its own pair the way the night-shift menu did — the hint must
    never compete with the label (docs/ux.md → "Controls: keys in trays"). */

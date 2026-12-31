@@ -4,6 +4,7 @@ import {
   type ModelInfo,
   type ProviderName,
   formatModelAttribution,
+  formatModelPrice,
 } from '@bendyline/gezel';
 import type { ConfigResponse } from '@bendyline/gezel-client/node';
 import { resolveOnDeviceProvider } from '@bendyline/gezel/native';
@@ -63,6 +64,7 @@ const PROVIDER_ORDER: readonly ProviderName[] = [
   'anthropic',
   'anthropic-cli',
   'codex-cli',
+  'openrouter',
 ];
 
 /** Engine-forward labels: unlike the desktop's "This Mac" shorthand, the
@@ -96,7 +98,17 @@ export function modelProviderLabel(provider: ProviderName): string {
       return 'Remote';
     case 'openai-compatible':
       return 'Model server';
+    case 'openrouter':
+      return 'OpenRouter';
   }
+}
+
+/** What follows a model's name in the list: whether it is in use, else its price or its reasoning. */
+export function modelChoiceHint(model: ModelInfo, current: boolean): string | undefined {
+  if (current) return 'current';
+  const price = formatModelPrice(model);
+  if (price) return model.free ? 'free' : `${price} per million tokens`;
+  return model.supportsReasoning ? 'reasoning' : undefined;
 }
 
 /** Cheap availability filter matching the desktop selector. Model inventory
@@ -133,6 +145,7 @@ export function configuredModelProviders(
   if (config.hasAnthropicApiKey) providers.push('anthropic');
   if (config.anthropicCliStatus?.installed) providers.push('anthropic-cli');
   if (config.codexCliStatus?.installed) providers.push('codex-cli');
+  if (config.hasOpenrouterApiKey) providers.push('openrouter');
 
   return providers.sort((a, b) => PROVIDER_ORDER.indexOf(a) - PROVIDER_ORDER.indexOf(b));
 }

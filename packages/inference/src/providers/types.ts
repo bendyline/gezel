@@ -668,6 +668,16 @@ export interface ModelInfo {
   structuredOutput?: boolean;
   /** Short human-friendly size hint (Ollama's `details.parameter_size`). */
   parameterSize?: string;
+  /** Whether the model reads pictures itself. Absent where the provider does not say. */
+  supportsImages?: boolean;
+  /** Price in US dollars per million tokens, where the provider publishes a fixed one. */
+  pricing?: { inputPerMillion: number; outputPerMillion: number };
+  /** Costs nothing on this provider. Its own request limits still apply. */
+  free?: boolean;
+  /** One Gezel suggests; pickers list these first. */
+  recommended?: boolean;
+  /** The day the provider stops serving the model (YYYY-MM-DD), when it has said so. */
+  retiresAt?: string;
 }
 
 import type { ProviderQueue } from './queue.js';

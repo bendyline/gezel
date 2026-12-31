@@ -7,7 +7,7 @@ summary: Cloud or local, big or small — how gezel matches models to work.
 
 # Models, tiers, and what runs on this device
 
-Gezel doesn't come with its own AI — it puts *your* choice of AI to work. That can be a cloud provider (OpenAI, Anthropic, GitHub Copilot) or a model running locally on your own machine. With a local model, your data never leaves the room.
+Gezel doesn't come with its own AI — it puts *your* choice of AI to work. That can be a cloud provider (OpenAI, Anthropic, GitHub Copilot, OpenRouter) or a model running locally on your own machine. With a local model, your data never leaves the room.
 
 ## Tiers: matching the model to the job
 

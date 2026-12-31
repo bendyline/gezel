@@ -29,6 +29,7 @@ describe('CHAT_PROVIDERS allowlist', () => {
         'llama-cpp',
         'mlx',
         'openai',
+        'openrouter',
       ].sort(),
     );
   });
@@ -58,6 +59,7 @@ describe('categorizeProvider', () => {
     expect(categorizeProvider('copilot')).toBe('cloud-sdk');
     expect(categorizeProvider('openai')).toBe('cloud-sdk');
     expect(categorizeProvider('anthropic')).toBe('cloud-sdk');
+    expect(categorizeProvider('openrouter')).toBe('cloud-sdk');
   });
 });
 
