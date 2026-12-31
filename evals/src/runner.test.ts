@@ -76,6 +76,7 @@ import {
   usesDeliverableAnchoredCeiling,
   workspacePathSignature,
 } from './runner.ts';
+import type { EvalContext, EvalScenario } from './types.ts';
 
 /** Physical memory the runner sees; undefined reads the real machine. */
 const hostRam = vi.hoisted(() => ({ bytes: undefined as number | undefined }));
@@ -83,7 +84,6 @@ vi.mock('node:os', async (importOriginal) => {
   const os = await importOriginal<typeof import('node:os')>();
   return { ...os, totalmem: () => hostRam.bytes ?? os.totalmem() };
 });
-import type { EvalContext, EvalScenario } from './types.ts';
 
 function terminalHandoffTestClient(): GezelClient {
   return {
