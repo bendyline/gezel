@@ -2,6 +2,25 @@ import type { ChatEvent, ChatEventEnvelope } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
 import { ChatEventBus } from './events.js';
 
+describe('ChatEventBus — publishToTimelines', () => {
+  it('reaches the timelines and leaves the session stream and its replay alone', () => {
+    const bus = new ChatEventBus();
+    const scope = { sessionId: 's1', gezelId: 'ada', projectId: 'eliza' };
+    const session: string[] = [];
+    const timelines: string[] = [];
+    bus.subscribe('s1', (event) => session.push(event.type));
+    bus.subscribeProject('eliza', ({ event }) => timelines.push(`project ${event.type}`));
+    bus.subscribeGezel('ada', ({ event }) => timelines.push(`gezel ${event.type}`));
+    bus.subscribeAll(({ event }) => timelines.push(`all ${event.type}`));
+    bus.publishToTimelines(scope, { type: 'done' });
+    expect(session).toEqual([]);
+    expect(timelines).toEqual(['project done', 'gezel done', 'all done']);
+    const late: string[] = [];
+    bus.subscribeProject('eliza', ({ event }) => late.push(event.type));
+    expect(late).toEqual([]);
+  });
+});
+
 describe('ChatEventBus — mid-stream replay on subscribeProject', () => {
   it('replays in-flight session history to a project subscriber that joins late', async () => {
     // The user-facing scenario this protects: a user is watching

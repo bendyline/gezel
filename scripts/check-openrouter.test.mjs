@@ -24,7 +24,9 @@ const MODELS = [
   thinker('anthropic/claude-dear', '0.00005'),
   thinker('anthropic/claude-cheap', '0.000005'),
   thinker('google/gemini-x', '0.000001'),
-  thinker('openai/gpt-x', '0.000001'),
+  thinker('anthropic/claude-cheap:batch', '0.0000025'),
+  thinker('openai/gpt-6-x', '0.000001'),
+  thinker('openai/gpt-oss-20b', '0.0000001'),
   thinker('qwen/x:free', '0'),
   { ...thinker('qwen/no-tools', '0.000001'), supported_parameters: ['reasoning'] },
 ];
@@ -50,7 +52,11 @@ function fakeFetch(calls, over = {}) {
       return Response.json({ id: 'gen-i', data: [{ b64_json: 'AA==' }], usage: { cost: 0.03 } });
     }
     const headers = { 'x-generation-id': 'gen-a', 'content-type': 'audio/pcm' };
-    if (name === '/audio/speech') return new Response(Buffer.alloc(48_000), { headers });
+    if (name === '/audio/speech') {
+      return body.voice
+        ? new Response(Buffer.alloc(48_000), { headers })
+        : new Response('voice is required', { status: 400 });
+    }
     if (name === '/audio/transcriptions') {
       return Response.json({ text: 'The quick brown fox.' }, { headers });
     }
@@ -128,6 +134,14 @@ test('stops at once when the key is refused', async () => {
 test('picks the cheapest model of a family that can do the check', () => {
   assert.equal(cheapestThinker(MODELS, /^anthropic\/claude/), 'anthropic/claude-cheap');
   assert.equal(cheapestThinker(MODELS, /^qwen\//), undefined);
+});
+
+test('checks a GPT that OpenAI runs, not its open weights', async () => {
+  const calls = [];
+  await runChecks({ key: KEY, Accumulator, image: false, fetchImpl: fakeFetch(calls), waitMs: 0 });
+  const asked = new Set(calls.map((call) => call.body?.model).filter(Boolean));
+  assert.ok(asked.has('openai/gpt-6-x'));
+  assert.ok(!asked.has('openai/gpt-oss-20b'));
 });
 
 test('removes the key and the account from what it saves', () => {

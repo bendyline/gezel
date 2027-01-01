@@ -7,14 +7,19 @@ import type {
 import { formatUsd } from '@bendyline/gezel';
 import type { ConfigResponse, ProviderUsage } from '@bendyline/gezel-client';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { EffortPicker, ModelPicker, forgetProviderModels } from '../components/ModelPicker.js';
 import { SettingCheck, SettingField, SettingsSection } from '../components/SettingsSection.js';
 import { OAuthCancelledError } from '../components/connector-link.js';
 import {
+  SIGN_IN_MINUTES,
   SUGGESTED_LIMIT_USD,
+  beginOpenRouterSignIn,
   canReturnFromBrowser,
-  signInWithOpenRouter,
+  cancelOpenRouterSignIn,
+  openRouterSignInUnderWay,
+  useOpenRouterSignIn,
 } from '../components/openrouter-sign-in.js';
 import { onRadioKeyDown } from '../primitives/radio-keyboard.js';
 import { ProviderUsagePanel } from './ProviderUsagePanel.js';
@@ -23,7 +28,7 @@ const START_CHOICES: ReadonlyArray<{ id: OpenRouterStart; label: string; hint: s
   {
     id: 'free',
     label: 'Start free',
-    hint: 'Free models only: 20 requests a minute and 50 a day, or 1,000 a day once you have bought about $10 of credit. Some free models may train on what you send.',
+    hint: 'Free models only: 20 requests a minute and 50 a day, or 1,000 a day once you have bought about $10 of credit. Companies that train on what you send are skipped.',
   },
   {
     id: 'credits',
@@ -93,7 +98,7 @@ export function OpenRouterSettings({
     api
       .getOpenRouterStatus(fresh ? { fresh: true } : undefined)
       .then(setStatus)
-      .catch((err) => setProblem((err as Error).message));
+      .catch((err) => setProblem(apiErrorMessage(err)));
   }, []);
   useEffect(() => load(), [load]);
 
@@ -104,7 +109,7 @@ export function OpenRouterSettings({
     try {
       await work();
     } catch (err) {
-      if (!(err instanceof OAuthCancelledError)) setProblem((err as Error).message);
+      if (!(err instanceof OAuthCancelledError)) setProblem(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -164,7 +169,13 @@ export function OpenRouterSettings({
         title="OpenRouter"
         hint="One account for hundreds of AI models, some of them free. What you send goes to OpenRouter and to the company running the model you pick."
       >
-        <SignIn busy={busy} run={run} keysUrl={status.links.keys} onSignedIn={accountChanged} />
+        <SignIn
+          busy={busy}
+          run={run}
+          keysUrl={status.links.keys}
+          onSignedIn={accountChanged}
+          onProblem={setProblem}
+        />
         {messages}
       </SettingsSection>
     );
@@ -385,35 +396,52 @@ function SignIn({
   run,
   keysUrl,
   onSignedIn,
+  onProblem,
 }: {
   busy: boolean;
   run: (work: () => Promise<void>) => Promise<void>;
   keysUrl: string;
   onSignedIn: (status: OpenRouterStatus) => void;
+  onProblem: (problem: string | null) => void;
 }) {
-  const [waiting, setWaiting] = useState(false);
+  const attempt = useOpenRouterSignIn();
+  const [canceled, setCanceled] = useState(false);
   const [codeStep, setCodeStep] = useState<{ signInId: string; url: string } | null>(null);
   const [code, setCode] = useState('');
   const [apiKey, setApiKey] = useState('');
-  const attempt = useRef<AbortController | null>(null);
-  useEffect(() => () => attempt.current?.abort(), []);
 
-  const signIn = () =>
-    run(async () => {
-      if (!canReturnFromBrowser()) {
-        const started = await api.startOpenRouterSignIn({ limitUsd: SUGGESTED_LIMIT_USD });
-        setCodeStep({ signInId: started.signInId, url: started.authorizeUrl });
-        return;
-      }
-      const controller = new AbortController();
-      attempt.current = controller;
-      setWaiting(true);
-      try {
-        onSignedIn(await signInWithOpenRouter(controller.signal));
-      } finally {
-        setWaiting(false);
-      }
+  // A sign-in outlasts many renders, and its end is reported once.
+  const latest = useRef({ onSignedIn, onProblem });
+  useEffect(() => {
+    latest.current = { onSignedIn, onProblem };
+  }, [onSignedIn, onProblem]);
+  // Not `run`: a key can still be pasted while the browser is open.
+  const follow = useCallback((signIn: Promise<OpenRouterStatus>) => {
+    signIn.then(
+      (status) => latest.current.onSignedIn(status),
+      (err) => {
+        if (!(err instanceof OAuthCancelledError)) latest.current.onProblem(apiErrorMessage(err));
+      },
+    );
+  }, []);
+  // The person left this screen during a sign-in and came back to it.
+  useEffect(() => {
+    const underWay = openRouterSignInUnderWay();
+    if (underWay) follow(underWay);
+  }, [follow]);
+
+  const signIn = () => {
+    setCanceled(false);
+    if (canReturnFromBrowser()) {
+      onProblem(null);
+      follow(beginOpenRouterSignIn());
+      return;
+    }
+    void run(async () => {
+      const started = await api.startOpenRouterSignIn({ limitUsd: SUGGESTED_LIMIT_USD });
+      setCodeStep({ signInId: started.signInId, url: started.authorizeUrl });
     });
+  };
 
   return (
     <>
@@ -453,25 +481,61 @@ function SignIn({
                 <button type="submit" disabled={busy || !code.trim()}>
                   Finish signing in
                 </button>
-              </form>
-            </li>
-          </ol>
-        ) : (
-          <div className="gz-setting-row">
-            <button type="button" className="primary" disabled={busy} onClick={() => void signIn()}>
-              Sign in with OpenRouter
-            </button>
-            {waiting && (
-              <>
-                <output className="gz-setting-hint">Finish signing in in your browser.</output>
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => attempt.current?.abort()}
+                  disabled={busy}
+                  onClick={() => {
+                    setCodeStep(null);
+                    setCode('');
+                    onProblem(null);
+                  }}
                 >
                   Cancel
                 </button>
-              </>
+              </form>
+            </li>
+          </ol>
+        ) : attempt ? (
+          <>
+            <output className="gz-setting-hint">
+              {attempt.returnsTo ? (
+                <>
+                  Finish on OpenRouter’s page in your browser. OpenRouter then connects back to
+                  Gezel on this computer, at <strong>{attempt.returnsTo}</strong>. Gezel waits{' '}
+                  {SIGN_IN_MINUTES} minutes.
+                </>
+              ) : (
+                'Opening OpenRouter’s page in your browser.'
+              )}
+            </output>
+            <div className="gz-setting-row">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  cancelOpenRouterSignIn();
+                  setCanceled(true);
+                }}
+              >
+                Cancel sign-in
+              </button>
+              {attempt.page && (
+                <span className="gz-setting-hint">
+                  <ExternalLink href={attempt.page}>Open the page again</ExternalLink>
+                </span>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="gz-setting-row">
+            <button type="button" className="primary" disabled={busy} onClick={signIn}>
+              Sign in with OpenRouter
+            </button>
+            {canceled && (
+              <output className="gz-setting-hint">
+                Sign-in canceled. Close that OpenRouter page: it can’t reach Gezel anymore.
+              </output>
             )}
           </div>
         )}
@@ -490,7 +554,11 @@ function SignIn({
           className="gz-setting-row"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(async () => onSignedIn(await api.saveOpenRouterKey(apiKey.trim())));
+            void run(async () => {
+              const saved = await api.saveOpenRouterKey(apiKey.trim());
+              cancelOpenRouterSignIn();
+              onSignedIn(saved);
+            });
           }}
         >
           <input

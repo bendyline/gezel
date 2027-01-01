@@ -13,7 +13,6 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync } from 'node:fs';
 import { realpath, rename, rm, stat } from 'node:fs/promises';
-import type { RequestListener } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -75,7 +74,7 @@ import { mainProcessIssueUrl } from './main-process-errors.js';
 import { publishExportedBundle, verifyUnlessSkipped } from './model-bundle-export.js';
 import { findGezmodelArguments } from './model-bundle-files.js';
 import { ELECTRON_NODE_VERSION, NODE_VERSION } from './node-version.js';
-import { type LoopbackListener, listenOnLoopback } from './oauth-loopback.js';
+import { type OAuthListenOptions, OAuthReturns } from './oauth-returns.js';
 import {
   createOfficeVerifyScheduler,
   registerOfficeIntegrationIpc,
@@ -1994,152 +1993,27 @@ appIpc.handle(
   },
 );
 
-// ── Mailbox OAuth: loopback redirect capture ─────────────────────────────
-// The desktop half of the cloud-mail OAuth flow. `mail:oauth-listen` stands up
-// an ephemeral loopback listener and returns its redirect URI; the renderer
-// hands that to the service's /mail/oauth/start to build the consent URL, then
-// calls `mail:oauth-await`, which opens the browser and resolves the captured
-// `code`/`state`. The listener is torn down as soon as the redirect lands (or
-// after a timeout) so no port lingers. Signing in to OpenRouter uses it too.
-const oauthSessions = new Map<
-  string,
-  {
-    listener: LoopbackListener;
-    done: Promise<{ code: string; state: string }>;
-    settle: (v: { code?: string; state?: string; error?: string }) => void;
-  }
->();
+// ── Browser sign-ins that come back to this computer ─────────────────────
+// Mail, connectors and OpenRouter. `mail:oauth-listen` opens a listener and
+// returns its address, which the renderer gives the service to build the sign-in
+// URL. `mail:oauth-await` opens that in the browser and resolves with the code.
+// A provider that refuses before its consent screen never comes back, which is
+// what `mail:oauth-cancel` is for.
+const oauthReturns = new OAuthReturns({
+  isSafe: isSafeExternalUrl,
+  open: (url) => shell.openExternal(url),
+});
 
-appIpc.handle(
-  'mail:oauth-listen',
-  async (
-    _event,
-    opts?: { port?: number; localhost?: boolean } | null,
-  ): Promise<{ requestId: string; redirectUri: string }> => {
-    // Providers that match redirect URIs exactly (X, Meta) need the same port
-    // every time; the connector manifest declares it and the renderer passes
-    // it through. Absent, the OS picks an ephemeral port (RFC 8252 loopback —
-    // Google/Microsoft accept any).
-    const requestedPort = opts?.port;
-    if (
-      requestedPort !== undefined &&
-      (!Number.isInteger(requestedPort) || requestedPort < 1024 || requestedPort > 65535)
-    ) {
-      throw new Error('OAuth redirect port must be an integer between 1024 and 65535.');
-    }
-    const requestId = randomUUID();
-    let settle!: (v: { code?: string; state?: string; error?: string }) => void;
-    const done = new Promise<{ code: string; state: string }>((resolve, reject) => {
-      settle = (v) => {
-        if (v.code) resolve({ code: v.code, state: v.state ?? '' });
-        else reject(new Error(v.error ?? 'authorization failed'));
-      };
-    });
-    const onRequest: RequestListener = (req, res) => {
-      let u: URL;
-      try {
-        u = new URL(req.url ?? '/', 'http://127.0.0.1');
-      } catch {
-        res.statusCode = 400;
-        res.end('bad request');
-        return;
-      }
-      if (u.pathname !== '/callback') {
-        res.statusCode = 404;
-        res.end('not found');
-        return;
-      }
-      const error = u.searchParams.get('error');
-      const code = u.searchParams.get('code');
-      // Every connector type links through this listener, and the binding is
-      // only created after Gezel exchanges the code — so the page reports what
-      // actually happened here, not "connected".
-      const [heading, detail] = error
-        ? ['Sign-in was not completed', 'Return to Gezel to try again.']
-        : code
-          ? ['Sign-in received', 'You can close this tab and return to Gezel to finish connecting.']
-          : ['Something went wrong', 'The sign-in page returned without an authorization code.'];
-      res.statusCode = 200;
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(
-        `<!doctype html><meta charset="utf-8"><title>Gezel</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h2>${heading}</h2><p>${detail}</p></body>`,
-      );
-      const state = u.searchParams.get('state') ?? '';
-      if (error) settle({ error });
-      else if (code) settle({ code, state });
-      else settle({ error: 'no authorization code in redirect' });
-    };
-    if (requestedPort !== undefined) {
-      // A previous abandoned flow (start failed, user closed the consent tab)
-      // may still hold this exact port until its reap timer fires. It's our
-      // own listener — reclaim it rather than failing the retry.
-      for (const [staleId, stale] of oauthSessions) {
-        if (stale.listener.port === requestedPort) {
-          oauthSessions.delete(staleId);
-          // Await the close so the re-listen below can't race the handle
-          // release.
-          await stale.listener.close();
-        }
-      }
-    }
-    const listener = await listenOnLoopback(onRequest, {
-      ...(requestedPort !== undefined ? { port: requestedPort } : {}),
-      ...(opts?.localhost ? { host: 'localhost' as const } : {}),
-    }).catch((err: NodeJS.ErrnoException) => {
-      throw err.code === 'EADDRINUSE' && requestedPort !== undefined
-        ? new Error(
-            `port ${requestedPort} is in use by another app — close it and retry, or wait a moment`,
-          )
-        : err;
-    });
-    oauthSessions.set(requestId, { listener, done, settle });
-    // Safety net: reclaim the port if the renderer abandons the flow.
-    const reap = setTimeout(() => {
-      if (oauthSessions.delete(requestId)) void listener.close();
-    }, 10 * 60_000);
-    reap.unref?.();
-    return { requestId, redirectUri: listener.redirectUri };
-  },
+appIpc.handle('mail:oauth-listen', (_event, opts?: OAuthListenOptions | null) =>
+  oauthReturns.listen(opts ?? {}),
 );
 
-appIpc.handle(
-  'mail:oauth-await',
-  async (
-    _event,
-    args: { requestId: string; authUrl: string },
-  ): Promise<{ code: string; state: string } | { error: string }> => {
-    const session = oauthSessions.get(args.requestId);
-    if (!session) return { error: 'oauth session not found (it may have expired)' };
-    try {
-      if (!isSafeExternalUrl(args.authUrl)) {
-        return { error: 'refusing to open an unsafe authorization URL' };
-      }
-      await shell.openExternal(args.authUrl);
-      const timeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('timed out waiting for authorization')), 5 * 60_000),
-      );
-      return await Promise.race([session.done, timeout]);
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : String(err) };
-    } finally {
-      oauthSessions.delete(args.requestId);
-      void session.listener.close();
-    }
-  },
+appIpc.handle('mail:oauth-await', (_event, args: { requestId: string; authUrl: string }) =>
+  oauthReturns.wait(args.requestId, args.authUrl),
 );
 
-// A provider that refuses before its consent screen (an app in testing that
-// does not list the account, a blocked organization) never redirects back,
-// so without this the renderer would wait out the whole timeout.
 appIpc.handle('mail:oauth-cancel', (_event, args: { requestId: string }): { ok: true } => {
-  const session = oauthSessions.get(args?.requestId);
-  if (session) {
-    oauthSessions.delete(args.requestId);
-    // Nothing awaits `done` when the cancel lands before `mail:oauth-await`.
-    session.done.catch(() => {});
-    session.settle({ error: 'cancelled' });
-    void session.listener.close();
-  }
+  oauthReturns.cancel(args?.requestId);
   return { ok: true };
 });
 

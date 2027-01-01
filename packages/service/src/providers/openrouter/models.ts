@@ -34,6 +34,14 @@ export const RECOMMENDED_FREE_MODELS: readonly string[] = [
   OPENROUTER_FREE_ROUTER,
 ];
 
+/**
+ * Free models served only by companies that train on what they receive, so
+ * they refuse everyone who has not allowed that (checked 2027-01-01).
+ */
+const NEEDS_TRAINING_ALLOWED: ReadonlySet<string> = new Set([
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+]);
+
 export interface OpenRouterModel {
   id: string;
   name: string;
@@ -129,10 +137,12 @@ export function isFreeOpenRouterModel(modelId: string | undefined): boolean {
 export function defaultOpenRouterModel(
   start: 'free' | 'credits' | undefined,
   models: ReadonlyMap<string, OpenRouterModel>,
+  mayTrain = false,
 ): string {
   const wanted = start === 'free' ? RECOMMENDED_FREE_MODELS : RECOMMENDED_PAID_MODELS;
   return (
-    wanted.find((id) => models.has(id)) ?? (start === 'free' ? OPENROUTER_FREE_ROUTER : wanted[0]!)
+    wanted.find((id) => models.has(id) && (mayTrain || !NEEDS_TRAINING_ALLOWED.has(id))) ??
+    (start === 'free' ? OPENROUTER_FREE_ROUTER : wanted[0]!)
   );
 }
 

@@ -109,6 +109,8 @@ if (appDocument) {
     // `opts.port` pins the listener to a fixed port for providers that match
     // redirect URIs exactly (X, Meta); omitted, the OS picks an ephemeral one.
     // `opts.localhost` spells the address `localhost`, for OpenRouter.
+    // `opts.only` names the sign-in, so a second one ends the first, and
+    // `opts.waitMs` is how long the port stays open.
     mailOAuthListen: (opts) => ipcRenderer.invoke('mail:oauth-listen', opts ?? null),
     mailOAuthAwait: (requestId, authUrl) =>
       ipcRenderer.invoke('mail:oauth-await', { requestId, authUrl }),

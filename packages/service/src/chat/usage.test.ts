@@ -26,6 +26,21 @@ describe('medianOf', () => {
   });
 });
 
+describe('UsageTracker late costs', () => {
+  it('counts what a stopped reply cost without counting another turn', () => {
+    const t = new UsageTracker();
+    t.recordTurn('openrouter', turn({ cost: 0.02 }));
+    const at = new Date().toISOString();
+    t.recordTurn('openrouter', turn({ cost: 0.01, at, lateFor: at }));
+    expect(t.summary().providers.openrouter).toMatchObject({
+      todayTurns: 1,
+      totalTurns: 1,
+      totalTokensIn: 200,
+      todayCost: 0.03,
+    });
+  });
+});
+
 describe('UsageTracker decode-rate aggregation', () => {
   it('reports null when no turn carried a rate (the cloud-provider case)', () => {
     const t = new UsageTracker();

@@ -4,7 +4,13 @@ import { createMockApi } from '../test-utils/mockApi.js';
 
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 
-const { canReturnFromBrowser, signInWithOpenRouter } = await import('./openrouter-sign-in.js');
+const {
+  beginOpenRouterSignIn,
+  canReturnFromBrowser,
+  cancelOpenRouterSignIn,
+  openRouterSignInUnderWay,
+  signInWithOpenRouter,
+} = await import('./openrouter-sign-in.js');
 const { OAuthCancelledError } = await import('./connector-link.js');
 const { api } = await import('../api.js');
 
@@ -37,8 +43,19 @@ afterEach(() => {
 
 describe('signing in with OpenRouter', () => {
   it('comes back by the name localhost, with a suggested limit and the state it was given', async () => {
-    await expect(signInWithOpenRouter(new AbortController().signal)).resolves.toBe(connected);
-    expect(shell.mailOAuthListen).toHaveBeenCalledWith({ localhost: true });
+    const onListening = vi.fn();
+    await expect(signInWithOpenRouter(new AbortController().signal, onListening)).resolves.toBe(
+      connected,
+    );
+    expect(shell.mailOAuthListen).toHaveBeenCalledWith({
+      localhost: true,
+      only: 'openrouter',
+      waitMs: 30 * 60_000,
+    });
+    expect(onListening).toHaveBeenCalledWith({
+      returnsTo: 'localhost:51000',
+      page: 'https://openrouter.ai/auth?x=1',
+    });
     expect(api.startOpenRouterSignIn).toHaveBeenCalledWith({
       redirectUri: 'http://localhost:51000/callback',
       limitUsd: 10,
@@ -78,6 +95,37 @@ describe('signing in with OpenRouter', () => {
       'Cloud AI is off.',
     );
     expect(shell.mailOAuthCancel).toHaveBeenCalledWith('r1');
+  });
+
+  it('says so when the person took too long', async () => {
+    shell.mailOAuthAwait.mockResolvedValue({ error: 'timed out waiting for authorization' });
+    await expect(signInWithOpenRouter(new AbortController().signal)).rejects.toThrow(
+      /not finished within 30 minutes/,
+    );
+  });
+
+  it('has one sign-in at a time, and lets go of it at once when canceled', async () => {
+    let answer: (value: { error: string }) => void = () => {};
+    shell.mailOAuthAwait.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const first = beginOpenRouterSignIn();
+    expect(beginOpenRouterSignIn()).toBe(first);
+    expect(openRouterSignInUnderWay()).toBe(first);
+    await vi.waitFor(() => expect(shell.mailOAuthAwait).toHaveBeenCalledTimes(1));
+    expect(shell.mailOAuthListen).toHaveBeenCalledTimes(1);
+
+    cancelOpenRouterSignIn();
+    expect(openRouterSignInUnderWay()).toBeUndefined();
+    expect(shell.mailOAuthCancel).toHaveBeenCalledWith('r1');
+    const second = beginOpenRouterSignIn();
+    answer({ error: 'cancelled' });
+    await expect(first).rejects.toBeInstanceOf(OAuthCancelledError);
+    await expect(second).resolves.toBe(connected);
+    expect(openRouterSignInUnderWay()).toBeUndefined();
   });
 
   it('needs the desktop app to come back from the browser', () => {

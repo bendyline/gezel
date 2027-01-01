@@ -18,8 +18,12 @@ import type { OpenRouterAccount } from './account.js';
 import { OPENROUTER_API_ROOT, OPENROUTER_ORIGIN, openRouterAttribution } from './attribution.js';
 import { OpenRouterRequestError, parseOpenRouterErrorBody } from './errors.js';
 
-/** OpenRouter's own limit on how long a code can wait. */
-const SIGN_IN_TTL_MS = 10 * 60_000;
+/**
+ * How long a person has on OpenRouter's page. Making an account and adding
+ * credit takes a while, and the app listens for the same 30 minutes. The code
+ * comes at the end and has OpenRouter's own limit of ten minutes.
+ */
+const SIGN_IN_TTL_MS = 30 * 60_000;
 const MAX_PENDING = 8;
 const EXCHANGE_TIMEOUT_MS = 30_000;
 

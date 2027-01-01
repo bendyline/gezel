@@ -41,6 +41,7 @@ const APP_HEADERS = {
 /** Stop before a mistake costs more than a coffee. */
 const CEILING_USD = 0.5;
 const SPEECH_MODEL = 'hexgrad/kokoro-82m';
+const SPEECH_VOICE = 'af_alloy';
 const TRANSCRIPTION_MODEL = 'openai/whisper-large-v3-turbo';
 const IMAGE_MODEL = 'google/gemini-nano-banana-2.1';
 const SENTENCE = 'The quick brown fox jumps over the lazy dog.';
@@ -63,7 +64,7 @@ const TOOL = {
 const FAMILIES = [
   { name: 'Claude', match: /^anthropic\/claude/ },
   { name: 'Gemini', match: /^google\/gemini/ },
-  { name: 'GPT', match: /^openai\/gpt/ },
+  { name: 'GPT', match: /^openai\/gpt-\d/ },
   { name: 'an open model', match: /^(qwen|z-ai|deepseek)\// },
 ];
 
@@ -74,7 +75,7 @@ export function cheapestThinker(models, match) {
     .filter(
       (model) =>
         match.test(model.id) &&
-        !model.id.endsWith(':free') &&
+        !/:(free|batch)$/.test(model.id) &&
         ['tools', 'reasoning'].every((field) => model.supported_parameters?.includes(field)) &&
         price(model) > 0,
     )
@@ -280,6 +281,7 @@ export async function runChecks({
   const speech = await ask('/audio/speech', {
     model: SPEECH_MODEL,
     input: SENTENCE,
+    voice: SPEECH_VOICE,
     response_format: 'pcm',
   });
   if (!speech.ok) {
@@ -397,7 +399,9 @@ async function main() {
     image: !args.includes('--no-image'),
   });
   writeFileSync(join(out, 'findings.json'), `${JSON.stringify(findings, null, 2)}\n`);
-  console.log(`\nThis cost $${costUsd.toFixed(4)}. The replies are in ${out}, without the key.`);
+  console.log(
+    `\nOpenRouter has counted $${costUsd.toFixed(4)} so far. The replies are in ${out}, without the key.`,
+  );
   if (args.includes('--sign-in')) {
     console.log(`Delete the key named "Gezel integration check" at ${ORIGIN}/settings/keys.`);
   }

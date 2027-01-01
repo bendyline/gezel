@@ -662,17 +662,10 @@
   background: var(--compose-frame-bg);
   transition: border-color 140ms ease-out;
   position: relative;
-  /* The content inset, owned here so both modes get it from the same place.
-   * It used to be spelled twice — as terminal's `padding-left` and as the
-   * chat "To:" line's side margin — which is why the two modes' top bands
-   * started at different x.
-   *
-   * It has to be on BOTH sides. Children paint over their parent's border, so
-   * a square-cornered opaque band running to the frame's inner edge covers the
-   * rounded corner there: with the inset on the left only, the frame read as
-   * rounded on the left and square on the right. 4px clears a 6px arc (at 1px
-   * down from the top the curve has only eaten 2.7px of the edge). */
-  padding-inline: 0.25rem;
+  /* No inset: in both modes the bands run to the frame's inner edge. Children
+   * paint over their parent's border, so the top and bottom bands carry this
+   * curve, or a square band would cover the rounded corner. */
+  --compose-corner: calc(var(--radius-md) - 1px);
   /* Chat mode is intentionally floorless: the composer sizes to its
    * content (TO row + thread picker + toolbar + Squisq editor) so the
    * timeline above claims ALL remaining height. A fixed floor here used
@@ -716,7 +709,7 @@
   padding: 0 var(--chat-composer-action-inset) 0 0.4rem;
   border: 0;
   border-bottom: 1px solid var(--compose-band-rule);
-  border-radius: 0;
+  border-radius: var(--compose-corner) var(--compose-corner) 0 0;
   /* `!important` because the light-theme sage wash on `.terminal-composer-
    * toolbar` further down matches this selector's specificity and wins on
    * source order. That wash is for the standalone terminal surface; in the
@@ -868,10 +861,9 @@
   flex: 0 0 auto;
 }
 
-/* The recipient picker's `margin-left: auto` already pushes the tail of the
- * "To:" row right, and the tabs follow it. Without a picker there is nothing
- * to do that, so the tabs claim the free space themselves. */
-.chat-composer-to:not(:has(.chat-composer-recipient-trigger)) .compose-mode-tabs {
+/* The expand key pushes the tail of the "To:" row right, and the tabs follow
+ * it. Without that key the tabs claim the free space themselves. */
+.chat-composer-to:not(:has(.chat-composer-expand-btn)) .compose-mode-tabs {
   margin-left: auto;
 }
 

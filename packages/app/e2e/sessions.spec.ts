@@ -47,15 +47,6 @@ test.afterEach(async () => {
   await rm(gezelHome, { recursive: true, force: true }).catch(() => {});
 });
 
-/** The thread picker waits under the composer's "Conversation history" disclosure. */
-async function openThreadPicker(page: Page): Promise<void> {
-  const picker = page.locator('.gezel-chat-session-select').first();
-  if (!(await picker.isVisible())) {
-    await page.getByText('Conversation history', { exact: true }).first().click();
-  }
-  await picker.click();
-}
-
 async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [appRoot],
@@ -155,7 +146,7 @@ test('sessions — send a message, it persists, shows up after restart', async (
       // in the picker rather than selected. The service compacts the starter
       // into a deterministic thread title instead of retaining the raw
       // prompt, so use that shared algorithm for the integration check.
-      await openThreadPicker(page);
+      await page.locator('.gezel-chat-session-select').first().click();
       await expect(
         page
           .locator('.gezel-chat-session-menu')
@@ -193,7 +184,7 @@ test("sessions — the picker's New thread row starts a fresh thread", async () 
     // prove nothing, even if the picker opened successfully.
     const threadTitle = deriveThreadTitle(prompt);
     const sessionTrigger = page.locator('.gezel-chat-session-select').first();
-    await openThreadPicker(page);
+    await sessionTrigger.click();
     await page
       .locator('.gezel-chat-session-menu')
       .getByText(threadTitle, { exact: true })

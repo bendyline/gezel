@@ -292,6 +292,18 @@ describe('tryParseContextOverflow across servers', () => {
     expect(tryParseContextOverflow(topLevel)).toEqual({ promptTokens: 9001, nCtx: 8192 });
   });
 
+  it("reads OpenRouter's estimate of the prompt", () => {
+    const body = JSON.stringify({
+      error: {
+        message:
+          "This endpoint's maximum context length is 16384 tokens. However, you requested about 44298 tokens (44240 of text input, 38 of tool input, 20 in the output). Please reduce the length of the input, or use the context-compression plugin to compress your prompt automatically.",
+        code: 400,
+        metadata: { provider_name: null },
+      },
+    });
+    expect(tryParseContextOverflow(body)).toEqual({ promptTokens: 44298, nCtx: 16384 });
+  });
+
   it('ignores errors that are not about context size', () => {
     const key = JSON.stringify({
       error: { message: 'Invalid API key provided.', code: 'invalid_api_key' },

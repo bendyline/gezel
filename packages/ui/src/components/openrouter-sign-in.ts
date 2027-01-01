@@ -1,4 +1,5 @@
 import type { OpenRouterStatus } from '@bendyline/gezel';
+import { useSyncExternalStore } from 'react';
 import { api } from '../api.js';
 import { OAuthCancelledError } from './connector-link.js';
 
@@ -8,6 +9,17 @@ import { OAuthCancelledError } from './connector-link.js';
  */
 export const SUGGESTED_LIMIT_USD = 10;
 
+/** How long Gezel listens for the browser. The daemon allows the same. */
+export const SIGN_IN_MINUTES = 30;
+
+/** A sign-in under way. The fields arrive once Gezel is listening. */
+export interface SignInAttempt {
+  /** Where OpenRouter sends the browser back to, such as `localhost:51234`. */
+  returnsTo?: string;
+  /** OpenRouter's page for this attempt, for a person who closed it. */
+  page?: string;
+}
+
 /** Whether this window can catch the browser coming back from OpenRouter. */
 export function canReturnFromBrowser(): boolean {
   const shell = window.__GEZEL__;
@@ -16,7 +28,10 @@ export function canReturnFromBrowser(): boolean {
 
 function inPlainWords(error: string): string {
   if (/denied/i.test(error)) return 'OpenRouter did not give Gezel access. You can try again.';
-  if (/timed out/i.test(error)) return 'The sign-in was not finished in time. You can try again.';
+  if (/timed out|expired/i.test(error)) {
+    return `Gezel stopped waiting, because the sign-in was not finished within ${SIGN_IN_MINUTES} minutes. Close that OpenRouter page and sign in again.`;
+  }
+  if (error === 'replaced') return 'A newer sign-in to OpenRouter took over from this one.';
   return error;
 }
 
@@ -25,13 +40,20 @@ function inPlainWords(error: string): string {
  * browser back to this computer with a code, which the daemon trades for a
  * key. The key itself never reaches this page.
  */
-export async function signInWithOpenRouter(signal: AbortSignal): Promise<OpenRouterStatus> {
+export async function signInWithOpenRouter(
+  signal: AbortSignal,
+  onListening?: (attempt: SignInAttempt) => void,
+): Promise<OpenRouterStatus> {
   const shell = window.__GEZEL__;
   if (!shell?.mailOAuthListen || !shell.mailOAuthAwait) {
     throw new Error('Signing in this way needs the Gezel desktop app.');
   }
   // OpenRouter accepts a return to this computer only by the name `localhost`.
-  const { requestId, redirectUri } = await shell.mailOAuthListen({ localhost: true });
+  const { requestId, redirectUri } = await shell.mailOAuthListen({
+    localhost: true,
+    only: 'openrouter',
+    waitMs: SIGN_IN_MINUTES * 60_000,
+  });
   const stopWaiting = () => void shell.mailOAuthCancel?.(requestId)?.catch(() => {});
   signal.addEventListener('abort', stopWaiting, { once: true });
   try {
@@ -44,6 +66,7 @@ export async function signInWithOpenRouter(signal: AbortSignal): Promise<OpenRou
       limitUsd: SUGGESTED_LIMIT_USD,
     });
     if (signal.aborted) throw new OAuthCancelledError();
+    onListening?.({ returnsTo: new URL(redirectUri).host, page: authorizeUrl });
     const result = await shell.mailOAuthAwait(requestId, authorizeUrl);
     if (signal.aborted) throw new OAuthCancelledError();
     if ('error' in result) throw new Error(inPlainWords(result.error));
@@ -58,4 +81,60 @@ export async function signInWithOpenRouter(signal: AbortSignal): Promise<OpenRou
   } finally {
     signal.removeEventListener('abort', stopWaiting);
   }
+}
+
+interface Running {
+  attempt: SignInAttempt;
+  controller: AbortController;
+  done: Promise<OpenRouterStatus>;
+}
+
+/**
+ * The one sign-in this window has under way. It outlives the Settings screen:
+ * each attempt listens on a port of its own, so ending one because the person
+ * looked elsewhere would leave OpenRouter's open page with nowhere to return.
+ */
+let running: Running | null = null;
+const watchers = new Set<() => void>();
+const changed = () => {
+  for (const watcher of watchers) watcher();
+};
+
+/** Start signing in, or join the sign-in already under way. */
+export function beginOpenRouterSignIn(): Promise<OpenRouterStatus> {
+  if (running) return running.done;
+  const controller = new AbortController();
+  const done = signInWithOpenRouter(controller.signal, (attempt) => {
+    if (running?.controller !== controller) return;
+    running = { ...running, attempt };
+    changed();
+  }).finally(() => {
+    if (running?.controller !== controller) return;
+    running = null;
+    changed();
+  });
+  running = { attempt: {}, controller, done };
+  changed();
+  return done;
+}
+
+/** The sign-in under way, for a screen opened after it began. */
+export const openRouterSignInUnderWay = (): Promise<OpenRouterStatus> | undefined => running?.done;
+
+/** End the sign-in under way and close its port. Another can start at once. */
+export function cancelOpenRouterSignIn(): void {
+  const ending = running;
+  running = null;
+  ending?.controller.abort();
+  changed();
+}
+
+export function useOpenRouterSignIn(): SignInAttempt | null {
+  return useSyncExternalStore(
+    (watcher) => {
+      watchers.add(watcher);
+      return () => watchers.delete(watcher);
+    },
+    () => running?.attempt ?? null,
+  );
 }

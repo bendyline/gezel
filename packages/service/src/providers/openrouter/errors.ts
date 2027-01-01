@@ -182,6 +182,15 @@ export function describeOpenRouterFailure(args: {
       `${model} can't use tools through OpenRouter, and Gezel's crew needs them. Pick another model.`,
     );
   }
+  if (/not a valid model id/i.test(message)) {
+    return fail('not_supported', `OpenRouter has no model called ${model}. Pick another model.`);
+  }
+  if (/can handle the requested parameters/i.test(message)) {
+    return fail(
+      'not_supported',
+      `No company running ${model} accepts every setting in this request. If you changed the model's settings, reset them, or pick another model.`,
+    );
+  }
   if (status === 404) {
     return fail(
       'not_supported',

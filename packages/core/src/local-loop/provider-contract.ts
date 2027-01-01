@@ -71,6 +71,11 @@ export interface TurnUsage {
    * and the post-hoc signal feeds back into compaction calibration.
    */
   contextUtilization?: { used: number; limit: number };
+  /**
+   * Set on usage that became known only after its turn: when that turn ended.
+   * It adds to a turn already reported (or stopped) and is not a turn itself.
+   */
+  lateFor?: string;
 }
 
 /**

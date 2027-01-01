@@ -21,6 +21,8 @@ export interface UsageTurn {
   /** Engine-reported decode rate for this turn; absent when unreported. */
   outputTokensPerSec?: number;
   at: string;
+  /** Adds to a turn counted or stopped earlier; its tokens and cost count, it does not. */
+  late?: true;
 }
 
 export interface ProviderUsage {
@@ -124,6 +126,7 @@ export class UsageTracker {
         ? { outputTokensPerSec: turn.outputTokensPerSec }
         : {}),
       at: turn.at,
+      ...(turn.lateFor !== undefined ? { late: true as const } : {}),
     });
     if (turn.quotaBuckets && turn.quotaBuckets.length > 0) {
       state.latestQuotaBuckets = turn.quotaBuckets;
@@ -160,17 +163,18 @@ export class UsageTracker {
     let overallLast: string | null = null;
     for (const [name, state] of this.byProvider) {
       const todayTurns = state.turns.filter((t) => t.at.startsWith(today));
-      const latestTurn = state.turns.length > 0 ? state.turns[state.turns.length - 1]! : null;
+      const turns = state.turns.filter((t) => !t.late);
+      const latestTurn = turns.at(-1) ?? null;
       const last = laterTimestamp(latestTurn?.at ?? null, state.quotaUpdatedAt);
       if (last && (!overallLast || last > overallLast)) overallLast = last;
       providers[name] = {
         quotaBuckets: state.latestQuotaBuckets,
-        todayTurns: todayTurns.length,
+        todayTurns: todayTurns.filter((t) => !t.late).length,
         todayTokensIn: todayTurns.reduce((s, t) => s + t.inputTokens, 0),
         todayTokensCached: todayTurns.reduce((s, t) => s + (t.cachedInputTokens ?? 0), 0),
         todayTokensOut: todayTurns.reduce((s, t) => s + t.outputTokens, 0),
         todayCost: todayTurns.reduce((s, t) => s + t.cost, 0),
-        totalTurns: state.turns.length,
+        totalTurns: turns.length,
         totalTokensIn: state.turns.reduce((s, t) => s + t.inputTokens, 0),
         totalTokensCached: state.turns.reduce((s, t) => s + (t.cachedInputTokens ?? 0), 0),
         totalTokensOut: state.turns.reduce((s, t) => s + t.outputTokens, 0),

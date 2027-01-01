@@ -27,6 +27,7 @@ import type {
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import {
+  type BilledRequestUsage,
   LlamaCppSession,
   type LocalEngineHost,
   OPENROUTER_WIRE_PROFILE,
@@ -36,7 +37,7 @@ import {
   constrainedToolNoSignalMsForModel,
 } from '@bendyline/gezel/local-loop';
 import { OPENROUTER_API_ROOT } from './attribution.js';
-import { describeOpenRouterFailure } from './errors.js';
+import { OpenRouterRequestError, describeOpenRouterFailure } from './errors.js';
 import { createOpenRouterFetch } from './fetch.js';
 import {
   type OpenRouterModel,
@@ -55,6 +56,9 @@ const MODEL_LIST_TTL_MS = 30 * 60_000;
 /** A list that failed to load is asked for again, but not by every turn. */
 const MODEL_LIST_RETRY_MS = 60_000;
 const MODEL_LIST_TIMEOUT_MS = 20_000;
+/** Waits before each try: a stopped reply is listed some 5 to 15 seconds after it. */
+const CHARGE_WAITS_MS: readonly number[] = [4_000, 4_000, 4_000, 6_000, 12_000];
+const CHARGE_TIMEOUT_MS = 15_000;
 /** OpenRouter's largest page. */
 const MODEL_LIST_PAGE = 1_000;
 
@@ -105,6 +109,7 @@ export interface OpenRouterConnectionOptions {
   /** Test seam: what carries requests, and which build this is. */
   baseFetch?: typeof fetch;
   version?: string;
+  chargeWaitsMs?: readonly number[];
 }
 
 export class OpenRouterConnection {
@@ -115,10 +120,12 @@ export class OpenRouterConnection {
   private models: ReadonlyMap<string, OpenRouterModel> = new Map();
   private modelsStaleAt = 0;
   private modelsInFlight: Promise<void> | null = null;
+  private readonly chargeWaitsMs: readonly number[];
 
   constructor(opts: OpenRouterConnectionOptions) {
     this.host = new OpenRouterHost(opts.concurrency ?? DEFAULT_CONCURRENCY, opts.affinity);
     this.readPreferences = opts.readPreferences;
+    this.chargeWaitsMs = opts.chargeWaitsMs ?? CHARGE_WAITS_MS;
     this.fetch = createOpenRouterFetch({
       apiKey: opts.apiKey,
       ...(opts.baseFetch ? { baseFetch: opts.baseFetch } : {}),
@@ -147,6 +154,30 @@ export class OpenRouterConnection {
 
   model(id: string): OpenRouterModel | undefined {
     return this.models.get(id);
+  }
+
+  /**
+   * What a reply cost that was stopped before it could say. OpenRouter charges
+   * for what was written up to then, and lists the amount shortly after.
+   */
+  async findCharge(generationId: string): Promise<BilledRequestUsage | null> {
+    for (const wait of this.chargeWaitsMs) {
+      await new Promise<void>((resolve) => setTimeout(resolve, wait).unref());
+      try {
+        const res = await this.fetch(
+          `${OPENROUTER_API_ROOT}/generation?id=${encodeURIComponent(generationId)}`,
+          {
+            headers: { Accept: 'application/json' },
+            signal: AbortSignal.timeout(CHARGE_TIMEOUT_MS),
+          },
+        );
+        return chargeOf(await res.json());
+      } catch (err) {
+        if (err instanceof OpenRouterRequestError && err.kind === 'key_refused') return null;
+      }
+    }
+    log.info('[openrouter] a stopped reply has no listed cost yet, so none is shown for it');
+    return null;
   }
 
   get knownModels(): ReadonlyMap<string, OpenRouterModel> {
@@ -197,6 +228,19 @@ export class OpenRouterConnection {
   }
 }
 
+/** One entry of OpenRouter's request list, in the terms of a reply's own usage. */
+function chargeOf(body: unknown): BilledRequestUsage | null {
+  const entry = (body as { data?: Record<string, unknown> } | null)?.data;
+  const count = (value: unknown) => (typeof value === 'number' ? value : 0);
+  if (typeof entry?.total_cost !== 'number') return null;
+  return {
+    prompt_tokens: count(entry.native_tokens_prompt),
+    completion_tokens: count(entry.native_tokens_completion),
+    prompt_tokens_details: { cached_tokens: count(entry.native_tokens_cached) },
+    cost: entry.total_cost,
+  };
+}
+
 export class OpenRouterProvider implements LLMProvider {
   readonly name = 'openrouter' as const;
   readonly supportsToolExecutor = true;
@@ -236,7 +280,11 @@ export class OpenRouterProvider implements LLMProvider {
   getEffectiveModelId(): string {
     return (
       this.modelId ??
-      defaultOpenRouterModel(this.connection.currentPreferences?.start, this.connection.knownModels)
+      defaultOpenRouterModel(
+        this.connection.currentPreferences?.start,
+        this.connection.knownModels,
+        this.connection.currentPreferences?.allowTrainingOnFreeModels,
+      )
     );
   }
 
@@ -294,6 +342,10 @@ export class OpenRouterProvider implements LLMProvider {
         }),
       describeStreamError: (event) =>
         describeOpenRouterFailure({ status: 200, body: event, model: modelId }),
+      cutOffCharges: {
+        header: 'x-generation-id',
+        find: (generationId) => connection.findCharge(generationId),
+      },
       fileTurnModes,
       model: modelId,
       numCtx: workingWindow(model),
