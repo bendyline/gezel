@@ -117,6 +117,8 @@ An action script produces ordinary structured output. Declare `outputs` in `meta
 
 A gate script sets `kind: 'gate'` and returns a `GateScriptResult`. `approve` allows the step to complete. `reject` holds the step and explains what must change. Optional `goto` routing can send work back to an earlier step, while an approved `handoff` can pass a message and parameters to the next step.
 
+`gateResult()` from `@bendyline/gezel-sdk/checks` builds that result for you. Pass it true or false and the message, as in `gezel.output(gateResult(r.ok, r.detail))`, or pass the check results themselves, one or a list: `gezel.output(gateResult([parses, totalsMatch]))`. Each check result needs a true-or-false `ok`, and can carry a `name` and a `message`. A list approves only when every check passed, and a rejection names each check that failed.
+
 After a script works manually, attach it from a task's step automation controls. Craftbooks can also ship scripts and connect them to step entry, exit, and gate moments. Gezel preserves a trace for each run: input, stamped output, logs, host calls, duration, trigger, and any error.
 
 A started task runs its own copy of its craftbook's scripts, and a gezel cannot change the checks of a task that has started. When a craftbook's gate script cannot run, the task pauses without using up an attempt, and the gezel that started the task is told what broke. Retrying the paused task runs the same copy again, so fix the script in the craftbook and start a fresh run.

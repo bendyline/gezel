@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assertCraftbookParamRequirements,
   craftbookParamDefaults,
+  interpolateContext,
   interpolateContextDeep,
   interpolateStepsContext,
   resolveCraftbookParamDefaults,
@@ -193,5 +194,20 @@ describe('craftbook step interpolation', () => {
       'diffpack.dir': 'diffpacks/diff-1',
       workPath: 'tasks/12-custom/work',
     });
+  });
+
+  it('fills an undeclared or blank workPath with the task folder, never over a supplied one', () => {
+    const task = (craftbookParams?: Record<string, string>) =>
+      ({ num: 7, ref: 'p/7', projectId: 'p', craftbookParams }) as never;
+    expect(taskInterpolationContext(task({ region: 'south' })).workPath).toBe('tasks/7');
+    expect(taskInterpolationContext(task()).workPath).toBe('tasks/7');
+    expect(taskInterpolationContext(task({ workPath: '  ' })).workPath).toBe('tasks/7');
+    expect(taskInterpolationContext(task({ workPath: 'reports/q4' })).workPath).toBe('reports/q4');
+    expect(
+      interpolateContext(
+        '{{workPath}}/numbers.md',
+        taskInterpolationContext(task({ region: 'south' })),
+      ),
+    ).toBe('tasks/7/numbers.md');
   });
 });

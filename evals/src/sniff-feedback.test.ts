@@ -324,6 +324,107 @@ describe('postSniffFeedback', () => {
     expect(client.messageGezel).toHaveBeenCalledTimes(1);
   });
 
+  describe("the author's first turn", () => {
+    // DeepSeek's author got two checks queued during its one-hour first turn
+    // and read both after the work they asked for existed (2026-12-31).
+    const sniff: SniffResult = {
+      ok: false,
+      signals: [],
+      score: 0,
+      missingRequiredSignals: [
+        'no task has been created from craftbook "inventory-health-check" yet',
+      ],
+      failReason: 'no task has been created from craftbook "inventory-health-check" yet',
+    };
+    const author = (elapsedMs: number | null, messages: Array<{ role: string }>) => {
+      const client = makeClient({
+        sessions: [
+          {
+            id: 'sess-reza',
+            gezelId: 'reza',
+            projectId: 'inventory',
+            lastActivityAt: '2026-12-31T11:32:13Z',
+          },
+        ],
+        inflight:
+          elapsedMs === null
+            ? []
+            : [{ sessionId: 'sess-reza', gezelId: 'reza', projectId: 'inventory', elapsedMs }],
+      });
+      const getChatSession = vi.fn().mockResolvedValue({ id: 'sess-reza', messages });
+      Object.assign(client, { getChatSession });
+      return { client, getChatSession };
+    };
+    const post = (client: MockedClient, ctx = makeCtx(client)) =>
+      postSniffFeedback(ctx, 'craftbook: inventory report gate script', sniff, {
+        projectId: 'inventory',
+      });
+
+    it('holds a check while the first turn runs, however long it takes', async () => {
+      const { client } = author(51 * 60_000, [{ role: 'user' }, { role: 'assistant' }]);
+      await expect(post(client)).resolves.toEqual({ status: 'deferred' });
+      expect(client.messageGezel).not.toHaveBeenCalled();
+    });
+
+    it('holds a check before the kickoff turn has even started', async () => {
+      const { client } = author(null, [{ role: 'user' }]);
+      await expect(post(client)).resolves.toEqual({ status: 'deferred' });
+      expect(client.messageGezel).not.toHaveBeenCalled();
+    });
+
+    it('sends once the first turn has ended, and stops asking', async () => {
+      const { client, getChatSession } = author(null, [{ role: 'user' }, { role: 'assistant' }]);
+      const ctx = makeCtx(client);
+      await post(client, ctx);
+      expect(client.messageGezel).toHaveBeenCalledTimes(1);
+      const text = (client.messageGezel.mock.calls[0]?.[1] as { text: string }).text;
+      expect(text).toContain('This check ran before you read it.');
+      expect(text).toContain('keep working on what exists instead of creating it again');
+      await post(client, ctx);
+      expect(getChatSession).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats a later turn by the ordinary hold, stretched for a slow model', async () => {
+      const later = [{ role: 'user' }, { role: 'assistant' }, { role: 'user' }];
+      const fast = author(5 * 60_000, later);
+      await post(fast.client);
+      expect(fast.client.messageGezel).toHaveBeenCalledTimes(1);
+
+      const slow = author(5 * 60_000, later);
+      await expect(
+        post(slow.client, { ...makeCtx(slow.client), throughputScale: 2.2 }),
+      ).resolves.toEqual({ status: 'deferred' });
+      expect(slow.client.messageGezel).not.toHaveBeenCalled();
+    });
+  });
+
+  it('keeps the stale-check line out of ordinary file feedback', async () => {
+    const client = makeClient({
+      sessions: [
+        {
+          id: 'sess-dev',
+          gezelId: 'dev-1',
+          projectId: 'launch-board',
+          lastActivityAt: '2026-06-02T05:00:00Z',
+        },
+      ],
+    });
+    await postSniffFeedback(
+      makeCtx(client),
+      'index.html',
+      {
+        ok: false,
+        signals: [],
+        score: 0,
+        missingRequiredSignals: ['x'],
+        failReason: 'x is missing.',
+      },
+      { projectId: 'launch-board' },
+    );
+    const text = (client.messageGezel.mock.calls[0]?.[1] as { text: string }).text;
+    expect(text).not.toContain('This check ran before you read it.');
+  });
+
   it('delivers explicit-project sniff feedback even when the target session is in Default', async () => {
     const client = makeClient({
       sessions: [

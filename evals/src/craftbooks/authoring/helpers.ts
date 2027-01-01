@@ -83,13 +83,31 @@ const AUTHORING_WORKER_ABOUT = [
   'approach to take, and never substitute ad-hoc file writing for saving the craftbook.',
 ].join(' ');
 
-/** Find-or-create the dedicated authoring worker and return its gezel id. */
+const AUTHORING_WORKER_DESCRIPTION = 'Authors and runs reusable craftbooks.';
+
+/**
+ * Find-or-create the dedicated authoring worker and return its gezel id.
+ * Looks first: `createGezel` takes a repeated name and suffixes the id, so
+ * edit-midtask's two calls made `reza` own the seeded task and `reza-2` get
+ * the kickoff, two actors on one task in every trial of 2026-12-23.
+ */
 export async function ensureAuthoringWorker(ctx: EvalContext, name: string): Promise<string> {
+  const listed = await ctx.client
+    .listGezels()
+    .then((res) => res.gezels)
+    .catch(() => []);
+  const worker = listed.find(
+    (gezel) => gezel.name === name && gezel.description === AUTHORING_WORKER_DESCRIPTION,
+  );
+  if (worker) {
+    ctx.log(`[authoring:setup] reusing authoring worker "${name}" id=${worker.id}`);
+    return worker.id;
+  }
   try {
     const created = await ctx.client.createGezel({
       name,
       role: 'Crew Lead',
-      description: 'Authors and runs reusable craftbooks.',
+      description: AUTHORING_WORKER_DESCRIPTION,
       about: AUTHORING_WORKER_ABOUT,
     });
     ctx.log(`[authoring:setup] created authoring worker "${name}" id=${created.id}`);

@@ -156,7 +156,14 @@ const DEFAULT_CITATION_RE =
   // the CLOSER of one legitimate span pairs with the OPENER of the next, so
   // the prose BETWEEN two `code` spans — which mentions a path — became one
   // giant unresolvable "citation" and honest work read as fabricated.
-  /\(source:\s*([^)\s]+)(?:\s+\[[^\]]*\])*\s*\)|\]\(\s*(?!#)([^)\s]+?)\s*\)|`([^`\s]*\/[^`\s]+)`/gi;
+  //
+  // The labeled form, `Source: source/brief.md.` on its own line or after a
+  // sentence, is how a deck or report credits a slide or section, and every
+  // reader takes it as a citation. Inkling cited each slide of a deck this way
+  // and the gate counted none (2026-12-24). It needs a slash and an
+  // extension, like the backticked form, so `Source: Node.js` stays prose;
+  // `Datasource:` and the parenthesized form are not this one.
+  /\(source:\s*([^)\s]+)(?:\s+\[[^\]]*\])*\s*\)|\]\(\s*(?!#)([^)\s]+?)\s*\)|`([^`\s]*\/[^`\s]+)`|(?<![\w/(])sources?\s*:\s*\**\s*([^\s`()<>[\]*]*\/[^\s`()<>[\]*]*?\.[a-z][a-z0-9]{0,5})(?=[\s.,;:!?)*_]|$)/gi;
 
 /**
  * Fenced code blocks are excerpts, not citations. The inline backtick-path

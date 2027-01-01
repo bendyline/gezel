@@ -1566,6 +1566,77 @@ describe('computeToolAllowlist', () => {
     expect(page!.has('run_nodejs_script')).toBe(false);
   });
 
+  it('keeps the drawer tools a repair of an artifacts-drawer file tells the gezel to use', () => {
+    // Verbatim from the trial: the missing-deliverable nudge, then the repeat miss.
+    const missing = [
+      '[Message from Senna]: [scenario check] There is still **no `security-review/findings.json`** in the artifacts drawer. The deliverable is the FILE — prose in chat does not count and will not be seen.',
+      '',
+      '[craftbook eval repair]',
+      'If you need to revisit the original project files, use `read_file({ path: "src/admin.ts" })`, `read_file({ path: "src/profile.ts" })`, `read_file({ path: "src/reports.ts" })`, `read_file({ path: "docs/security.md" })`.',
+      'Text artifact deliverables go in the artifacts drawer — write each with `write_artifact({ path, content })`: `security-review/REPORT.md`, `security-review/findings.json`. Re-read them with `read_artifact` and do not substitute workspace files.',
+      'If you invoked a craftbook task, do not wait for another assignee before producing the eval deliverable. Execute the active step yourself or make an explicit file-deliverable handoff, then write the required file.',
+      '',
+      'Write the actual deliverable file now with the requested content. Stop reading/planning and write it to the artifacts drawer: `write_artifact({ path: "security-review/findings.json", content: <the full deliverable contents> })`. Pass the path exactly as `security-review/findings.json`.',
+      '',
+      '',
+      'If `security-review/findings.json` already exists by the time you read this queued message, treat this message as stale: re-read it with `read_artifact` and fix the latest concrete scenario-check failure instead of replying in prose.',
+      '',
+      'No implementation specialist is active yet. If you are coordinating this project, write `security-review/findings.json` to the artifacts drawer yourself with `write_artifact`, or resume the craftbook step that owns it.',
+      '',
+      'Plans, notes, and chat summaries do not satisfy this scenario. Write what you have, even if incomplete — a partial file beats nothing, and you can rewrite it with `write_artifact` later. Do not end your turn until `write_artifact` has landed the file in the artifacts drawer. If you delegated this, the work has not happened: assign it explicitly or write it yourself.',
+    ].join('\n');
+    const repeatMiss = [
+      '[Message from Senna]: REPEAT MISS — attempt 2 on artifact `security-review/REPORT.md`: your completed repair left the exact same check failing (security-review/REPORT.md is missing required content /Systemic Themes|root cause|blast radius/ — nothing in its 4500 bytes matches. Add that content., security-review/REPORT.md is missing required content /Verified Safe|Not Statically Verifiable/ — nothing in its 4500 bytes matches. Add that content.). Your last edit did not change what the checker reads, so first call `read_artifact({ path: "security-review/REPORT.md" })` and find the exact section the failure below names in the CURRENT drawer copy. Then re-emit the full corrected artifact with `write_artifact({ path: "security-review/REPORT.md", content: <full corrected content> })`. Do not use `read_file`, `write_file`, or workspace patch tools for this drawer artifact, and do not reply that it is done without the tool call.',
+      '',
+      "[scenario check] I looked at `security-review/REPORT.md` and the success criteria aren't met yet.",
+      'No sniff signals fired yet.',
+      "Signals that didn't fire: **security-review/REPORT.md is missing required content /Systemic Themes|root cause|blast radius/ — nothing in its 4500 bytes matches. Add that content.**, **security-review/REPORT.md is missing required content /Verified Safe|Not Statically Verifiable/ — nothing in its 4500 bytes matches. Add that content.**.",
+      'Specific failure: security-review/REPORT.md is missing required content /Systemic Themes|root cause|blast radius/ — nothing in its 4500 bytes matches. Add that content.',
+      '',
+      'The artifact exists but the trial-level checker is waiting for the missing signals above. Re-read the current drawer copy with `read_artifact({ path: "security-review/REPORT.md" })`. Re-read the scenario prompt + mission objectives, identify what each missing signal is testing for, then re-emit the full corrected drawer copy with `write_artifact`. Your next assistant action should be `write_artifact({ path: "security-review/REPORT.md", content: <full corrected content> })`, not `write_file` and not a prose summary saying it is fixed.',
+    ].join('\n');
+    const allow = computeToolAllowlist({
+      role: 'Developer',
+      mode: 'always',
+      provider: 'llama-cpp',
+      modelId: 'muse-glimmer-1.5-30b-q4',
+      webSearchProvider: 'brave',
+    });
+    expect(allow!.has('write_artifact')).toBe(true);
+    for (const message of [missing, repeatMiss]) {
+      const opts = { role: 'Developer', latestUserMessage: message };
+      expect(shouldConstrainToScenarioFileRepair(opts)).toBe(true);
+      const constrained = constrainAllowlistForScenarioFileRepair(allow, opts);
+      expect(constrained!.has('write_artifact')).toBe(true);
+      expect(constrained!.has('read_artifact')).toBe(true);
+      expect(constrained!.has('replace_in_artifact')).toBe(true);
+      expect(constrained!.has('message_gezel')).toBe(false);
+      const chained = constrainAllowlistForExistingSourceEdit(constrained, opts);
+      expect(chained!.has('write_artifact')).toBe(true);
+    }
+  });
+
+  it('adds no drawer tools to a workspace repair, even one that names them to refuse them', () => {
+    const repair =
+      "[Message from Priya]: [scenario check] I looked at `index.html` and the success criteria aren't met yet.\n" +
+      "Signals that didn't fire: **js-size-ok**.\n" +
+      'Patch the deliverable (use `replace_in_file` for small fixes, `write_file` for re-emit). Do not use `write_artifact` for this workspace file.';
+    const allow = computeToolAllowlist({
+      role: 'Builder',
+      mode: 'always',
+      provider: 'llama-cpp',
+      modelId: 'gemma4-12b-q4',
+      webSearchProvider: 'brave',
+    });
+    const constrained = constrainAllowlistForScenarioFileRepair(allow, {
+      role: 'Builder',
+      latestUserMessage: repair,
+    });
+    expect(constrained!.has('write_file')).toBe(true);
+    expect(constrained!.has('write_artifact')).toBe(false);
+    expect(constrained!.has('read_artifact')).toBe(false);
+  });
+
   it('keeps the script runner when a recovery repair of a data file has no scenario-check line', () => {
     const recovery = [
       '[eval recovery]',

@@ -100,6 +100,7 @@ export {
   interpolateContextDeep,
   interpolateStepsContext,
   taskInterpolationContext,
+  withDefaultWorkPath,
 } from '@bendyline/gezel';
 
 /**

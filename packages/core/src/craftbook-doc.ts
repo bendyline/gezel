@@ -149,7 +149,10 @@ function union(...shapes: object[]): string[] {
   return [...new Set(shapes.flatMap((shape) => Object.keys(shape)))];
 }
 
-const FAN_OUT_KEY = /^fan[-_ ]?outs?$/i;
+// Spawn-shaped misspellings count too: `spawnsSteps` is too far from `spawn`
+// for `nearestMatch`, so the fix said "remove it", and the author deleted its
+// fan-out and saved a book that loops inside one step (Qwen 3.8 27B, 2026-12-29).
+const FAN_OUT_KEY = /^(?:fan[-_ ]?outs?|spawns?(?:[-_ ]?\w+)?)$/i;
 
 /**
  * Keys nothing in this build reads, at the document, step, spawn and spawn

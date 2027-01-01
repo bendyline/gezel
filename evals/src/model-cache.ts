@@ -615,6 +615,10 @@ export async function ensureWarmModel(opts: {
     ...(opts.llamaBin ? { llamaBin: opts.llamaBin } : {}),
     ...(opts.sdBin ? { sdBin: opts.sdBin } : {}),
     stderrLogPath: join(cacheRoot, `warm-${engine}-stderr.log`),
+    extraEnv: {
+      GEZEL_DISABLE_BACKGROUND_ENRICH: '1',
+      GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
+    },
     // Gilde's full local checkout includes the large community tier; a cold
     // validator/index boot can legitimately exceed the old 60s cap before
     // the download request is even issued. Match the normal trial-daemon
@@ -627,22 +631,39 @@ export async function ensureWarmModel(opts: {
     // Configure provider so the daemon knows what to use; firstRunCompleted
     // short-circuits the on-device bootstrap that would otherwise install
     // a different chat model in the background.
+    //
+    // The cache root is a whole gezel home, so a warm daemon boots its
+    // Meester, night shift and status reports like any install. At night the
+    // night shift dispatched the Meester's oversight task, the not-yet-installed
+    // pin was repinned to another cached model, and that engine (Qwen4, 4 x
+    // 262K slots) stayed resident for seven minutes beside the eval trials,
+    // shrinking their context windows (2026-12-23). A warm daemon only
+    // downloads. Written to the home's config, so later boots start quiet.
+    const quiet = {
+      nightShift: { enabled: false },
+      meesterStatus: { enabled: false },
+      digest: { enabled: false },
+      autoRecall: { enabled: false },
+    };
     if (engine === 'llama-cpp') {
       await spawned.client.updateConfig({
         provider: 'llama-cpp',
         defaultModel: { 'llama-cpp': modelId },
         firstRunCompleted: true,
+        ...quiet,
       });
     } else if (engine === 'ds4') {
       await spawned.client.updateConfig({
         provider: 'ds4',
         defaultModel: { ds4: modelId },
         firstRunCompleted: true,
+        ...quiet,
       });
     } else {
       await spawned.client.updateConfig({
         imageProvider: 'sd-cpp',
         firstRunCompleted: true,
+        ...quiet,
       });
     }
 

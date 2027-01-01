@@ -96,12 +96,83 @@ describe('gate script helpers', () => {
     });
   });
 
-  it.each(
-    [[], [{ ok: false }], { ok: false }, 'false', 1, 0, null, undefined].map((value) => [value]),
-  )('rejects a non-boolean runtime argument: %j', (value) => {
-    expect(gateResult(value as never, 'looks good')).toMatchObject({
+  it('joins a list of failure lines into one message', () => {
+    // Qwen 4 passed its problems array (2026-12-29); the result failed the
+    // runtime's string check and paused the task.
+    expect(gateResult(false, ['missing: out/report.json', 'fewer than 4 sections'])).toEqual({
       decision: 'reject',
-      message: expect.stringContaining('expects a boolean'),
+      message: 'missing: out/report.json\nfewer than 4 sections',
+    });
+  });
+
+  it.each([['false'], [1], [0], [null], [undefined], [[{ pass: true }]], [[{ ok: 'yes' }]]])(
+    'rejects anything that is not a verdict: %j',
+    (value) => {
+      expect(gateResult(value as never, 'looks good')).toMatchObject({
+        decision: 'reject',
+        message: expect.stringContaining('expects a boolean'),
+      });
+    },
+  );
+
+  it('rejects an empty list of checks rather than approving nothing', () => {
+    expect(gateResult([], 'looks good')).toMatchObject({
+      decision: 'reject',
+      message: expect.stringContaining('empty list of checks'),
+    });
+  });
+
+  it('approves a list of checks only when every check passed', () => {
+    // DeepSeek, Qwen 3.8 27B and five other arms wrote this call in the
+    // 2026-12-23 scorecard and lost every attempt to "expects a boolean".
+    const checks = [
+      { name: 'parses', ok: true, message: 'report parses' },
+      { name: 'covers', ok: true },
+    ];
+    expect(gateResult(checks, 'Stock-health report verified.')).toEqual({
+      decision: 'approve',
+      message: 'Stock-health report verified.',
+    });
+    expect(gateResult(checks)).toEqual({ decision: 'approve', message: 'parses: report parses' });
+    expect(gateResult([{ ok: true }, { ok: true }])).toEqual({
+      decision: 'approve',
+      message: 'All 2 checks passed.',
+    });
+  });
+
+  it('names each failed check in the rejection', () => {
+    expect(
+      gateResult(
+        [
+          { name: 'parses', ok: true, message: 'report parses' },
+          { name: 'itemCount', ok: false, message: 'totals.itemCount is 9, the inventory has 10' },
+          { label: 'lowStock', ok: false },
+          { ok: false },
+        ],
+        'Stock-health report verified.',
+      ),
+    ).toEqual({
+      decision: 'reject',
+      message:
+        'itemCount: totals.itemCount is 9, the inventory has 10\nlowStock failed\ncheck 4 of 4 failed',
+    });
+  });
+
+  it('takes one check result as the SDK predicates return it', () => {
+    expect(gateResult({ ok: false, detail: 'out/report.json is 0 bytes, need 200' })).toEqual({
+      decision: 'reject',
+      message: 'out/report.json is 0 bytes, need 200',
+    });
+    expect(gateResult({ ok: true, detail: 'out/report.json is 592 bytes' })).toEqual({
+      decision: 'approve',
+      message: 'out/report.json is 592 bytes',
+    });
+  });
+
+  it('never rejects without a reason', () => {
+    expect(gateResult(false, '')).toEqual({
+      decision: 'reject',
+      message: 'The gate’s check failed and gave no reason.',
     });
   });
 

@@ -369,6 +369,19 @@ describe('GateScriptResultSchema', () => {
     ).toBe(true);
   });
 
+  it('joins a list of failure lines into one message', () => {
+    // Qwen 4's gate output its problems array (2026-12-29); as an invalid
+    // result it paused the task on every run.
+    const parsed = GateScriptResultSchema.parse({
+      decision: 'reject',
+      message: ['out/report.json is missing', 'fewer than 4 sections'],
+    });
+    expect(parsed.message).toBe('out/report.json is missing\nfewer than 4 sections');
+    expect(GateScriptResultSchema.safeParse({ decision: 'reject', message: [] }).success).toBe(
+      false,
+    );
+  });
+
   it('approve needs no message and may carry goto + handoff', () => {
     const parsed = GateScriptResultSchema.parse({
       decision: 'approve',

@@ -33,6 +33,7 @@ import {
   inflightDeferMsForEngine,
   isHarnessInterventionSettling,
   largeModelKvFallback,
+  latestSessionProjectId,
   linkUvTreeIntoTrial,
   llamaCppEvalLaunchOverridesForModel,
   llamaCppReasoningEffortEvalConfig,
@@ -1835,6 +1836,45 @@ describe('recovery nudge wording', () => {
       deliverRecoveryNudge(client as unknown as GezelClient, 'nudge', stepTarget, opts(log)),
     ).resolves.toEqual({ kind: 'delivered' });
     expect(String(log.mock.calls[0]?.[0])).toContain('recovery nudge delivered into p1/1');
+  });
+
+  it("sends a meester fallback nudge into the project of the meester's latest chat", async () => {
+    const client = {
+      listChatSessions: vi.fn().mockResolvedValue({
+        sessions: [
+          { gezelId: 'meester', projectId: 'default', lastActivityAt: '2026-12-25T12:00:00Z' },
+          { gezelId: 'meester', projectId: 'launch-comms', lastActivityAt: '2026-12-25T12:37:04Z' },
+          { gezelId: 'malai', projectId: 'other', lastActivityAt: '2026-12-25T12:40:00Z' },
+        ],
+      }),
+      sendChatMessage: vi.fn().mockResolvedValue({}),
+    };
+    await deliverRecoveryNudge(client as unknown as GezelClient, 'nudge', null, {
+      meesterId: 'meester',
+      fallbackGezelId: 'meester',
+      log: vi.fn(),
+    });
+    expect(client.sendChatMessage).toHaveBeenCalledWith('meester', {
+      message: 'nudge',
+      projectId: 'launch-comms',
+    });
+  });
+
+  it('falls back to Default when the gezel has no chat, or the listing fails', () => {
+    expect(latestSessionProjectId([], 'meester')).toBe('default');
+    expect(
+      latestSessionProjectId(
+        [
+          {
+            gezelId: 'meester',
+            projectId: 'p1',
+            lastActivityAt: '2026-12-25T12:00:00Z',
+            archived: true,
+          },
+        ],
+        'meester',
+      ),
+    ).toBe('default');
   });
 
   it('reports a nudge queued behind an in-flight turn as queued, not ignored', () => {

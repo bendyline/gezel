@@ -480,6 +480,37 @@ describe('craftbook eval gate checks', () => {
     expect(result).toEqual({ pass: true, failures: [] });
   });
 
+  it('lays a drawer deliverable into the script copy at its own path, over a workspace copy', async () => {
+    const oracle =
+      "import { readFileSync } from 'node:fs';\n" +
+      "const rows = JSON.parse(readFileSync('security-review/findings.json', 'utf8'));\n" +
+      "if (rows.length !== 3) { console.error('found ' + rows.length); process.exit(1); }\n";
+    const drawer: Record<string, string> = { 'security-review/findings.json': '[1,2,3]' };
+    const ws: CraftbookEvalWorkspace = {
+      ...workspace({
+        'tests/oracle.mjs': oracle,
+        'security-review/findings.json': '[1]',
+      }),
+      async readArtifact(file) {
+        return drawer[file] ?? null;
+      },
+    };
+    const checks = [
+      { kind: 'nodeScriptPasses' as const, script: 'tests/oracle.mjs', timeoutMs: 5000 },
+      {
+        kind: 'sniff' as const,
+        file: 'security-review/findings.json',
+        sniff: 'json-valid' as const,
+        artifact: true,
+      },
+    ];
+
+    expect(await evaluateCraftbookGateChecks(checks, ws)).toEqual({ pass: true, failures: [] });
+    const workspaceOnly = await evaluateCraftbookGateChecks([checks[0]!], ws);
+    expect(workspaceOnly.pass).toBe(false);
+    expect(workspaceOnly.failures[0]).toContain('found 1');
+  });
+
   it('reports node script runtime failures as repair guidance', async () => {
     const result = await evaluateCraftbookGateChecks(
       [{ kind: 'nodeScriptPasses', script: 'check.mjs', timeoutMs: 2000 }],

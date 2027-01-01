@@ -209,6 +209,12 @@ export interface EvalContext {
     unitsUnderway?: boolean;
   }) => void;
   /**
+   * How much slower than the reference rate this trial decodes (1 or more;
+   * see `throughputScale` in runner.ts). Feedback holds behind an in-flight
+   * turn stretch by it, as the trial ceiling does. Absent means 1.
+   */
+  throughputScale?: number;
+  /**
    * Request a terminal trial failure after the current success check. Used by
    * bounded repair helpers once their final allowed attempt is exhausted.
    * Optional for lightweight scenario-unit contexts; the real runner always

@@ -20,6 +20,7 @@ import type { ProviderName } from '../schemas/gezel.js';
 import type { ResolvedSecurityPolicy } from '../security/policy.js';
 import { BUILTIN_TOOLSETS } from '../tools/builtin-groups.js';
 import { canonicalToolName } from '../tools/tool-names.js';
+import { promptMandatedTools } from './prompt-tool-contract.js';
 
 /**
  * Configured backend for the `web_search` MCP tool. Mirrors the enum in
@@ -971,12 +972,32 @@ export function extractDeliverableTargetPath(message: string | undefined): strin
   return m?.[1]?.trim() ?? null;
 }
 
+/**
+ * The artifacts-drawer counterparts of the workspace repair tools. A repair
+ * whose file lives in the drawer tells the gezel to read and rewrite it with
+ * these, and the repair clamps kept only workspace tools: a Developer sent
+ * "re-emit it with `write_artifact`, not `write_file`" had no
+ * `write_artifact`, so it rewrote a workspace copy three times while the
+ * drawer report the checker read never changed (Muse Glimmer
+ * deep-security-review, 2026-12-24).
+ */
+const DRAWER_FILE_REPAIR_TOOLS: readonly string[] = [
+  'read_artifact',
+  'read_artifacts',
+  'replace_in_artifact',
+  'write_artifact',
+];
+
 function fileRepairToolsWithExplicitDirectives(
   base: ReadonlySet<string>,
   latestUserMessage: string | undefined,
 ): Set<string> {
   const tools = new Set(base);
   for (const name of extractExplicitFileEditTools(latestUserMessage)) tools.add(name);
+  const mandated = promptMandatedTools(latestUserMessage ?? '');
+  if (DRAWER_FILE_REPAIR_TOOLS.some((name) => mandated.has(name))) {
+    for (const name of DRAWER_FILE_REPAIR_TOOLS) tools.add(name);
+  }
   return tools;
 }
 

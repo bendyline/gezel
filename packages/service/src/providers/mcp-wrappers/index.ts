@@ -11,6 +11,7 @@ import { CraftbookSuggestionCompactor } from './craftbook-suggestion-compactor.j
 import { DocblocksPreviewBrowser } from './docblocks-preview-browser.js';
 import { DocblocksRootResolver } from './docblocks-root-resolver.js';
 import { DocblocksSaveArtifact } from './docblocks-save-artifact.js';
+import { GezelTargetArgNormalizer } from './gezel-target-arg-normalizer.js';
 import { OutboardStorage } from './outboard-storage.js';
 import { PlaywrightArgValidator } from './playwright-arg-validator.js';
 import { PlaywrightAutoScreenshot } from './playwright-auto-screenshot.js';
@@ -49,6 +50,7 @@ import { ZodErrorTranslator } from './zod-error-translator.js';
 export const ALL_WRAPPERS: readonly McpToolWrapper[] = [
   WorkspacePathNormalizer,
   TaskStepArgNormalizer,
+  GezelTargetArgNormalizer,
   SourceWriteGuard,
   ZodErrorTranslator,
   CraftbookSuggestionCompactor,

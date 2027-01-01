@@ -258,6 +258,19 @@ await main();
     ).toEqual([]);
   });
 
+  it('leaves a check result with an `ok` field alone, since gateResult takes one', () => {
+    const imports = "import { gateResult } from '@bendyline/gezel-sdk/checks';";
+    for (const call of [
+      "gateResult({ ok: false, detail: 'missing' })",
+      "gateResult({ name: 'parses', ok, message: 'x' })",
+      'gateResult([{ ok: true }, { ok: false }])',
+    ]) {
+      expect(
+        runtimeCompat(`${imports}\n${VALID}\nconst ok = true;\ngezel.output(${call});\n`),
+      ).toEqual([]);
+    }
+  });
+
   it('errors on a name a letter from one the script declares, naming the one it meant', () => {
     const diags = runtimeCompat(
       `${VALID}\nconst failures: string[] = [];\ngeel.output({ ok: failures.length === 0 });\n`,

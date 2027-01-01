@@ -391,6 +391,10 @@ describe('ensureWarmModel', () => {
         provider: 'ds4',
         defaultModel: { ds4: modelId },
         firstRunCompleted: true,
+        nightShift: { enabled: false },
+        meesterStatus: { enabled: false },
+        digest: { enabled: false },
+        autoRecall: { enabled: false },
       });
       expect(installDs4Model).toHaveBeenCalledWith(modelId, expect.any(Function), undefined);
       expect(spawnMocks.shutdownTrialDaemon).toHaveBeenCalledOnce();
@@ -448,6 +452,10 @@ describe('ensureWarmModel', () => {
         provider: 'llama-cpp',
         defaultModel: { 'llama-cpp': modelId },
         firstRunCompleted: true,
+        nightShift: { enabled: false },
+        meesterStatus: { enabled: false },
+        digest: { enabled: false },
+        autoRecall: { enabled: false },
       });
       expect(installLlamaCppModel).toHaveBeenCalledWith(modelId, expect.any(Function), undefined, {
         skipCompanion: true,

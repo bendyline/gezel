@@ -2202,6 +2202,8 @@ export const RUNNING_WORKFLOW_GRACE_POLLS = 24;
 
 /** Per-trial scenario state keys (`ctx.state`); the scenario object outlives a trial. */
 const POLLS_SEEN = 'craftbook-polls-seen';
+/** The worker a direct (non-task) kickoff briefed; missing-file feedback goes to it. */
+const SETUP_WORKER_ID = 'craftbook-setup-worker-id';
 const HARNESS_TASK_GRAPH_LOGGED = 'craftbook-harness-task-graph-logged';
 const RESULT_SCOPE = 'craftbook-result-scope';
 
@@ -2671,6 +2673,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
           const workspaceContractPath = (spec.success.deliverables ?? []).find(
             (deliverable) => !deliverable.artifact,
           )?.path;
+          ctx.state?.set(SETUP_WORKER_ID, workerId);
           await ctx.client.sendChatMessage(workerId, {
             message: ctx.mocks ? ctx.mocks.substitute(prompt) : prompt,
             projectId,
@@ -3129,10 +3132,17 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
             projectId,
             repairDeliverable.path,
           );
+          // The gezel who was briefed owns the missing file. Left to the role
+          // picker, a Reviewer scored too low for a `.json` path, and after
+          // two minutes the fallback recruited a Developer and handed it the
+          // work while the Reviewer was still mid-turn writing it (Muse and
+          // Mistral on craftbook-deep-security-review, 2026-12-30).
+          const repairTargetGezelId =
+            taskGraph?.authoringGezelId ?? (ctx.state?.get(SETUP_WORKER_ID) as string | undefined);
           await postMissingDeliverableFeedback(ctx, repairDeliverable.path, {
             projectId,
             ...taskStepOpts,
-            ...(taskGraph?.authoringGezelId ? { targetGezelId: taskGraph.authoringGezelId } : {}),
+            ...(repairTargetGezelId ? { targetGezelId: repairTargetGezelId } : {}),
             nearMiss,
             expectedSurface: repairDeliverable.artifact ? 'artifact' : 'workspace',
             repairDirective: craftbookMissingDeliverableRepairDirective(resolvedSpec, failures),

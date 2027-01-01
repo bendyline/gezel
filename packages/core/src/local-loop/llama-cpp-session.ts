@@ -189,6 +189,7 @@ import {
   estimateReasoningTokens,
   reopenedThinkingLimitForRequest,
   thinkingDisabledOnRequest,
+  thinkingStoppedAtEngineBudget,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
@@ -5395,11 +5396,28 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             });
           }
         }
+        let thinkingStoppedEmpty = false;
+        if (
+          thinkingBudgetOverrunTokens === null &&
+          finishReason !== 'length' &&
+          turnContent.trim().length === 0 &&
+          !sawStructuredToolSignal &&
+          thinkingStoppedAtEngineBudget(
+            body,
+            reopenedThinkingLimit,
+            iterationUsage?.completion_tokens,
+          )
+        ) {
+          thinkingBudgetOverrunTokens = iterationUsage?.completion_tokens ?? 0;
+          thinkingStoppedEmpty = true;
+        }
         if (thinkingBudgetOverrunTokens !== null) {
           log.info(
-            thinkingReopened
-              ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
-              : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
+            thinkingStoppedEmpty
+              ? `[llama-cpp] reply stopped empty where the engine ended thinking at its budget model=${this.deps.model ?? 'unknown'} budget=${String(body.reasoning_budget_tokens)} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+              : thinkingReopened
+                ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+                : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
           );
           // Keep what already streamed live in the reasoning expander.
           this.lastTurnReasoning =

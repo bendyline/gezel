@@ -449,6 +449,45 @@ describe('thinking that resumes after the engine ends it at its budget', () => {
     );
   });
 
+  it('re-issues the iteration with thinking off when the reply stops empty at the budget', async () => {
+    const { reply, requests, stdout } = await runTurn(() =>
+      sseResponse([
+        ...[32, 64].map(reasoningChunk),
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 100, completion_tokens: 66 },
+        },
+        '[DONE]',
+      ]),
+    );
+
+    expect(reply).toBe('Answered.');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.chat_template_kwargs).toMatchObject({ enable_thinking: true });
+    expect(requests[1]?.chat_template_kwargs).toMatchObject({ enable_thinking: false });
+    const retryMessages = requests[1]?.messages as Array<{ role: string; content: string }>;
+    expect(retryMessages.at(-1)?.content).toMatch(/thinking ran past its budget/i);
+    expect(stdout).toContain(
+      '[llama-cpp] reply stopped empty where the engine ended thinking at its budget model=reasoning-test-model budget=64 decodedTokens=66 → retrying iteration 0 with thinking off',
+    );
+  });
+
+  it('accepts an empty reply that stopped short of the budget', async () => {
+    const { requests, stdout } = await runTurn(() =>
+      sseResponse([
+        reasoningChunk(20),
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 100, completion_tokens: 22 },
+        },
+        '[DONE]',
+      ]),
+    );
+
+    expect(requests[0]?.chat_template_kwargs).toMatchObject({ enable_thinking: true });
+    expect(stdout).not.toContain('reply stopped empty where the engine ended thinking');
+  });
+
   it('keeps a reply that starts just after the engine ends thinking', async () => {
     const { reply, requests, stdout } = await runTurn(() => firstStream([32, 64, 70], 'Reviewed.'));
 

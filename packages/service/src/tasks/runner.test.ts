@@ -181,6 +181,55 @@ describe('TaskRunner — dispatch + FIFO', () => {
     expect(runner.snapshot().pendingCount).toBe(0);
   });
 
+  it('keeps a retry that arrives behind a queued restart-resume of the same activation', async () => {
+    await store.createProject({ name: 'p1' });
+    await store.createGezel({ name: 'Bea' });
+    const activatedAt = new Date().toISOString();
+    await store.writeTask({
+      projectId: 'p1',
+      num: 1,
+      ref: 'p1/1',
+      title: 't',
+      status: 'active',
+      assignee: { kind: 'gezel', gezelId: 'bea' },
+      craftbook: fixtureCraftbook([
+        {
+          id: 'plan',
+          name: 'plan',
+          assignee: { kind: 'gezel', gezelId: 'bea' },
+          lastActivatedAt: activatedAt,
+          createdAt: activatedAt,
+        },
+      ]),
+      activeStepId: 'plan',
+      createdAt: activatedAt,
+      updatedAt: activatedAt,
+      createdBy: { kind: 'user' },
+    });
+    const dispatcher = new FakeDispatcher(new Map([['bea', 'copilot']]));
+    dispatcher.setProvider('copilot', new ProviderQueue({ concurrency: 10 }));
+    const runner = new TaskRunner({ store, dispatcher });
+    const activation = {
+      taskRef: 'p1/1',
+      stepId: 'plan',
+      gezelId: 'bea',
+      projectId: 'p1',
+      activationAt: activatedAt,
+    };
+
+    runner.enqueueHandoff({ ...activation, resumeExisting: true });
+    runner.enqueueHandoff({ ...activation, kind: 'retry' });
+    // A later reconciliation must not demote it back.
+    runner.enqueueHandoff({ ...activation, resumeExisting: true });
+    expect(runner.snapshot().pendingCount).toBe(1);
+    await runner.tick();
+
+    expect(dispatcher.dispatches).toHaveLength(1);
+    expect(dispatcher.dispatches[0]).toMatchObject({ kind: 'retry' });
+    // This retry released its model route, so it starts a fresh session.
+    expect(dispatcher.dispatches[0]).not.toHaveProperty('resumeExisting');
+  });
+
   it('dispatches each enqueued handoff on tick', async () => {
     await store.createProject({ name: 'p1' });
     await store.createGezel({ name: 'Bea' });

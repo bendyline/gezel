@@ -27,6 +27,7 @@
  */
 
 import { tmpdir } from 'node:os';
+import type { GezelClient } from '@bendyline/gezel-client/node';
 import {
   attachableDeliverable,
   describeSendFailure,
@@ -768,15 +769,26 @@ export async function postSniffFeedback(
       ? target.projectId
       : (opts.projectId ?? target?.projectId);
   const inflight = target ? await targetInflightTurn(ctx, target, deliveryProjectId) : null;
-  const inflightFeedbackDeferMs = opts.inflightDeferMs ?? INFLIGHT_FEEDBACK_DEFER_MS;
+  const scale = ctx.throughputScale ?? 1;
+  const inflightFeedbackDeferMs =
+    opts.inflightDeferMs ?? Math.round(INFLIGHT_FEEDBACK_DEFER_MS * scale);
   // The terminal handoff waits longer than an ordinary nudge, but not
   // forever — see INFLIGHT_TERMINAL_DEFER_MS.
-  const deferCeilingMs = stage >= 3 ? INFLIGHT_TERMINAL_DEFER_MS : inflightFeedbackDeferMs;
-  if (inflight && inflight.elapsedMs < deferCeilingMs) {
+  const deferCeilingMs =
+    stage >= 3 ? Math.round(INFLIGHT_TERMINAL_DEFER_MS * scale) : inflightFeedbackDeferMs;
+  const firstTurn =
+    stage < 3 && !opts.taskStep && target?.sessionId
+      ? await firstTurnPending(ctx, target.sessionId, inflight !== null)
+      : false;
+  if (firstTurn || (inflight && inflight.elapsedMs < deferCeilingMs)) {
     logFeedbackDeferral(
       ctx,
       `sniff:${filePath}:${target?.gezelId ?? 'unknown'}:${deliveryProjectId ?? 'default'}:${stage >= 3 ? 'exhaustion' : 'nudge'}`,
-      `[sniff-feedback] deferred ${stage >= 3 ? 'exhaustion terminal handoff' : 'nudge'} for ${filePath}; target ${target?.gezelId} is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
+      `[sniff-feedback] deferred ${stage >= 3 ? 'exhaustion terminal handoff' : 'nudge'} for ${filePath}; target ${target?.gezelId} ${
+        inflight
+          ? `is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${firstTurn ? ' in its first turn' : ''}`
+          : 'has not answered its kickoff yet'
+      }${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
     );
     return { status: 'deferred' };
   }
@@ -1268,6 +1280,16 @@ function formatNudge(
                     'If a signal name is unclear (e.g. `working-image` means an `<img src>` that actually resolves to a real file in the workspace — not just any `<img>` tag), think about what would make the page actually function the way the user asked for it.',
                   ].join(' ');
 
+  // A recipe check reaches its author queued behind the author's turn, so it
+  // can arrive after the author already did what it asks. DeepSeek read "no
+  // task has been created from craftbook ... yet — invoke the craftbook" 29
+  // minutes after its task existed, took it as a request for a second run, and
+  // the two tasks shared one engine until the trial ended (2026-12-31).
+  const staleLine =
+    !opts.taskStep && filePath.startsWith('craftbook: ')
+      ? 'This check ran before you read it. If it says a craftbook or task is missing that you have since created, it is out of date: keep working on what exists instead of creating it again.'
+      : undefined;
+
   return [
     `[scenario check] I looked at \`${filePath}\` and the success criteria aren't met yet.`,
     passedLine,
@@ -1276,6 +1298,7 @@ function formatNudge(
     '',
     postReadMutationLine,
     repairLine,
+    staleLine,
   ]
     .filter((line) => line !== '')
     .join('\n')
@@ -1578,7 +1601,8 @@ export async function postMissingDeliverableFeedback(
   const minPolls = opts.minPolls ?? 24; // ~2 min at the 5s poll cadence
   const repeatEvery = opts.repeatEvery ?? 30; // ~2.5 min between re-nudges
   const maxNudges = opts.maxNudges ?? 3;
-  const inflightGraceMs = opts.inflightGraceMs ?? INFLIGHT_FEEDBACK_DEFER_MS;
+  const inflightGraceMs =
+    opts.inflightGraceMs ?? Math.round(INFLIGHT_FEEDBACK_DEFER_MS * (ctx.throughputScale ?? 1));
   const coordinatorFallbackAfterPolls = opts.coordinatorFallbackAfterPolls ?? minPolls;
   const targetGracePolls = opts.targetGracePolls ?? 0;
 
@@ -1675,11 +1699,18 @@ export async function postMissingDeliverableFeedback(
     if (specialist && !urgentWrongSurfaceNearMiss) {
       const deliveryProjectId = opts.projectId ?? specialist.projectId;
       const inflight = await targetInflightTurn(ctx, specialist, deliveryProjectId);
-      if (inflight && inflight.elapsedMs < inflightGraceMs) {
+      const firstTurn = specialist.sessionId
+        ? await firstTurnPending(ctx, specialist.sessionId, inflight !== null)
+        : false;
+      if (firstTurn || (inflight && inflight.elapsedMs < inflightGraceMs)) {
         logFeedbackDeferral(
           ctx,
           `missing:${filePath}:${specialist.gezelId}:${deliveryProjectId ?? 'default'}:inflight`,
-          `[sniff-feedback] missing-deliverable nudge for ${filePath} deferred; target ${specialist.gezelId} is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
+          `[sniff-feedback] missing-deliverable nudge for ${filePath} deferred; target ${specialist.gezelId} ${
+            inflight
+              ? `is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${firstTurn ? ' in its first turn' : ''}`
+              : 'has not answered its kickoff yet'
+          }${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
         );
         return;
       }
@@ -2089,6 +2120,57 @@ async function deliverToMeester(
     ...(projectId ? { projectId } : {}),
   });
   return {};
+}
+
+const firstTurnMemory = new WeakMap<EvalContext, Map<string, number | 'answered'>>();
+const FIRST_TURN_RECHECK_MS = 30_000;
+
+/**
+ * Is this session still in its first turn, or waiting to start it? Feedback
+ * posted then only queues behind the turn and is read when it ends, by which
+ * time the work it describes may already exist. DeepSeek's author got the
+ * t=0 "no reusable craftbook exists yet" an hour late, then "no task has been
+ * created yet — invoke the craftbook" 29 minutes after its task existed, both
+ * queued during the one-hour first turn (2026-12-31). Holding until the turn
+ * ends lets the next poll send what is still true.
+ *
+ * A turn has ended once a reply is followed by a later message, or the
+ * session is idle with a reply, or the turn errored. A call that cannot tell
+ * lets the feedback through, as before.
+ */
+async function firstTurnPending(
+  ctx: EvalContext,
+  sessionId: string,
+  inflightNow: boolean,
+): Promise<boolean> {
+  let memory = firstTurnMemory.get(ctx);
+  if (!memory) {
+    memory = new Map();
+    firstTurnMemory.set(ctx, memory);
+  }
+  const seen = memory.get(sessionId);
+  if (seen === 'answered') return false;
+  if (typeof seen === 'number' && Date.now() - seen < FIRST_TURN_RECHECK_MS) return true;
+  const client = ctx.client as { getChatSession?: GezelClient['getChatSession'] };
+  if (typeof client.getChatSession !== 'function') return false;
+  try {
+    const session = await client.getChatSession(sessionId);
+    const messages = session.messages ?? [];
+    const firstReply = messages.findIndex((message) => message.role === 'assistant');
+    const turnEnded =
+      !!session.lastTurnError ||
+      (firstReply >= 0 &&
+        (messages.slice(firstReply + 1).some((message) => message.role === 'user') ||
+          (!inflightNow && !session.turnStartedAt)));
+    if (turnEnded) {
+      memory.set(sessionId, 'answered');
+      return false;
+    }
+    memory.set(sessionId, Date.now());
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function targetInflightTurn(

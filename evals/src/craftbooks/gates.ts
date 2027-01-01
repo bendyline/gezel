@@ -88,18 +88,38 @@ export async function evaluateCraftbookGateChecks(
   ws: CraftbookEvalWorkspace,
   deps?: GateEvalDeps,
 ): Promise<CraftbookEvalGateResult> {
+  const drawerFiles = drawerCheckedFiles(checks);
   const failures: string[] = [];
   for (const check of checks) {
-    const failure = await evaluateOne(check, ws, deps);
+    const failure = await evaluateOne(check, ws, deps, drawerFiles);
     if (failure) failures.push(failure);
   }
   return { pass: failures.length === 0, failures };
+}
+
+/**
+ * The files a batch reads from the artifacts drawer. A script check runs in a
+ * copy of the workspace, so a deliverable that lives in the drawer has to be
+ * laid into that copy at its own path, over any workspace file of the same
+ * name. Without it, deep-security-review's oracle answered "findings.json does
+ * not exist" to a model that wrote the drawer copy as told, and passed only
+ * models that also left a workspace copy (2026-12-24, after the book's test
+ * moved both deliverables to the drawer).
+ */
+function drawerCheckedFiles(checks: readonly CraftbookEvalGateCheck[]): string[] {
+  const files = new Set<string>();
+  for (const check of checks) {
+    const { artifact, file } = check as { artifact?: boolean; file?: unknown };
+    if (artifact === true && typeof file === 'string') files.add(file);
+  }
+  return [...files];
 }
 
 async function evaluateOne(
   check: CraftbookEvalGateCheck,
   ws: CraftbookEvalWorkspace,
   deps?: GateEvalDeps,
+  drawerFiles: readonly string[] = [],
 ): Promise<string | null> {
   // Artifact-drawer checks delegate straight to the runtime evaluator,
   // which owns the workspace↔artifact reader swap — the local fast paths
@@ -339,10 +359,10 @@ async function evaluateOne(
         // Exit code is the whole contract: a node:test file run directly
         // prints TAP diagnostics ("# fail 0") that the output heuristic
         // would misread as failure text on a green run.
-        { skipOutputHeuristic: true },
+        { skipOutputHeuristic: true, drawerFiles },
       );
     case 'nodeScriptPasses':
-      return evaluateNodeScriptPasses(check, ws);
+      return evaluateNodeScriptPasses(check, ws, { drawerFiles });
     case 'binaryDocument':
       return evaluateBinaryDocument(check, ws);
     case 'jsParses': {
@@ -388,7 +408,7 @@ async function evaluateOne(
 async function evaluateNodeScriptPasses(
   check: Extract<CraftbookEvalGateCheck, { kind: 'nodeScriptPasses' }>,
   ws: CraftbookEvalWorkspace,
-  opts: { skipOutputHeuristic?: boolean } = {},
+  opts: { skipOutputHeuristic?: boolean; drawerFiles?: readonly string[] } = {},
 ): Promise<string | null> {
   const script = normalizeWorkspacePath(check.script);
   if (!script) return `nodeScriptPasses script path is unsafe: ${check.script}`;
@@ -403,6 +423,16 @@ async function evaluateNodeScriptPasses(
       if (!normalized || normalized.startsWith('.gezel/')) continue;
       const content = (await ws.readBytes?.(normalized)) ?? (await ws.read(normalized));
       if (content === null) continue;
+      const outPath = join(root, normalized);
+      await mkdir(dirname(outPath), { recursive: true });
+      await writeFile(outPath, content);
+    }
+    for (const file of opts.drawerFiles ?? []) {
+      const normalized = normalizeWorkspacePath(file);
+      if (!normalized) continue;
+      const content =
+        (await ws.readArtifactBytes?.(normalized)) ?? (await ws.readArtifact?.(normalized));
+      if (content == null) continue;
       const outPath = join(root, normalized);
       await mkdir(dirname(outPath), { recursive: true });
       await writeFile(outPath, content);

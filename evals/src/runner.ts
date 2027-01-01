@@ -3066,6 +3066,9 @@ export async function pollUntilDone(
     recordSniff,
     requestTerminalFailure,
     snapshotRepairActions,
+    ...(args.throughputScale && args.throughputScale !== 1
+      ? { throughputScale: args.throughputScale }
+      : {}),
     ...(args.evalHints ? { evalHints: args.evalHints } : {}),
     ...(args.mocks ? { mocks: args.mocks } : {}),
     ...(args.state ? { state: args.state } : {}),
@@ -5645,8 +5648,40 @@ export async function deliverRecoveryNudge(
     });
     return { kind: 'delivered' };
   }
-  await client.sendChatMessage(opts.fallbackGezelId, { message: nudge, projectId: 'default' });
+  const sessions = await client
+    .listChatSessions()
+    .then((r) => r.sessions ?? [])
+    .catch(() => []);
+  const projectId = latestSessionProjectId(sessions, opts.fallbackGezelId);
+  await client.sendChatMessage(opts.fallbackGezelId, { message: nudge, projectId });
   return { kind: 'delivered' };
+}
+
+/**
+ * The project of a gezel's most recently active chat, where a fallback nudge
+ * to it belongs; `default` when it has none. The fallback used to send to
+ * `default` always, but scenarios whose setup briefs the meester inside their
+ * own project left that conversation idle: craftbook-route-multi
+ * (nemotron-cascade3, 2026-12-25) poked a fresh meester chat in Default, which
+ * never saw the request, wrote a status note there and asked what to build.
+ */
+export function latestSessionProjectId(
+  sessions: readonly {
+    gezelId: string;
+    projectId: string;
+    lastActivityAt?: string;
+    archived?: boolean;
+  }[],
+  gezelId: string,
+): string {
+  let best: { projectId: string; at: number } | null = null;
+  for (const s of sessions) {
+    if (s.archived || s.gezelId !== gezelId || !s.projectId) continue;
+    const at = s.lastActivityAt ? Date.parse(s.lastActivityAt) : 0;
+    const t = Number.isFinite(at) ? at : 0;
+    if (!best || t > best.at) best = { projectId: s.projectId, at: t };
+  }
+  return best?.projectId ?? 'default';
 }
 
 export type RecoveryNudgeDelivery =
