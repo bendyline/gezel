@@ -601,6 +601,27 @@ describe('Store session CRUD', () => {
     expect(await store.getSession('ada', 'gone')).toBeNull();
   });
 
+  it('deleteSession outlasts an edit that was already under way', async () => {
+    await store.writeSession(sessionFixture({ id: 'gone' }));
+    let finishEdit = () => {};
+    const editing = new Promise<void>((started) => {
+      void store.mutateSession('ada', 'gone', async (session) => {
+        session.title = 'Edited';
+        started();
+        await new Promise<void>((resolve) => {
+          finishEdit = resolve;
+        });
+      });
+    });
+    await editing;
+    const deleted = store.deleteSession('ada', 'gone');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    finishEdit();
+    await deleted;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await store.getSession('ada', 'gone')).toBeNull();
+  });
+
   it('writeSession is idempotent (overwrites the same id)', async () => {
     await store.writeSession(sessionFixture({ id: 'same', title: 'v1' }));
     await store.writeSession(sessionFixture({ id: 'same', title: 'v2' }));

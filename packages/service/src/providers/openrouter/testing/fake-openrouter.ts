@@ -70,6 +70,7 @@ export class FakeOpenRouter {
   heard: string[] = ['Hello there.'];
   /** How often `/generation` says it does not know a request yet. */
   chargeLag = 1;
+  private chargesListed: Promise<void> = Promise.resolve();
   private readonly charges = new Map<string, { asked: number; data: Record<string, unknown> }>();
   private readonly replies: FakeChatReply[] = [];
   private readonly codes = new Map<string, { challenge: string; key: string }>();
@@ -97,9 +98,10 @@ export class FakeOpenRouter {
       .on('POST', `${OPENROUTER_API_ROOT}/chat/completions`, (req) =>
         this.authed(req, () => this.chat(req)),
       )
-      .on('GET', `${OPENROUTER_API_ROOT}/generation`, (req) =>
-        this.authed(req, () => this.charge(req.url.searchParams.get('id') ?? '')),
-      )
+      .on('GET', `${OPENROUTER_API_ROOT}/generation`, async (req) => {
+        await this.chargesListed;
+        return this.authed(req, () => this.charge(req.url.searchParams.get('id') ?? ''));
+      })
       .on('GET', `${OPENROUTER_API_ROOT}/images/models/:author/:slug/endpoints`, (req, params) =>
         this.authed(req, () =>
           json({
@@ -170,6 +172,15 @@ export class FakeOpenRouter {
   reply(...replies: FakeChatReply[]): this {
     this.replies.push(...replies);
     return this;
+  }
+
+  /** Keep `/generation` from answering until the returned function is called. */
+  holdCharges(): () => void {
+    let release = () => {};
+    this.chargesListed = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
   }
 
   private authed(req: FakeRequest, answer: () => Response): Response {

@@ -5879,7 +5879,10 @@ export class Store {
     if (!this.engineOnly) await this.startupHome.cacheSession(session).catch(() => {});
   }
 
-  /** Per-session lock serializing {@link mutateSession}'s read-modify-writes. */
+  /**
+   * Per-session lock serializing {@link mutateSession}'s read-modify-writes
+   * with each other and with {@link deleteSession}.
+   */
   private readonly sessionMutationChains = new KeyedLock();
   private readonly keptLocalWrites = new KeyedLock();
 
@@ -5914,6 +5917,20 @@ export class Store {
       const session = await this.getSession(gezelId, sessionId);
       if (!session) return false;
       if ((await mutate(session)) === false) return false;
+      await this.writeSession(session);
+      return true;
+    });
+  }
+
+  /**
+   * {@link writeSession} for work that finishes after its turn did, when the
+   * person may have deleted the conversation: a bare write would bring the
+   * file back. Returns whether the session was still there to write.
+   */
+  async writeSessionIfPresent(session: ChatSession): Promise<boolean> {
+    return this.sessionMutationChains.run(`${session.gezelId}/${session.id}`, async () => {
+      const path = gezelSessionFile(this.home, session.gezelId, session.id, this.external);
+      if (!(await pathExists(path))) return false;
       await this.writeSession(session);
       return true;
     });
@@ -6078,11 +6095,14 @@ export class Store {
 
   async deleteSession(gezelId: string, sessionId: string): Promise<void> {
     const { unlink } = await import('node:fs/promises');
-    try {
-      await unlink(gezelSessionFile(this.home, gezelId, sessionId, this.external));
-    } catch {
-      /* already gone */
-    }
+    // Under the lock, so an edit that already read the file cannot write it back.
+    await this.sessionMutationChains.run(`${gezelId}/${sessionId}`, async () => {
+      try {
+        await unlink(gezelSessionFile(this.home, gezelId, sessionId, this.external));
+      } catch {
+        /* already gone */
+      }
+    });
     await this.deleteSessionWireTranscript(gezelId, sessionId);
     await this.deleteSessionTrajectory(gezelId, sessionId);
     this.taskSessions.forget(gezelId, sessionId);

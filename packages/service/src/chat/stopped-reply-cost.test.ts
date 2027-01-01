@@ -78,6 +78,14 @@ async function stopOnceWriting(sessionId: string): Promise<void> {
   await turn;
 }
 
+/** The late cost has arrived, and whatever it was going to write has had time to land. */
+async function costCounted(): Promise<void> {
+  await vi.waitFor(() =>
+    expect(manager.usageTracker.summary().providers.openrouter?.todayCost).toBeCloseTo(0.004),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 100));
+}
+
 const savedCosts = async (sessionId: string) =>
   (await store.getSession('ada', sessionId))!.messages
     .filter((message) => message.role === 'assistant')
@@ -87,10 +95,12 @@ it('adds the cost of a stopped reply to that reply, and tells the open timeline'
   const session = await manager.createSession({ gezelId: 'ada' });
   fake.reply(STOPPED);
   const timeline: string[] = [];
+  const listCharges = fake.holdCharges();
   await stopOnceWriting(session.id);
   expect(await savedCosts(session.id)).toEqual([undefined]);
   events.subscribeProject(session.projectId, ({ event }) => timeline.push(event.type));
   const turnsBefore = manager.usageTracker.summary().providers.openrouter?.totalTurns ?? 0;
+  listCharges();
   await vi.waitFor(async () => expect(await savedCosts(session.id)).toEqual([0.004]));
   await vi.waitFor(() => expect(timeline).toEqual(['done']));
   const totals = manager.usageTracker.summary().providers.openrouter!;
@@ -101,7 +111,9 @@ it('adds the cost of a stopped reply to that reply, and tells the open timeline'
 it('leaves the next reply, already on its way, with its own cost', async () => {
   const session = await manager.createSession({ gezelId: 'ada' });
   fake.reply(STOPPED, { deltas: [{ content: 'Short, then.' }], cost: 0.001 });
+  const listCharges = fake.holdCharges();
   await stopOnceWriting(session.id);
+  listCharges();
   await manager.send(session.id, 'Just one line, please.');
   await vi.waitFor(async () => expect(await savedCosts(session.id)).toEqual([0.004, 0.001]));
 }, 20_000);
@@ -109,9 +121,25 @@ it('leaves the next reply, already on its way, with its own cost', async () => {
 it('does not bring back a conversation deleted in the meantime', async () => {
   const session = await manager.createSession({ gezelId: 'ada' });
   fake.reply(STOPPED);
+  const listCharges = fake.holdCharges();
   await stopOnceWriting(session.id);
   await manager.deleteSession(session.id);
-  await vi.waitFor(() => expect(fake.http.calls.at(-1)!.url.pathname).toMatch(/generation$/));
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  listCharges();
+  await costCounted();
+  expect(await store.getSession('ada', session.id)).toBeNull();
+}, 20_000);
+
+it('does not bring back a conversation whose cost arrives while it is being deleted', async () => {
+  const session = await manager.createSession({ gezelId: 'ada' });
+  fake.reply(STOPPED);
+  const listCharges = fake.holdCharges();
+  await stopOnceWriting(session.id);
+  const deleteTranscript = store.deleteSessionWireTranscript.bind(store);
+  vi.spyOn(store, 'deleteSessionWireTranscript').mockImplementation(async (...args) => {
+    listCharges();
+    await costCounted();
+    await deleteTranscript(...args);
+  });
+  await manager.deleteSession(session.id);
   expect(await store.getSession('ada', session.id)).toBeNull();
 }, 20_000);

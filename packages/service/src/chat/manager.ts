@@ -2974,7 +2974,7 @@ export class ChatManager extends LocalEngineRuntime {
     const live = this.states.get(owner.id)?.record;
     if (live) {
       if (!addTo(live)) return;
-      await this.store.writeSession(live);
+      if (!(await this.store.writeSessionIfPresent(live))) return;
     } else if (!(await this.store.mutateSession(owner.gezelId, owner.id, addTo))) return;
     // An open timeline reads the thread again on `done`. During a turn it would
     // take the running reply off the screen, and that turn ends with its own.
