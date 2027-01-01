@@ -1,3 +1,10 @@
+## @bendyline/gezel-sdk [1.1.30](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-sdk%401.1.29...%40bendyline%2Fgezel-sdk%401.1.30) (2027-01-01)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.4.0
+
 ## @bendyline/gezel-sdk [1.1.29](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-sdk%401.1.28...%40bendyline%2Fgezel-sdk%401.1.29) (2026-12-28)
 
 
