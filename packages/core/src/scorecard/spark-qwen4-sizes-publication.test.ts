@@ -57,7 +57,10 @@ describe('published DGX Spark round of Qwen4 35B-A3B at five quantizations', () 
 
   it('is the newest round model pages quote for these builds on this machine', () => {
     for (const modelId of ARMS) {
-      expect(measuredResultFor(SCORECARD, modelId, spark)?.run.id).toBe(runId);
+      // The catalog Q4 ran again in the December 23 seven-model round.
+      expect(measuredResultFor(SCORECARD, modelId, spark)?.run.id).toBe(
+        modelId === 'qwen4-35b-a3b-q4' ? '2026-12-23-spark-native-0-1-69' : runId,
+      );
       const rows = measuredRowsFor(SCORECARD, modelId).filter((row) => row.run.id === runId);
       expect(rows.filter((row) => row.result.modelId === modelId)).toHaveLength(4);
     }

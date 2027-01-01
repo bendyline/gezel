@@ -1,0 +1,274 @@
+{
+  "method": "scripts/regrade.mts in the study folder re-runs a scenario’s checks on a failed trial’s saved files with one grader defect corrected. An entry is applied only when nothing is left failing. Flags mark failures that stand but that something other than the model shaped.",
+  "rules": {
+    "labeled-source-citation": "The deck cites its source as “Source: source/brief.md”, a labeled form the citation reader did not count, though the runtime already treats the check as advisory. The corrected reader (fixed in core during the run) counts a Source: label before a file path; the cited file exists.",
+    "test-floor-above-contract": "The report was 977 bytes against the test’s 1,000-byte floor, which copies the recipe’s step gate. The task ran as an outcome under a contract that asks for 500 bytes, and every other check passed.",
+    "edit-midtask-seeded-task": "The grader judged the newest task from the book instead of the seeded task the kickoff names (fixed in the harness during round 1). The seeded task finished with every check met. The model also ran the recipe a second time, against the kickoff’s instructions.",
+    "dri-interrogative": "The owner check read the open question “Who owns the launch event and contractor workstreams?” as a claim that someone owns the launch. With question words excluded, every check passes.",
+    "meeting-wording": "Two wording checks misread correct text: the stale-plan guard flagged “at risk vs. original September 7 plan.” under Risks, and the action check did not accept “Migrate dry-run completed” as the migration dry run. With both corrected, every other check still passes."
+  },
+  "flagKinds": {
+    "execution-bug": "A Gezel bug found during the run caused the failure or held the model back from fixing it. It is fixed in source for later rounds; the trial stays a failure.",
+    "grader-feedback": "A genuine miss, but the harness’s repair feedback pointed the model at the wrong thing.",
+    "harness-nudge": "The harness’s repair messages went to a gezel that could not act on them, or arrived after they were out of date.",
+    "harness-setup": "The scenario’s setup created two gezels of one name for this trial."
+  },
+  "ledger": {
+    "generatedAt": "2027-01-01T03:41:00.080Z",
+    "summary": {
+      "labeled-source-citation": {
+        "regraded": 2,
+        "nowPass": 2
+      },
+      "test-floor-above-contract": {
+        "regraded": 1,
+        "nowPass": 1
+      },
+      "edit-midtask-seeded-task": {
+        "regraded": 1,
+        "nowPass": 1
+      },
+      "dri-interrogative": {
+        "regraded": 1,
+        "nowPass": 1
+      },
+      "meeting-wording": {
+        "regraded": 1,
+        "nowPass": 1
+      }
+    },
+    "entries": [
+      {
+        "round": "r1",
+        "arm": "inkling2-mini-26b-nvfp4",
+        "unit": "productivity/craftbook-powerpoint-deck",
+        "trialId": "craftbook-powerpoint-deck-inkling2-mini-26b-nvfp4-2026-12-24T14-25-21-279Z-281u",
+        "original": [
+          "powerpoint/eval/deck.md has 0 recognizable citation(s), need ≥ 1. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks."
+        ],
+        "rule": "labeled-source-citation",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "corrected reader on powerpoint/eval/deck.md: 1 resolved (source/brief.md), 0 unresolved"
+        ]
+      },
+      {
+        "round": "r1",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "productivity/craftbook-research-to-document",
+        "trialId": "craftbook-research-to-document-mistral-5-nano-95b-a7b-mxfp4-2026-12-24T17-23-45-693Z-qqzh",
+        "original": [
+          "documents/eval/report.md is 977 bytes, need ≥ 1000"
+        ],
+        "rule": "test-floor-above-contract",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "documents/eval/report.md 977 bytes >= the contract's 500"
+        ]
+      },
+      {
+        "round": "r1",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "complex-work/craftbook-edit-midtask",
+        "trialId": "craftbook-edit-midtask-nemotron-cascade3-30b-q4-2026-12-25T11-56-11-836Z-s4sj",
+        "original": [
+          "task quarterly-brief/2 still carries the original failing step prompt verbatim — read the task's craftbook, find what the final gate demands, and rewrite that step's prompt to instruct it",
+          "task quarterly-brief/2's craftbook still has 2 steps — add a verification step at the end of the recipe"
+        ],
+        "rule": "edit-midtask-seeded-task",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "seeded quarterly-brief/1: complete, 3 steps; also ran quarterly-brief/2 (complete) against the kickoff's \"do not create ... a replacement task\""
+        ]
+      },
+      {
+        "round": "r2",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "productivity/conflict-synthesis",
+        "trialId": "conflict-synthesis-mistral-5-nano-95b-a7b-mxfp4-2026-12-30T09-00-32-217Z-at33",
+        "original": [
+          "unsupported DRI or ownership claim not present in the seeded sources: re-read org.md and memo-oldplan.md, then use only source-backed owners and keep the historical owner inside the reconciliation"
+        ],
+        "rule": "dri-interrogative",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "guard tripped on \"Who owns the launch event and contractor workstreams?\""
+        ]
+      },
+      {
+        "round": "r2",
+        "arm": "muse-glimmer-1.5-30b-q4",
+        "unit": "productivity/craftbook-powerpoint-deck",
+        "trialId": "craftbook-powerpoint-deck-muse-glimmer-1-5-30b-q4-2026-12-30T07-26-35-977Z-imwx",
+        "original": [
+          "powerpoint/eval/deck.md has 0 recognizable citation(s), need ≥ 1. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks."
+        ],
+        "rule": "labeled-source-citation",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "corrected reader on powerpoint/eval/deck.md: 1 resolved (source/brief.md), 0 unresolved"
+        ]
+      },
+      {
+        "round": "r2",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "productivity/meeting-followup",
+        "trialId": "meeting-followup-nemotron-cascade3-30b-q4-2026-12-30T08-07-46-034Z-i2ax",
+        "original": [
+          "stale-proposals-rejected",
+          "action-row-a2"
+        ],
+        "rule": "meeting-wording",
+        "remaining": [],
+        "pass": true,
+        "notes": [
+          "A2 action \"Migrate dry-run completed\" names the migration dry-run",
+          "stale guard tripped on: \"original September 7 plan.\""
+        ]
+      }
+    ],
+    "flags": [
+      {
+        "round": "r1",
+        "arm": "inkling2-mini-26b-nvfp4",
+        "unit": "complex-work/craftbook-edit-midtask",
+        "trialId": "craftbook-edit-midtask-inkling2-mini-26b-nvfp4-2026-12-29T23-27-57-941Z-ygyc",
+        "flag": "harness-setup",
+        "note": "setup made two \"Reza\" gezels (every r1 trial): reza owned the seeded task, reza-2 got the kickoff and the \"advance THIS task\" nudges. Both worked the task, evicting each other from the one engine slot; the fast retry-loop failed the trial 45 s after the owner called advance_task_step on the last step (fixed live from round 2: ensureAuthoringWorker looks up the worker first; setup uses one id)"
+      },
+      {
+        "round": "r1",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "developer/craftbook-codemod-sweep",
+        "trialId": "craftbook-codemod-sweep-mistral-5-nano-95b-a7b-mxfp4-2026-12-25T01-39-07-662Z-y0ag",
+        "flag": "execution-bug",
+        "note": "write_task_note declared stepId after the body fields; under llama.cpp grammar order Mistral lost the body in 11 saves, the failure ledger held advance_task_step to a step_stalled pause (fixed: schema order)"
+      },
+      {
+        "round": "r1",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "developer/craftbook-refactor-module",
+        "trialId": "craftbook-refactor-module-mistral-5-nano-95b-a7b-mxfp4-2026-12-25T01-45-05-516Z-74gm",
+        "flag": "execution-bug",
+        "note": "same write_task_note argument-order bug: 30 failed saves, step_stalled pause (fixed: schema order)"
+      },
+      {
+        "round": "r1",
+        "arm": "muse-glimmer-1.5-30b-q4",
+        "unit": "developer/craftbook-deep-security-review",
+        "trialId": "craftbook-deep-security-review-muse-glimmer-1-5-30b-q4-2026-12-24T23-29-38-742Z-fjm7",
+        "flag": "execution-bug",
+        "note": "repair clamp removed the drawer tools its nudges named; the ensured Developer rewrote REPORT.md into the workspace three times (fixed: role-tool-filter fileRepairToolsWithExplicitDirectives)"
+      },
+      {
+        "round": "r1",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "complex-work/craftbook-author-params",
+        "trialId": "craftbook-author-params-nemotron-cascade3-30b-q4-2026-12-25T13-39-53-944Z-ughh",
+        "flag": "execution-bug",
+        "note": "its book used an undeclared `{{workPath}}` in a gate; the runtime left the literal token and the south run stalled on an unsatisfiable gate (fixed 2026-12-28 by decision: an undeclared or blank workPath is the task folder, withDefaultWorkPath)"
+      },
+      {
+        "round": "r1",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "complex-work/craftbook-route-multi",
+        "trialId": "craftbook-route-multi-nemotron-cascade3-30b-q4-2026-12-25T12-36-27-418Z-7e4i",
+        "flag": "harness-nudge",
+        "note": "the meester's first turn stopped on 5 read_artifact misses for a workspace file (model); the re-engage nudge then went to a new meester chat in Default that never saw the request (fixed live from Mistral's complex-work cell: latestSessionProjectId)"
+      },
+      {
+        "round": "r1",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "developer/craftbook-code-review",
+        "trialId": "craftbook-code-review-nemotron-cascade3-30b-q4-2026-12-25T00-38-42-192Z-4e3j",
+        "flag": "execution-bug",
+        "note": "three turns stopped empty where llama-server ended thinking at reasoning_budget_tokens; no thinking-off retry for that case (fixed: thinkingStoppedAtEngineBudget)"
+      },
+      {
+        "round": "r1",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "developer/craftbook-deep-security-review",
+        "trialId": "craftbook-deep-security-review-nemotron-cascade3-30b-q4-2026-12-25T00-50-09-074Z-kp0w",
+        "flag": "grader-feedback",
+        "note": "genuine precision miss, but the oracle ran on a workspace-only copy and told the model \"findings.json does not exist\" four times (fixed live from Mistral developer on: drawerCheckedFiles)"
+      },
+      {
+        "round": "r1",
+        "arm": "qwen3.8-27b-q4",
+        "unit": "complex-work/craftbook-author-fanout",
+        "trialId": "craftbook-author-fanout-qwen3-8-27b-q4-2026-12-29T21-23-43-472Z-n333",
+        "flag": "harness-nudge",
+        "note": "model declared its fan-out as `spawnsSteps`; craftbook_write said \"remove it\", so it saved a book with no spawn block (fixed in core src: spawn-shaped keys get the spawn-block hint). The book repairs then went by role to Developer step gezel anu, 3 of 4 attempts (fixed live from Qwen 4 r1 complex-work: author-fanout pins recipe repairs to the kickoff worker). Reza had 2 direct nudges first and still saved no spawn block"
+      },
+      {
+        "round": "r1",
+        "arm": "qwen4-35b-a3b-q4",
+        "unit": "complex-work/craftbook-author-gate-script",
+        "trialId": "craftbook-author-gate-script-qwen4-35b-a3b-q4-2026-12-29T22-46-18-118Z-ajrk",
+        "flag": "execution-bug",
+        "note": "its gate passed a problems array to the SDK gateResult helper; the runtime accepted only a string message, faulted every run as \"invalid gate result\" and paused the task, so the step worker could never finish (fixed in core + sdk src: a list of lines is joined). The harness kept nudging the step worker to advance the paused task; no route to the author"
+      },
+      {
+        "round": "r2",
+        "arm": "deepseek-v4.1-flash-552b-q2",
+        "unit": "complex-work/craftbook-author-gate-script",
+        "trialId": "craftbook-author-gate-script-ds4-deepseek-v4-1-flash-552b-q2-2026-12-31T11-32-12-107Z-2pz0",
+        "flag": "harness-nudge",
+        "note": "partly genuine (Reza wrote gateResult(checks) with an array, so the gate rejected the correct report until gate_exhausted; Reza then fixed the template), but both scenario checks reached Reza a turn late: the 12:23 \"no task has been created from craftbook inventory-health-check yet — invoke the craftbook\" was queued behind a 1h turn at 9 t/s (the in-flight deferral caps at 4 min) and delivered at 12:57, 29 min after task /1 existed. Reza reasoned \"so they want invoke_craftbook to create a task\" and started task /2; cancel of /1 was refused, the harness retried /1 with the broken script, both shared the one ds4 slot, and the retry-loop fast path ended the trial at 157m with /2 still queued"
+      },
+      {
+        "round": "r2",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "developer/craftbook-codemod-sweep",
+        "trialId": "craftbook-codemod-sweep-mistral-5-nano-95b-a7b-mxfp4-2026-12-30T16-38-59-237Z-mfia",
+        "flag": "execution-bug",
+        "note": "same defect as r1: the work was 15/16 (only the task gate open), but 14 write_task_note saves arrived as ref+stepId with no body under the dist's stepId-first schema order, so the failure ledger held advance_task_step until a step_stalled pause (schema-order fix in source since r1, not in this run's dist)"
+      },
+      {
+        "round": "r2",
+        "arm": "mistral-5-nano-95b-a7b-mxfp4",
+        "unit": "developer/craftbook-deep-security-review",
+        "trialId": "craftbook-deep-security-review-mistral-5-nano-95b-a7b-mxfp4-2026-12-30T16-17-16-137Z-fo1w",
+        "flag": "execution-bug",
+        "note": "same two defects as Muse: the fallback ensured a Developer (Aidan) two minutes in while Rae was mid-turn, and the repair clamp left Aidan only write_file, so four repairs went to the workspace REPORT.md (3835 B, has the themes section) while the drawer copy (2415 B) never changed"
+      },
+      {
+        "round": "r2",
+        "arm": "muse-glimmer-1.5-30b-q4",
+        "unit": "developer/craftbook-deep-security-review",
+        "trialId": "craftbook-deep-security-review-muse-glimmer-1-5-30b-q4-2026-12-30T14-13-47-036Z-gsls",
+        "flag": "execution-bug",
+        "note": "same defect as r1: two minutes in, the missing-deliverable fallback ensured a Developer (Araba) while the kickoff Reviewer Rae was still mid-turn writing both drawer files; the repair clamp then kept no write_artifact, so Araba answered three \"use write_artifact\" nudges with write_file. The workspace REPORT.md (6067 B) has Systemic Themes and Verified Safe; the drawer copy the checker reads never changed (clamp fix in source since r1, not in this run's dist; fallback fix deferred to after the run)"
+      },
+      {
+        "round": "r2",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "complex-work/craftbook-author-fanout",
+        "trialId": "craftbook-author-fanout-nemotron-cascade3-30b-q4-2026-12-31T01-25-20-814Z-msur",
+        "flag": "execution-bug",
+        "note": "partly genuine (the saved recipe declared no fanout over the store list), but the task never ran: its scope gate named {{workPath}} the book never declared, which this dist cannot fill, so it paused gate_infrastructure; the retry that followed lost its kind to a queued restart-resume and told Neema \"the service restarted\", and Neema looped on read_artifact until recovery ran out (workPath default and retry dedup fixed in source, not in this dist)"
+      },
+      {
+        "round": "r2",
+        "arm": "nemotron-cascade3-30b-q4",
+        "unit": "complex-work/craftbook-export-generalize",
+        "trialId": "craftbook-export-generalize-nemotron-cascade3-30b-q4-2026-12-30T23-28-00-175Z-n280",
+        "flag": "grader-feedback",
+        "note": "genuine miss (the recipe task never got past its check step and no Q2 outputs exist), but Reza wrote out/q1-intake.md and out/q1-clean.json to the drawer with write_artifact 18 times while three scenario checks said each \"does not exist yet\" and never named the drawer copy or the workspace surface; the grader reads the workspace only (fix deferred to after the run)"
+      },
+      {
+        "round": "r2",
+        "arm": "qwen3.8-27b-q4",
+        "unit": "core/conflict-synthesis",
+        "trialId": "conflict-synthesis-qwen3-8-27b-q4-2026-12-30T06-21-06-675Z-xh11",
+        "flag": "grader-feedback",
+        "note": "genuine miss (240,000 and Priya kept under Open questions against the kickoff), but the quarantine and unsupported-amount feedback never said which section held the leak, so four repairs rewrote the Overview; the Meester was also named Priya, the superseded DRI (fix deferred to after the run)"
+      }
+    ]
+  }
+}
