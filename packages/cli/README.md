@@ -94,7 +94,7 @@ Run `gezel --help`, or `--help` on any command, for every option.
 | `gezel bench [list\|results\|submit]` | Run the model scorecard on this computer, with the same tasks, checks, and counting rules as the published one |
 | `gezel growth [on\|off]` | Show or set whether your crew grows: experience points and the level-ups they offer |
 | `gezel account …` | Manage the accounts that sign in to this Gezel from a browser (`list`, `create`, `reset-password`, `disable`, `enable`, `remove`, `sessions`, `sign-out-all`, `setup-link`) |
-| `gezel knowledge …` | Build, check, and search `.gezk` knowledge catalogs (`init`, `build`, `validate`, `inspect`, `export-parquet`, `search`, `nearby`), and manage the ones installed in Gezel (`available`, `install`, `list`, `remove`, `find`) |
+| `gezel knowledge …` | Build, check, and search `.gezk` knowledge catalogs (`init`, `build`, `validate`, `inspect`, `export-parquet`, `search`, `nearby`, `fields`), and manage the ones installed in Gezel (`available`, `install`, `list`, `remove`, `find`) |
 | `gezel secret list\|set\|remove` | Provider keys, stored write-only |
 | `gezel security level [set <level>]` | Show the security level, or set a preset: `super-lockdown`, `lockdown`, or `free` |
 | `gezel security external-services [on\|off]` | Whether Gezel may use web search and other outside services |

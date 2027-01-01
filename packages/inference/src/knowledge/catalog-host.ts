@@ -19,9 +19,19 @@ import type {
   CatalogPlace,
   CatalogTopic,
   CatalogValidationReport,
+  DocumentListing,
+  DocumentScope,
+  FieldCounts,
+  KnowledgeField,
+  KnowledgeFieldFilter,
 } from '@bendyline/gezel-knowledge';
 
-import type { KnowledgeBounds, KnowledgeRadius } from '@bendyline/gezel';
+import type {
+  KnowledgeBounds,
+  KnowledgeFieldCount,
+  KnowledgeFieldValue,
+  KnowledgeRadius,
+} from '@bendyline/gezel';
 import type { SpatialMatch } from '@bendyline/gezel-knowledge';
 
 type OpenHandle = CatalogHandle & { catalogId: string };
@@ -75,6 +85,12 @@ export interface GlobalSearchRequest {
   chunkFtsLimit?: number;
   spatial?: KnowledgeRadius;
   /**
+   * Only documents whose typed fields pass. Like `spatial`, it is applied
+   * before any candidate is chosen, in every shard that holds a match, so the
+   * shard budget does not apply. A catalog without the fields has no matches.
+   */
+  filter?: KnowledgeFieldFilter;
+  /**
    * Media rows to return per modality per catalog from the exact media lane
    * (`CatalogHandle.searchMedia`). Needs `vector`; default 0, so proactive
    * retrieval stays text-only unless it asks.
@@ -94,6 +110,13 @@ export interface GlobalSearchResponse {
   >;
 }
 
+/** What to count over, in each catalog, and how many values to return. */
+export interface FieldCountsRequest extends DocumentListing {
+  field: string;
+  period?: 'year' | 'month';
+  limit: number;
+}
+
 export interface KnowledgeCatalogHost {
   mount(spec: MountSpec): Promise<void>;
   unmount(key: string): Promise<void>;
@@ -101,24 +124,29 @@ export interface KnowledgeCatalogHost {
   prewarm(key: string): Promise<number>;
   /** Deep or shallow validation of an extracted catalog dir (quarantine gate). */
   validate(rootDir: string, deep: boolean): Promise<CatalogValidationReport>;
-  topics(key: string): Promise<CatalogTopic[]>;
+  /** The typed fields the catalog declares. */
+  fields(key: string): Promise<readonly KnowledgeField[]>;
+  /**
+   * How many documents have each value of a field, over the named catalogs
+   * together, added up by value. Done here because a catalog can hold hundreds
+   * of thousands of values and only `limit` of them need to leave the worker.
+   */
+  fieldCounts(
+    keys: readonly string[],
+    request: FieldCountsRequest,
+  ): Promise<FieldCounts & { more: boolean }>;
+  /** The topic tree, its counts limited to a scope when there is one. */
+  topics(key: string, scope?: DocumentScope): Promise<CatalogTopic[]>;
   documentsPage(
     key: string,
-    opts: { topicId?: string; offset?: number; limit?: number; descendants?: boolean },
+    opts: DocumentListing & { offset?: number; limit?: number },
   ): Promise<{ documents: CatalogDocumentMeta[]; total: number }>;
-  documentInitials(
-    key: string,
-    opts: { topicId?: string; descendants?: boolean },
-  ): Promise<CatalogDocumentInitial[]>;
-  documentPosition(
-    key: string,
-    documentId: string,
-    opts: { topicId?: string; descendants?: boolean },
-  ): Promise<number | null>;
+  documentInitials(key: string, opts: DocumentListing): Promise<CatalogDocumentInitial[]>;
+  documentPosition(key: string, documentId: string, opts: DocumentListing): Promise<number | null>;
   nearbyDocuments(
     key: string,
     radius: KnowledgeRadius,
-    opts: { offset?: number; limit?: number },
+    opts: { offset?: number; limit?: number; filter?: KnowledgeFieldFilter },
   ): Promise<{
     documents: Array<CatalogDocumentMeta & SpatialMatch>;
     total: number;
@@ -127,7 +155,11 @@ export interface KnowledgeCatalogHost {
   placesIn(
     key: string,
     area: KnowledgeRadius | readonly KnowledgeBounds[],
-    opts: { order?: 'prominence' | 'distance'; limit?: number },
+    opts: {
+      order?: 'prominence' | 'distance';
+      limit?: number;
+      filter?: KnowledgeFieldFilter;
+    },
   ): Promise<{ documents: CatalogPlace[]; total: number }>;
   getDocument(
     key: string,
@@ -147,9 +179,11 @@ export interface KnowledgeCatalogHost {
 
 /** Direct CatalogHandle host — used by tests and as the no-worker fallback. */
 export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost> {
-  const { CatalogHandle: Handle, validateExtractedCatalog } = await import(
-    '@bendyline/gezel-knowledge'
-  );
+  const {
+    CatalogHandle: Handle,
+    compareFieldCounts,
+    validateExtractedCatalog,
+  } = await import('@bendyline/gezel-knowledge');
   const handles = new Map<string, OpenHandle>();
   /** When each catalog last served a search or warm-up, wall clock. */
   const lastUsed = new Map<string, number>();
@@ -187,34 +221,32 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
 
   const searchImpl = (request: GlobalSearchRequest): GlobalSearchResponse => {
     const keys = request.catalogKeys ?? [...handles.keys()];
+    const scoped = Boolean(request.spatial || request.filter?.length);
     const active = keys
       .map((key) => ({ key, handle: handles.get(key) }))
-      .filter((e): e is { key: string; handle: OpenHandle } => Boolean(e.handle));
+      .filter((e): e is { key: string; handle: OpenHandle } => Boolean(e.handle))
+      .map(({ key, handle }) => ({
+        key,
+        handle,
+        // Which documents may answer, and where each was found.
+        ...handle.selectDocuments({ spatial: request.spatial, filter: request.filter }),
+      }))
+      .filter(({ eligible }) => !eligible || eligible.size > 0);
     for (const { key } of active) markUsed(key);
 
-    const spatial = new Map(
-      active.map(({ key, handle }) => [
-        key,
-        request.spatial ? handle.spatialMatches(request.spatial) : undefined,
-      ]),
-    );
-    const allowed = (key: string) => {
-      const matches = spatial.get(key);
-      return matches ? new Set(matches.keys()) : undefined;
-    };
     const documents: GlobalSearchResponse['documents'] = [];
-    for (const { key, handle } of active) {
+    for (const { key, handle, eligible, places } of active) {
       for (const hit of handle.searchDocumentsFts(
         request.query,
         request.docFtsLimit ?? 8,
-        allowed(key),
+        eligible,
       )) {
         documents.push({
           catalogKey: key,
           catalogId: handle.catalogId,
           documentId: hit.documentId,
           rank: hit.rank,
-          ...spatial.get(key)?.get(hit.documentId),
+          ...places?.get(hit.documentId),
         });
       }
     }
@@ -222,14 +254,13 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
     const chunks: GlobalSearchHit[] = [];
     /** Global routing: score shards across all catalogs, spend S once. */
     const routed = new Map<string, number[]>();
-    if (request.spatial) {
-      for (const { key, handle } of active)
-        routed.set(key, handle.shardsForDocuments(allowed(key)!));
+    for (const { key, handle, eligible } of active) {
+      if (eligible) routed.set(key, handle.shardsForDocuments(eligible));
     }
     if (request.vector) {
       const scored: Array<{ key: string; shardId: number; score: number }> = [];
       for (const { key, handle } of active) {
-        if (request.spatial) continue;
+        if (scoped) continue;
         for (const s of handle.scoreShards(request.vector)) {
           scored.push({ key, shardId: s.shardId, score: s.score });
         }
@@ -241,7 +272,7 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
       }
       // Title-assisted routing: centroid scores alone can leave out the
       // shard holding the very page the question names, so scan it too.
-      const extra = request.spatial ? 0 : (request.titleRouteShards ?? 0);
+      const extra = scoped ? 0 : (request.titleRouteShards ?? 0);
       if (extra > 0) {
         const named: Array<{ key: string; shardId: number; score: number }> = [];
         for (const { key, handle } of active) {
@@ -259,58 +290,80 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
           added++;
         }
       }
-      for (const { key, handle } of active) {
+      for (const { key, handle, eligible, places } of active) {
         const shardIds = routed.get(key);
         if (!shardIds || shardIds.length === 0) continue;
-        for (const hit of handle.searchShards(
-          request.vector,
-          shardIds,
-          request.finalK,
-          allowed(key),
-        )) {
+        for (const hit of handle.searchShards(request.vector, shardIds, request.finalK, eligible)) {
           chunks.push({
             ...hit,
             catalogKey: key,
             catalogId: handle.catalogId,
-            ...spatial.get(key)?.get(hit.documentId),
+            ...places?.get(hit.documentId),
           });
         }
       }
     }
     if (request.vector && (request.mediaK ?? 0) > 0) {
-      for (const { key, handle } of active) {
+      for (const { key, handle, eligible, places } of active) {
         for (const hit of handle.searchMedia(request.vector, {
           perModality: request.mediaK,
-          ...(request.spatial ? { allowedDocumentIds: allowed(key) } : {}),
+          ...(eligible ? { allowedDocumentIds: eligible } : {}),
         })) {
           chunks.push({
             ...hit,
             catalogKey: key,
             catalogId: handle.catalogId,
-            ...spatial.get(key)?.get(hit.documentId),
+            ...places?.get(hit.documentId),
           });
         }
       }
     }
     if (request.includeChunkFts) {
-      for (const { key, handle } of active) {
+      for (const { key, handle, eligible, places } of active) {
         const shardIds = routed.get(key) ?? handle.shards.map((s) => s.id);
         for (const hit of handle.searchChunksFts(
           request.query,
           shardIds,
           request.chunkFtsLimit ?? 8,
-          allowed(key),
+          eligible,
         )) {
           chunks.push({
             ...hit,
             catalogKey: key,
             catalogId: handle.catalogId,
-            ...spatial.get(key)?.get(hit.documentId),
+            ...places?.get(hit.documentId),
           });
         }
       }
     }
     return { chunks, documents };
+  };
+
+  const countsImpl = (
+    keys: readonly string[],
+    { limit, ...listing }: FieldCountsRequest,
+  ): FieldCounts & { more: boolean } => {
+    const sum = { documents: 0, answered: 0, none: 0 };
+    const byValue = new Map<KnowledgeFieldValue, KnowledgeFieldCount>();
+    for (const key of keys) {
+      const counts = mustGet(handles, key).fieldCounts(listing);
+      if (!counts) continue;
+      sum.documents += counts.documents;
+      sum.answered += counts.answered;
+      sum.none += counts.none;
+      for (const { value, name, documents } of counts.values) {
+        const known = byValue.get(value);
+        // Named as the first catalog that has a name for it.
+        const label = known?.name ?? name;
+        byValue.set(value, {
+          value,
+          ...(label ? { name: label } : {}),
+          documents: documents + (known?.documents ?? 0),
+        });
+      }
+    }
+    const values = [...byValue.values()].sort(compareFieldCounts);
+    return { ...sum, values: values.slice(0, limit), more: values.length > limit };
   };
 
   return {
@@ -350,7 +403,9 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
       return loaded;
     },
     validate: async (rootDir, deep) => validateExtractedCatalog(rootDir, { deep }),
-    topics: async (key) => mustGet(handles, key).topics(),
+    fields: async (key) => mustGet(handles, key).fields,
+    fieldCounts: async (keys, request) => countsImpl(keys, request),
+    topics: async (key, scope) => mustGet(handles, key).topics(scope),
     documentsPage: async (key, opts) => mustGet(handles, key).documentsPage(opts),
     documentInitials: async (key, opts) => mustGet(handles, key).documentInitials(opts),
     documentPosition: async (key, documentId, opts) =>

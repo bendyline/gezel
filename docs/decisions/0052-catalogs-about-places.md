@@ -1,6 +1,7 @@
 # 0052 — Catalogs about places say what a place is
 
-Status: Proposed (2026-12)
+Status: Proposed (2026-12). Points 1 to 3 amended by [0053](0053-catalogs-declare-typed-fields.md):
+they are typed fields, not columns, and are in format 0.9.
 
 ## Context
 
@@ -40,6 +41,10 @@ The next format version after 0.8 adds, all optional:
    means the subject is no place, such as an event or an organization.
 3. **`documents.advisories`**, a list of ids. The specification names
    `tragedy`: the subject is people being killed or hurt.
+
+   *1 to 3 amended by [0053](0053-catalogs-declare-typed-fields.md):* a catalog
+   declares them as the fields `gezk.prominence`, `gezk.kind` and
+   `gezk.advisories`, which mean what is said here.
 4. **`locations[].precision`**: `spot` when the point is the place, `area` when
    it is only the middle of something larger or was shared by default.
 5. **Passages as ranges.** A chunk stores where it starts and ends in its
@@ -62,8 +67,8 @@ stores, under one named entry:
 `packages/knowledge/src/reader/place-facts.ts` is the only code that reads it.
 `placesIn`, `/v1/knowledge/places` and the articles found near a point pass the
 facts on, and `prominence` is estimated only where the catalog says nothing. A
-catalog with typed fields will fill the same facts, so apps will not notice the
-change.
+catalog with typed fields ([0053](0053-catalogs-declare-typed-fields.md)) fills
+the same facts from them first, so apps do not notice the change.
 
 ## Alternatives
 

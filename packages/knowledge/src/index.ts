@@ -48,6 +48,9 @@ export type {
   KnowledgeCatalogManifest,
   KnowledgeChunkingProfile,
   KnowledgeEmbeddingProfile,
+  KnowledgeField,
+  KnowledgeFieldFilter,
+  KnowledgeFieldValues,
   KnowledgeRegistryEntry,
   KnowledgeRegistryIndex,
 } from '@bendyline/gezk';
@@ -56,3 +59,5 @@ export type {
 export { embeddingProfileArtifacts } from '@bendyline/gezk';
 
 export type { SpatialMatch, DocumentLocationRow } from './reader/spatial-index.js';
+export { DocumentSelection, type EligibleDocuments } from './reader/document-selection.js';
+export { type FieldCounts, compareFieldCounts } from './reader/field-index.js';

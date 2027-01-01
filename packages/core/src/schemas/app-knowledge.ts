@@ -1,5 +1,10 @@
 import {
+  KNOWLEDGE_FIELD_TYPES,
   KnowledgeBoundsSchema,
+  KnowledgeFieldCountSchema,
+  KnowledgeFieldFilterSchema,
+  KnowledgeFieldIdSchema,
+  KnowledgeFieldValuesSchema,
   KnowledgeIdSchema,
   KnowledgeRadiusSchema,
   isLocalKnowledgeUri,
@@ -11,6 +16,20 @@ const message = z.string().max(2000);
 /** Only these catalogs, among those that are enabled; none named means none searched. */
 const catalogs = z.array(KnowledgeIdSchema).max(64);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
+/**
+ * A catalog a `filter` left out, and the fields it lacks: undeclared, or of
+ * another type than the filter asks for. An app that shows "nothing found" has
+ * to say this too, since these articles were not looked at.
+ */
+export const AppKnowledgeNotSearchedSchema = z
+  .object({ catalogId: KnowledgeIdSchema, fields: z.array(KnowledgeFieldIdSchema).max(64) })
+  .strict();
+/**
+ * In every answer to a query with a `filter`, empty when each catalog was
+ * searched; absent otherwise, because an SDK that predates it reads answers
+ * strictly.
+ */
+const notSearched = z.array(AppKnowledgeNotSearchedSchema).max(512).optional();
 export const AppKnowledgeCatalogSchema = z
   .object({
     id: KnowledgeIdSchema,
@@ -106,6 +125,8 @@ export const AppKnowledgeQuerySchema = z
       .optional(),
     /** Only articles about a place in this circle. A Gezel that predates it refuses the query. */
     spatial: KnowledgeRadiusSchema.optional(),
+    /** Only articles whose typed fields pass. A Gezel that predates it refuses the query. */
+    filter: KnowledgeFieldFilterSchema.optional(),
     catalogs: catalogs.optional(),
   })
   .strict();
@@ -126,6 +147,7 @@ export const AppKnowledgeRetrievalSchema = z
           .strict(),
       )
       .max(8),
+    notSearched,
   })
   .strict();
 /**
@@ -136,20 +158,23 @@ export const AppKnowledgeRetrievalSchema = z
  * Not held to the relevance bar: the model judges a list of titles itself,
  * and the page it wants may rank below the passages a fixed bar admits.
  *
- * `spatial` keeps to articles about a place in a circle, and `catalogs` to some
- * of the enabled ones. `passages` adds the parts of each article that matched,
- * for an app that applies a bar of its own: they are what the search found, not
- * what is known to answer the question. A Gezel that predates any of these
- * refuses the query.
+ * `spatial` keeps to articles about a place in a circle, `filter` to those whose
+ * typed fields pass, and `catalogs` to some of the enabled ones. `passages` adds
+ * the parts of each article that matched, for an app that applies a bar of its
+ * own: they are what the search found, not what is known to answer the
+ * question. `fields` adds what each article says of its typed fields. A Gezel
+ * that predates any of these refuses the query.
  */
 export const AppKnowledgeArticleQuerySchema = z
   .object({
     query: z.string().min(1).max(8192),
     maxResults: z.number().int().min(1).max(25),
     spatial: KnowledgeRadiusSchema.optional(),
+    filter: KnowledgeFieldFilterSchema.optional(),
     catalogs: catalogs.optional(),
     /** Passages per article. */
     passages: z.number().int().min(1).max(3).optional(),
+    fields: z.literal(true).optional(),
   })
   .strict();
 /**
@@ -191,17 +216,20 @@ export const AppKnowledgeArticleSummarySchema = z
     advisories: advisories.optional(),
     /** With `passages`, best first. */
     passages: z.array(AppKnowledgePassageSchema).max(3).optional(),
+    /** With `fields`, where the article says anything about one. */
+    fields: KnowledgeFieldValuesSchema.optional(),
   })
   .strict();
 export const AppKnowledgeArticleListSchema = z
-  .object({ articles: z.array(AppKnowledgeArticleSummarySchema).max(25) })
+  .object({ articles: z.array(AppKnowledgeArticleSummarySchema).max(25), notSearched })
   .strict();
 /**
  * `POST /v1/knowledge/article`: one article from an enabled catalog, a page at
  * a time. `offset` counts characters into its Markdown; a page ends at a
  * paragraph break where one falls in its second half. `details` adds where the
  * text comes from and what it is about on a map, which an app that shows the
- * article owes its reader; a Gezel that predates them refuses the request.
+ * article owes its reader, and `fields` what it says of its typed fields; a Gezel
+ * that predates either refuses the request.
  */
 export const AppKnowledgeArticleReadSchema = z
   .object({
@@ -209,6 +237,7 @@ export const AppKnowledgeArticleReadSchema = z
     offset: z.number().int().min(0).optional(),
     maxCharacters: z.number().int().min(1).max(24000),
     details: z.literal(true).optional(),
+    fields: z.literal(true).optional(),
   })
   .strict();
 export const AppKnowledgeArticleDetailsSchema = z
@@ -236,6 +265,8 @@ export const AppKnowledgeArticleSchema = z
     nextOffset: z.number().int().min(0).nullable(),
     totalCharacters: z.number().int().min(0),
     details: AppKnowledgeArticleDetailsSchema.optional(),
+    /** With `fields`, where the article says anything about one. */
+    fields: KnowledgeFieldValuesSchema.optional(),
   })
   .strict();
 /**
@@ -244,7 +275,8 @@ export const AppKnowledgeArticleSchema = z
  * or two for an area across the antimeridian. An area can hold thousands, so
  * they come best first and up to `limit`: by `prominence` (the default), or by
  * `distance` from a circle's centre. An article in several overlapping catalogs
- * is one place.
+ * is one place. `filter` and `fields` do what they do for articles, and a Gezel
+ * that predates them refuses the query.
  */
 export const AppKnowledgePlacesQuerySchema = z
   .object({
@@ -252,7 +284,9 @@ export const AppKnowledgePlacesQuerySchema = z
     bounds: z.array(KnowledgeBoundsSchema).min(1).max(2).optional(),
     order: z.enum(['prominence', 'distance']).optional(),
     limit: z.number().int().min(1).max(200),
+    filter: KnowledgeFieldFilterSchema.optional(),
     catalogs: catalogs.optional(),
+    fields: z.literal(true).optional(),
   })
   .strict()
   .refine(
@@ -284,6 +318,7 @@ export const AppKnowledgePlaceSchema = z
     advisories: advisories.optional(),
     /** `area`: the point is only the middle of something larger. Absent when the catalog does not say. */
     precision: z.enum(['spot', 'area']).optional(),
+    fields: KnowledgeFieldValuesSchema.optional(),
   })
   .strict();
 export const AppKnowledgePlacesSchema = z
@@ -291,6 +326,61 @@ export const AppKnowledgePlacesSchema = z
     places: z.array(AppKnowledgePlaceSchema).max(200),
     /** The area holds more than `limit`. */
     more: z.boolean(),
+    notSearched,
+  })
+  .strict();
+/**
+ * `POST /v1/knowledge/fields`: the typed fields the person's enabled catalogs
+ * declare, which is what a `filter` can ask for. One id with two types is two
+ * fields. An older Gezel has no such route (404).
+ */
+export const AppKnowledgeFieldsQuerySchema = z.object({ catalogs: catalogs.optional() }).strict();
+export const AppKnowledgeFieldsSchema = z
+  .object({
+    fields: z
+      .array(
+        z
+          .object({
+            id: KnowledgeFieldIdSchema,
+            type: z.enum(KNOWLEDGE_FIELD_TYPES),
+            name: label,
+            description: message.optional(),
+            /** An article may have several values. */
+            many: z.boolean(),
+            catalogs: z.array(KnowledgeIdSchema).max(512),
+          })
+          .strict(),
+      )
+      .max(4096),
+  })
+  .strict();
+/**
+ * `POST /v1/knowledge/counts`: how many articles have each value of a field,
+ * for a list to pick from. Exact, and added up across catalogs by value id.
+ * `period` counts a date field by year or month.
+ */
+export const AppKnowledgeCountsQuerySchema = z
+  .object({
+    field: KnowledgeFieldIdSchema,
+    period: z.enum(['year', 'month']).optional(),
+    filter: KnowledgeFieldFilterSchema.optional(),
+    spatial: KnowledgeRadiusSchema.optional(),
+    catalogs: catalogs.optional(),
+    limit: z.number().int().min(1).max(1000),
+  })
+  .strict();
+export const AppKnowledgeCountsSchema = z
+  .object({
+    /** Null when none of the catalogs has the field. */
+    type: z.enum(KNOWLEDGE_FIELD_TYPES).nullable(),
+    /** Articles counted over, those with a value, and those that say they have none. */
+    documents: z.number().int().nonnegative(),
+    answered: z.number().int().nonnegative(),
+    none: z.number().int().nonnegative(),
+    values: z.array(KnowledgeFieldCountSchema.strict()).max(1000),
+    more: z.boolean(),
+    /** Catalogs without the counted field, or without one the filter names. */
+    notSearched: z.array(AppKnowledgeNotSearchedSchema).max(512),
   })
   .strict();
 /**
@@ -324,3 +414,12 @@ export type AppKnowledgePassage = z.infer<typeof AppKnowledgePassageSchema>;
 export type AppKnowledgePlacesQuery = z.infer<typeof AppKnowledgePlacesQuerySchema>;
 export type AppKnowledgePlace = z.infer<typeof AppKnowledgePlaceSchema>;
 export type AppKnowledgePlaces = z.infer<typeof AppKnowledgePlacesSchema>;
+export type AppKnowledgeNotSearched = z.infer<typeof AppKnowledgeNotSearchedSchema>;
+/** What `filter` takes: clauses over typed fields, all of which have to pass. */
+export type AppKnowledgeFilter = z.infer<typeof KnowledgeFieldFilterSchema>;
+/** What an article says of its typed fields. An empty list means it says it has none. */
+export type AppKnowledgeFieldValues = z.infer<typeof KnowledgeFieldValuesSchema>;
+export type AppKnowledgeFieldsQuery = z.infer<typeof AppKnowledgeFieldsQuerySchema>;
+export type AppKnowledgeFields = z.infer<typeof AppKnowledgeFieldsSchema>;
+export type AppKnowledgeCountsQuery = z.infer<typeof AppKnowledgeCountsQuerySchema>;
+export type AppKnowledgeCounts = z.infer<typeof AppKnowledgeCountsSchema>;

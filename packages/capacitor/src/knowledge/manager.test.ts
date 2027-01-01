@@ -78,6 +78,14 @@ function fakeHost() {
     mount: vi.fn(async () => undefined),
     unmount: vi.fn(async () => undefined),
     topics: vi.fn(async () => [{ id: 'places', name: 'Places' }]),
+    fields: vi.fn<KnowledgeCatalogHost['fields']>(async () => []),
+    fieldCounts: vi.fn<KnowledgeCatalogHost['fieldCounts']>(async () => ({
+      documents: 12,
+      answered: 9,
+      none: 1,
+      values: [{ value: 'hotel', name: 'Hotel', documents: 9 }],
+      more: false,
+    })),
     search: vi.fn(async (request: { vector?: Float32Array }) => ({
       chunks: request.vector
         ? [hit(uid(1), 'panama-hotel', 0.89), hit(uid(2), 'space-needle', 0.8)]
@@ -89,6 +97,7 @@ function fakeHost() {
       title: documentId === 'panama-hotel' ? 'Panama Hotel' : documentId,
       topicId: 'places',
       markdown: `${documentId} body`,
+      fields: { 'guide.kind': 'hotel' },
     })),
     placesIn: vi.fn(async () => ({
       total: 1,
@@ -320,6 +329,56 @@ describe('createMobileKnowledge', () => {
     await expect(knowledge.article({ uri, maxCharacters: 100 })).rejects.toMatchObject({
       code: 'article_not_found',
     });
+  });
+
+  it('filters by typed fields, and names a catalog that does not declare them', async () => {
+    const { knowledge, host } = subject({ [CATALOG.id]: [ARCHIVE] });
+    const filter = [{ field: 'guide.kind', in: ['hotel'] }];
+    const notSearched = [{ catalogId: CATALOG.id, fields: ['guide.kind'] }];
+    const spatial = { latitude: 47.6, longitude: -122.3, radiusMeters: 5000 };
+    const nothing = { field: 'guide.kind', limit: 5 };
+    expect(await knowledge.articles({ query: 'hotel', maxResults: 3, filter })).toMatchObject({
+      notSearched,
+    });
+    expect(await knowledge.places({ spatial, limit: 5, filter })).toEqual({
+      places: [],
+      more: false,
+      notSearched,
+    });
+    expect(await knowledge.counts(nothing)).toMatchObject({ type: null, notSearched });
+    expect(host.fieldCounts).toHaveBeenLastCalledWith([], nothing);
+    expect(await knowledge.fields()).toEqual({ fields: [] });
+
+    // The same catalog with the field: mounted again, as a new version would be.
+    await knowledge.update({ action: 'disable', catalogId: CATALOG.id });
+    host.fields.mockResolvedValue([{ id: 'guide.kind', type: 'keyword', name: 'Kind' }]);
+    await knowledge.update({ action: 'enable', catalogId: CATALOG.id });
+    expect(await knowledge.fields()).toEqual({
+      fields: [
+        { id: 'guide.kind', type: 'keyword', name: 'Kind', many: false, catalogs: [CATALOG.id] },
+      ],
+    });
+    const { articles, ...rest } = await knowledge.articles({
+      query: 'hotel',
+      maxResults: 3,
+      filter,
+      fields: true,
+    });
+    expect(rest).toEqual({ notSearched: [] });
+    expect(articles[0]?.fields).toEqual({ 'guide.kind': 'hotel' });
+    expect(host.search).toHaveBeenLastCalledWith(expect.objectContaining({ filter }));
+    expect(await knowledge.retrieve({ ...query, filter })).toMatchObject({ notSearched: [] });
+    expect(host.search).toHaveBeenLastCalledWith(expect.objectContaining({ filter }));
+    expect(await knowledge.counts({ ...nothing, filter })).toEqual({
+      type: 'keyword',
+      documents: 12,
+      answered: 9,
+      none: 1,
+      values: [{ value: 'hotel', name: 'Hotel', documents: 9 }],
+      more: false,
+      notSearched: [],
+    });
+    expect(host.fieldCounts).toHaveBeenLastCalledWith([KEY], { ...nothing, filter });
   });
 
   it('leaves the query model out when asked', async () => {

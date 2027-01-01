@@ -12,9 +12,11 @@ import {
   FIXTURE_ASSETS,
   FIXTURE_CHUNKING_PROFILE,
   FIXTURE_EMBEDDING_PROFILE,
+  FIXTURE_FIELDS,
   FIXTURE_TOPICS,
   fakeCountTokens,
   fakeEmbed,
+  fixtureFields,
   fixtureMeta,
   fixtureOrdinal,
   generateFixtureCorpus,
@@ -54,7 +56,10 @@ async function compileFixture(
   outputPath: string,
   embeddingProfile: KnowledgeEmbeddingProfile,
   count: number,
-  { withLocation = true }: { withLocation?: boolean } = {},
+  {
+    withLocation = true,
+    withFields = false,
+  }: { withLocation?: boolean; withFields?: boolean } = {},
 ): Promise<void> {
   const docs = generateFixtureCorpus(count, 7);
   if (withLocation) {
@@ -62,7 +67,9 @@ async function compileFixture(
       { id: 'subject', latitude: 47.6062, longitude: -122.3321, role: 'subject' },
     ];
   }
+  if (withFields) for (const [i, doc] of docs.entries()) doc.fields = fixtureFields(i);
   await compileKnowledgeCatalog({
+    ...(withFields ? { fields: FIXTURE_FIELDS } : {}),
     catalog: {
       id: 'fixture-en',
       version: '1.0.0',
@@ -280,6 +287,42 @@ describe.skipIf(!binaryPath)('exportCatalogParquet', () => {
       duckdb: { binaryPath },
     });
     expect(report.files.map((f) => f.sha256)).toEqual(fromArchive.files.map((f) => f.sha256));
+  }, 120_000);
+
+  it('exports what documents say about typed fields, one row for each value', async () => {
+    if (!binaryPath) return;
+    const withFields = join(dir, 'fields', 'fixture-en-1.0.0.gezk');
+    await compileFixture(withFields, FIXTURE_EMBEDDING_PROFILE, 20, { withFields: true });
+    const report = await exportCatalogParquet({
+      source: { archivePath: withFields },
+      outDir: join(dir, 'out-fields'),
+      duckdb: { binaryPath },
+    });
+    const file = join(dir, 'out-fields', 'document-fields.parquet');
+    const rows = await query(`SELECT * FROM '${file}' ORDER BY document_id, field, value;`);
+    expect(report.files.find((f) => f.table === 'document_fields')?.rows).toBe(rows.length);
+    const expected = Array.from({ length: 20 }, (_, i) =>
+      Object.entries(fixtureFields(i)).flatMap(([field, given]): Array<Record<string, unknown>> => {
+        const values = Array.isArray(given) ? given : [given];
+        const { type } = FIXTURE_FIELDS.find((entry) => entry.id === field) ?? {};
+        const row = { document_id: `doc-${String(i).padStart(4, '0')}`, field, type };
+        return values.length === 0
+          ? [{ ...row, value: null, value_number: null }]
+          : values.map((value) => ({
+              ...row,
+              value: String(value),
+              value_number: typeof value === 'string' ? null : Number(value),
+            }));
+      }),
+    ).flat();
+    const key = (row: Record<string, unknown>) => `${row.document_id} ${row.field} ${row.value}`;
+    const byKey = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+      key(a) < key(b) ? -1 : 1;
+    expect(rows.sort(byKey)).toEqual(expected.sort(byKey));
+    const [declared] = await query(
+      `SELECT decode(value) AS fields FROM parquet_kv_metadata('${file}') WHERE decode(key) = 'gezk_fields';`,
+    );
+    expect(JSON.parse(String(declared?.fields))).toEqual(FIXTURE_FIELDS);
   }, 120_000);
 
   it('exports a catalog with no geolocated documents', async () => {

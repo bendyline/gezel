@@ -9,6 +9,9 @@ import * as core from './knowledge.js';
  */
 const TOOLCHAIN_ONLY = new Set([
   'ROUTER_DDL',
+  'ROUTER_DDL_V4',
+  'ROUTER_DDL_V6',
+  'routerDdlFor',
   'SHARD_DDL',
   'SHARD_DDL_V4',
   'SHARD_DDL_V5',
@@ -55,6 +58,6 @@ describe('core forwards the gezk format surface', () => {
   it('forwards live bindings, not undefined placeholders', () => {
     expect(typeof core.parseKnowledgeUri).toBe('function');
     expect(typeof core.KnowledgeCatalogManifestSchema.safeParse).toBe('function');
-    expect(core.GEZK_FORMAT_VERSION).toBe('0.8');
+    expect(core.GEZK_FORMAT_VERSION).toBe('0.9');
   });
 });

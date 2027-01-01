@@ -64,6 +64,8 @@ export const GEZEL_TOOL_DESCRIPTIONS = {
     'Create or update a document in the shared documents library (markdown preferred). Use for durable cross-project knowledge — guidelines, policies, style rules. For knowledge specific to one project, use a folder named after that project (e.g. "acme-site/decisions.md"). Deliverables for the current job belong in the workspace or artifacts, not here.',
   knowledge_nearby:
     'Find reference articles whose subject locations lie within a radius. Uses this project’s enabled knowledge catalogs, deduplicates regional copies, returns distances and citations. Continue with nextCursor using the same radius and filters.',
+  knowledge_fields:
+    'List the typed fields this project’s knowledge catalogs declare, such as a product, a date or a type. With `field`, count how many articles have each value. Use the ids and values it returns in the `filter` of `search` and `knowledge_nearby`.',
   search:
     "Search indexed knowledge by meaning and keywords through one simple surface. Covers the active and linked projects' workspaces, artifacts, and memories, the shared document library, and any installed knowledge catalogs (reference material with citation URIs). Every result carries provenance and an exact path/line when available — open hits with `read_file` (workspace, including `../<project-id>/...` linked paths), `read_artifact` (artifacts), or `read_document` (shared paths and knowledge:// URIs). This is the preferred discovery tool; `grep_files` remains best for exact strings and regular expressions.",
   search_memory:

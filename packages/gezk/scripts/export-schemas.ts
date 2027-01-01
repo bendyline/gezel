@@ -27,6 +27,8 @@ import {
   KnowledgeCatalogManifestSchema,
   KnowledgeChunkingProfileSchema,
   KnowledgeEmbeddingProfileSchema,
+  KnowledgeFieldFilterSchema,
+  KnowledgeFieldSchema,
   KnowledgeLocationSchema,
   KnowledgeRadiusSchema,
   KnowledgeRegistryIndexSchema,
@@ -53,6 +55,8 @@ export const GEZK_SCHEMA_EXPORTS: ReadonlyArray<[filename: string, schema: z.Zod
   ['embedding-profile.schema.json', KnowledgeEmbeddingProfileSchema],
   ['chunking-profile.schema.json', KnowledgeChunkingProfileSchema],
   ['catalog-document.schema.json', CatalogDocumentSchema],
+  ['document-field.schema.json', KnowledgeFieldSchema],
+  ['field-filter.schema.json', KnowledgeFieldFilterSchema],
   ['document-location.schema.json', KnowledgeLocationSchema],
   ['radius-query.schema.json', KnowledgeRadiusSchema],
   ['spatial-manifest.schema.json', KnowledgeSpatialManifestSchema],
@@ -72,16 +76,25 @@ export function renderSchema(filename: string, schema: z.ZodType): string {
     withId.allOf = [
       {
         if: {
-          properties: { formatVersion: { enum: ['0.7', '0.8'] } },
+          properties: { formatVersion: { enum: ['0.7', '0.8', '0.9'] } },
           required: ['formatVersion'],
         },
         // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditionals require the then keyword.
         then: { required: ['spatial'] },
       },
       {
-        if: { properties: { formatVersion: { const: '0.8' } }, required: ['formatVersion'] },
+        if: {
+          properties: { formatVersion: { enum: ['0.8', '0.9'] } },
+          required: ['formatVersion'],
+        },
         // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditionals require the then keyword.
         then: { properties: { counts: { required: ['media'] } } },
+      },
+      {
+        if: { properties: { formatVersion: { const: '0.9' } }, required: ['formatVersion'] },
+        // biome-ignore lint/suspicious/noThenProperty: JSON Schema conditionals require the then keyword.
+        then: { required: ['fields'] },
+        else: { properties: { fields: false } },
       },
     ];
   }
@@ -113,6 +126,8 @@ schemas that catalogs published under ${GEZK_FORMAT_VERSION} point at.
 | \`embedding-profile.schema.json\` | The \`embedding\` block of a manifest |
 | \`chunking-profile.schema.json\` | The \`chunking\` block of a manifest |
 | \`catalog-document.schema.json\` | One normalized document fed to a compiler |
+| \`document-field.schema.json\` | One typed field a catalog declares in its manifest |
+| \`field-filter.schema.json\` | A filter on those fields: clauses that must all hold |
 | \`document-location.schema.json\` | A typed subject/associated document point |
 | \`radius-query.schema.json\` | A radius predicate in degrees and metres |
 | \`spatial-manifest.schema.json\` | Location counts and subject-point coverage |

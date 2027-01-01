@@ -7,6 +7,8 @@
 import {
   type KnowledgeCatalogRef,
   type KnowledgeEmbeddingProfile,
+  type KnowledgeField,
+  type KnowledgeFieldFilter,
   type KnowledgeRadius,
   type KnowledgeSemanticSearchMode,
   type UnifiedSearchResult,
@@ -31,6 +33,8 @@ export interface UnifiedSearchCatalog {
   embedding: KnowledgeEmbeddingProfile;
   /** topic id → display name, from the shipped TOC. */
   topicNames: Map<string, string>;
+  /** The typed fields it declares; empty before format 0.9. */
+  fields: readonly KnowledgeField[];
 }
 
 export interface UnifiedSearchDeps {
@@ -53,6 +57,8 @@ export type UnifiedSearchOptions = {
   maxResults: number;
   projectId?: string;
   spatial?: KnowledgeRadius;
+  /** Only documents whose typed fields pass (`answeringCatalogs` says where they can). */
+  filter?: KnowledgeFieldFilter;
   catalogs?: readonly string[];
   /** Search a profile group keyword-only when its query model is not ready by then. */
   queryEmbedBudgetMs?: number;
@@ -113,6 +119,8 @@ const MEDIA_PER_DOCUMENT = 1;
  * from monopolizing the merged list. A search scoped to one catalog has
  * nothing to share the list with, and the cap cut the Knowledge browser's
  * search for "blob" in an Azure-docs catalog — 348 matching titles — to six.
+ * Nor does it apply to a place or a field filter, which already say what
+ * belongs in the list.
  */
 const PER_CATALOG_CAP = 6;
 /** Lexical candidates fetched per arm before fusion, at the least. */
@@ -199,6 +207,7 @@ export async function searchUnifiedCatalogs(
       docFtsLimit: Math.max(DOC_FTS_MIN, opts.maxResults),
       chunkFtsLimit: Math.max(CHUNK_FTS_MIN, opts.maxResults),
       spatial: opts.spatial,
+      filter: opts.filter,
     };
     let part: Awaited<ReturnType<KnowledgeCatalogHost['search']>>;
     try {
@@ -357,7 +366,7 @@ export async function searchUnifiedCatalogs(
   const seenSpatial = new Set<string>();
   const out: UnifiedSearchResult[] = [];
   const perCatalogCount = new Map<string, number>();
-  const capPerCatalog = !opts.spatial && active.length > 1;
+  const capPerCatalog = !opts.spatial && !opts.filter?.length && active.length > 1;
   const mediaPerDocument = new Map<string, number>();
   let mediaResults = 0;
   for (const entry of ordered) {

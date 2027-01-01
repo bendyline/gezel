@@ -10,11 +10,32 @@ Python reference reader. Gezel is its reference
 TypeScript implementation and the decision that opened it is
 [ADR 0012](decisions/0012-gezk-open-format.md).
 
-Current implementation: **0.8** (index schema 5), retaining reads of 0.5
-(schema 2), 0.6 (schema 3) and 0.7 (schema 4). The writer emits the
-**oldest** generation that can express a catalog — 0.7, unless the catalog
-uses 0.8 vocabulary — so catalog updates keep reaching readers that predate
-0.8. 0.8 adds, over 0.7:
+Current implementation: **0.9** (index schema 6), retaining reads of 0.5
+(schema 2), 0.6 (schema 3), 0.7 (schema 4) and 0.8 (schema 5). The writer emits
+the **oldest** generation that can express a catalog — 0.7, unless the catalog
+uses 0.8 vocabulary or declares fields — so catalog updates keep reaching readers
+that predate 0.8.
+
+0.9 adds **typed fields** over 0.8
+([decision 0053](decisions/0053-catalogs-declare-typed-fields.md), and
+[how to use them](knowledge-fields.md)):
+
+- **The manifest's `fields`** is required and lists what the catalog declares: an
+  id, a type (`keyword`, `date`, `number`, `boolean`), a name for people, `many`,
+  and names for keyword values. The router repeats the list as `fields_json` in
+  its `meta`.
+- **Documents are numbered.** In the router, `documents.n` runs densely from 1
+  and is the rowid of `fts_documents`. `chunk_first` and `chunk_count` say which
+  rows of the shard's `chunks` are the document's. `id` stays unique.
+- **`field_values(field, value, n)`** has one row for each value, where `field`
+  is the position in the list. A date is stored as it was written, a boolean as 0
+  or 1. **`field_empty(field, n)`** has a row where a document says "none".
+- **Shards do not change**, apart from the schema version they state.
+- **`gezk.kind`, `gezk.prominence` and `gezk.advisories`** have a meaning of their
+  own (`GEZK_FIELDS`). Other ids under `gezk.` are reserved: the compiler refuses
+  them, and a reader accepts them.
+
+0.8 adds, over 0.7:
 
 - **Profile fields.** `model.files` pins every further file the runtime
   loads (external-data weight sidecars such as `onnx/model.onnx_data`, and
@@ -38,10 +59,10 @@ uses 0.8 vocabulary — so catalog updates keep reaching readers that predate
   catalog's `dimensions` is refused with a typed `CatalogQueryError`
   before any scan; the daemon falls back to keyword search for that group.
 
-The compiler does not emit media rows yet; they arrive with the multimodal
-embedding profile. The 0.8 draft specification and the Python reference
-reader's support for it are still to be written in bendyline/gezk; the local
-JSON Schemas (`packages/gezk/schemas/0.8/`) and conformance kit are current.
+The 0.8 and 0.9 draft specifications and the Python reference reader's support
+for them are still to be written in bendyline/gezk; the local JSON Schemas
+(`packages/gezk/schemas/`) and conformance kit are current. Until they are, and
+until a release of Gezel that reads 0.9 is out, publish no catalog with fields.
 
 The shared TOC reference contract (0.7) is documented in
 [gezk-shared-toc.md](gezk-shared-toc.md) and the 0.7 draft in bendyline/gezk,

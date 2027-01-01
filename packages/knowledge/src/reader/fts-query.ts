@@ -50,6 +50,12 @@
 
 import type { DatabaseSync } from '../format/node-sqlite.js';
 import { QUERY_STOP_WORDS } from '../query-stopwords.js';
+import {
+  DocumentSelection,
+  type EligibleDocuments,
+  rankedWithin,
+  rowMaskOf,
+} from './document-selection.js';
 
 /**
  * What a request asks to have made, which in a reference catalog is never
@@ -135,29 +141,44 @@ export function documentFtsTopIds(
   db: DatabaseSync,
   query: string,
   limit: number,
-  allowedDocumentIds?: ReadonlySet<string>,
+  eligible?: EligibleDocuments,
 ): string[] {
   const match = contentFtsQuery(query);
-  if (!match || allowedDocumentIds?.size === 0) return [];
-  const scope = allowedDocumentIds ? JSON.stringify([...allowedDocumentIds]) : null;
+  if (!match || eligible?.size === 0) return [];
   const title = query.normalize('NFKC').trim();
-  const ids = namedTitleMatches(db, query, limit, allowedDocumentIds).map((m) => m.documentId);
-  const rest = db
-    .prepare(
-      `SELECT document_id FROM fts_documents WHERE fts_documents MATCH ?
-       ${scope === null ? '' : 'AND document_id IN (SELECT value FROM json_each(?))'}
-       ORDER BY (title = ? COLLATE NOCASE) DESC, ${DOCUMENT_FTS_ORDER} LIMIT ?`,
-    )
-    .all(
-      ...(scope === null
-        ? [match, title, limit + ids.length]
-        : [match, scope, title, limit + ids.length]),
-    ) as Array<{ document_id: string }>;
+  const ids = namedTitleMatches(db, query, limit, eligible).map((m) => m.documentId);
+  const rest = rankedDocuments(eligible, limit + ids.length, (condition, params, reach) =>
+    db
+      .prepare(
+        `SELECT rowid, document_id FROM fts_documents WHERE fts_documents MATCH ? ${condition}
+         ORDER BY (title = ? COLLATE NOCASE) DESC, ${DOCUMENT_FTS_ORDER} LIMIT ?`,
+      )
+      .all(match, ...params, title, reach),
+  ) as Array<{ document_id: string }>;
   for (const row of rest) {
     if (ids.length >= limit) break;
     if (!ids.includes(row.document_id)) ids.push(row.document_id);
   }
   return ids;
+}
+
+type DocumentRow = Record<string, unknown>;
+
+/** A ranked `fts_documents` read limited to the eligible documents, by id or by number. */
+function rankedDocuments(
+  eligible: EligibleDocuments | undefined,
+  limit: number,
+  read: (condition: string, params: string[], limit: number) => DocumentRow[],
+): DocumentRow[] {
+  if (!eligible) return read('', [], limit);
+  if (eligible instanceof DocumentSelection) {
+    return rankedWithin(rowMaskOf(eligible), limit, read, (row) => Number(row.rowid));
+  }
+  return read(
+    'AND document_id IN (SELECT value FROM json_each(?))',
+    [JSON.stringify([...eligible])],
+    limit,
+  );
 }
 
 /**
@@ -288,9 +309,9 @@ export function namedTitleMatches(
   db: DatabaseSync,
   query: string,
   limit: number,
-  allowedDocumentIds?: ReadonlySet<string>,
+  eligible?: EligibleDocuments,
 ): NamedTitleMatch[] {
-  if (allowedDocumentIds?.size === 0) return [];
+  if (eligible?.size === 0) return [];
   const raw = query.normalize('NFKC').trim();
   const words = [...new Set(nameWords(raw))].slice(0, 16);
   const content = words.filter((w) => !NAME_STOPWORDS.has(w));
@@ -305,11 +326,15 @@ export function namedTitleMatches(
   const stats = titleStats(db);
   const expression = `title : (${content.map(quoteToken).join(' OR ')})`;
   const rows = (
-    allowedDocumentIds
-      ? db
-          .prepare(`SELECT document_id, title FROM fts_documents WHERE fts_documents MATCH ?
-        AND document_id IN (SELECT value FROM json_each(?)) ORDER BY ${DOCUMENT_FTS_ORDER} LIMIT ?`)
-          .all(expression, JSON.stringify([...allowedDocumentIds]), NAMED_TITLE_CANDIDATES)
+    eligible
+      ? rankedDocuments(eligible, NAMED_TITLE_CANDIDATES, (condition, params, reach) =>
+          db
+            .prepare(
+              `SELECT rowid, document_id, title FROM fts_documents
+               WHERE fts_documents MATCH ? ${condition} ORDER BY ${DOCUMENT_FTS_ORDER} LIMIT ?`,
+            )
+            .all(expression, ...params, reach),
+        )
       : stats.candidates.all(expression, NAMED_TITLE_CANDIDATES)
   ) as Array<{ document_id: string; title: string }>;
   const named: Array<NamedTitleMatch & { order: number; whole: boolean }> = [];

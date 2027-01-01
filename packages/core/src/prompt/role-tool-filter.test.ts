@@ -319,7 +319,14 @@ describe('expandToolsetGroups', () => {
   it('expands a group id to its tool names', () => {
     const tools = expandToolsetGroups(['memory']);
     expect(tools).toEqual(
-      new Set(['search', 'knowledge_nearby', 'search_memory', 'save_memory', 'list_memories']),
+      new Set([
+        'search',
+        'knowledge_nearby',
+        'knowledge_fields',
+        'search_memory',
+        'save_memory',
+        'list_memories',
+      ]),
     );
   });
 

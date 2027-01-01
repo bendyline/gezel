@@ -267,6 +267,13 @@ import {
   typedKickoffWatch,
 } from './kickoff-text.js';
 import {
+  KnowledgeFilterInputSchema,
+  knowledgeCountsText,
+  knowledgeFieldsText,
+  notSearchedText,
+  readKnowledgeFilter,
+} from './knowledge-fields.js';
+import {
   type LinkedWorkspaceTarget,
   isLinkedWorkspacePath,
   linkedProjectEntries,
@@ -315,6 +322,7 @@ import {
 import {
   ExecutionToolOutputSchema,
   GitToolOutputSchema,
+  KnowledgeFieldsToolOutputSchema,
   ListToolOutputSchema,
   MemoryListToolOutputSchema,
   MemorySaveToolOutputSchema,
@@ -12385,10 +12393,13 @@ Worked example — a tiny red heart on white:
   server.tool(
     'knowledge_nearby',
     GEZEL_TOOL_DESCRIPTIONS.knowledge_nearby,
-    KnowledgeNearbyRequestSchema.shape,
+    { ...KnowledgeNearbyRequestSchema.shape, filter: KnowledgeFilterInputSchema },
     async (body) => {
       try {
-        const found = await api.toolKnowledgeNearby(projectId, body);
+        const found = await api.toolKnowledgeNearby(projectId, {
+          ...body,
+          filter: readKnowledgeFilter(body.filter),
+        });
         const result = {
           ...found,
           documents: found.documents.map((document) => ({
@@ -12423,6 +12434,53 @@ Worked example — a tiny red heart on white:
     },
   );
 
+  server.tool(
+    'knowledge_fields',
+    GEZEL_TOOL_DESCRIPTIONS.knowledge_fields,
+    {
+      field: z
+        .string()
+        .optional()
+        .describe('A field id to count the values of. Omit to list the fields.'),
+      period: z.enum(['year', 'month']).optional().describe('Count a date field by year or month.'),
+      filter: KnowledgeFilterInputSchema,
+      catalogs: z.array(KnowledgeIdSchema).optional().describe('Only these knowledge catalogs.'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .optional()
+        .describe('Values to return, the most frequent first (default 50).'),
+    },
+    async ({ field, period, filter, catalogs, limit }) => {
+      try {
+        if (!field) {
+          const { fields } = await api.toolKnowledgeFields(projectId, { catalogs });
+          return okResult(
+            KnowledgeFieldsToolOutputSchema,
+            { summary: `${fields.length} knowledge fields.`, fields },
+            { text: knowledgeFieldsText(fields) },
+          );
+        }
+        const counts = await api.toolKnowledgeCounts(projectId, {
+          field,
+          period,
+          filter: readKnowledgeFilter(filter),
+          catalogs,
+          limit: limit ?? 50,
+        });
+        return okResult(
+          KnowledgeFieldsToolOutputSchema,
+          { summary: `${counts.values.length} values of ${field}.`, counts },
+          { text: knowledgeCountsText(counts) },
+        );
+      } catch (error) {
+        return errorResult(`knowledge_fields failed: ${unwrapApiError(error)}`);
+      }
+    },
+  );
+
   /** Per-hit snippet cap in the rendered `search` text (structuredContent keeps the full snippet). */
   server.tool(
     'search',
@@ -12431,6 +12489,7 @@ Worked example — a tiny red heart on white:
       spatial: KnowledgeRadiusSchema.optional().describe(
         'Restrict knowledge to subject locations within this radius, in meters.',
       ),
+      filter: KnowledgeFilterInputSchema,
       catalogs: z
         .array(KnowledgeIdSchema)
         .optional()
@@ -12467,8 +12526,9 @@ Worked example — a tiny red heart on white:
           'Only results under this path prefix (e.g. "src/engine/" or "../<project-id>/docs/"). Narrowing only.',
         ),
     }).shape,
-    async ({ query, sources, maxResults, cursor, pathPrefix, spatial, catalogs }) => {
+    async ({ query, sources, maxResults, cursor, pathPrefix, spatial, filter, catalogs }) => {
       try {
+        const fieldFilter = readKnowledgeFilter(filter);
         const res = await api.toolSearch(projectId, {
           query,
           gezelId,
@@ -12478,10 +12538,11 @@ Worked example — a tiny red heart on white:
           // "strong" hits crowded the named catalog off the page.
           ...(sources
             ? { sources }
-            : spatial || catalogs
+            : spatial || fieldFilter || catalogs
               ? { sources: ['knowledge'] as const }
               : {}),
           ...(spatial ? { spatial } : {}),
+          ...(fieldFilter ? { filter: fieldFilter } : {}),
           ...(catalogs ? { catalogs } : {}),
           ...(maxResults ? { maxResults } : {}),
           ...(cursor ? { offset: cursor } : {}),
@@ -12529,8 +12590,9 @@ Worked example — a tiny red heart on white:
                   : {}),
             engine: 'scoped-index',
             craftbooks: res.craftbooks,
+            ...(res.notSearched ? { notSearched: res.notSearched } : {}),
           },
-          { text },
+          { text: [text, notSearchedText(res.notSearched)].filter(Boolean).join('\n') },
         );
       } catch (err) {
         return errorResult(`search failed: ${unwrapApiError(err)}`);

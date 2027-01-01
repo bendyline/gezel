@@ -16,6 +16,9 @@
  *   PATCH  /api/knowledge/catalogs/:catalogId          enable / disable / auto-update
  *   DELETE /api/knowledge/catalogs/:catalogId          remove ref + private bytes
  *   POST   /api/knowledge/search                       browser/global catalog search
+ *   POST   /api/knowledge/nearby                       articles about places in a circle
+ *   GET    /api/knowledge/fields?catalog=<id>          the typed fields the enabled catalogs declare
+ *   POST   /api/knowledge/counts                       how many documents have each value of a field
  *   GET    /api/knowledge/catalogs/:catalogId/topics   the shipped TOC
  *   GET    /api/knowledge/catalogs/:catalogId/documents?topic=&offset=&limit=&descendants=0&around=<docId>
  *   GET    /api/knowledge/catalogs/:catalogId/documents/initials?topic=&descendants=0   A–Z index
@@ -31,6 +34,10 @@
  * supplied paths. The document read uses a query param because document ids
  * legitimately contain slashes.
  *
+ * Browsing (topics, documents, initials) takes the request's `filter` and
+ * `spatial` as JSON in the query, and like every route answers a filter with
+ * `notSearched`: the catalogs that lack a field it names.
+ *
  * Installs are not gated on the security policy. The policy governs what
  * gezels do; these routes are first-party only (the scope guard refuses
  * session tokens), so every install here is a person's own download — and a
@@ -40,22 +47,56 @@
 
 import { createReadStream } from 'node:fs';
 import { Readable } from 'node:stream';
-import { type KnowledgeUpdatesResponse, isHarnessHiddenCatalog } from '@bendyline/gezel';
+import {
+  type KnowledgeFieldFilter,
+  type KnowledgeUpdatesResponse,
+  isHarnessHiddenCatalog,
+} from '@bendyline/gezel';
 import {
   KnowledgeAssetPathSchema,
+  KnowledgeCountsRequestSchema,
+  KnowledgeFieldFilterSchema,
   KnowledgeInstallRequestSchema,
   KnowledgeNearbyRequestSchema,
+  KnowledgeRadiusSchema,
   KnowledgeSearchRequestSchema,
   UpdateKnowledgeCatalogRequestSchema,
 } from '@bendyline/gezel';
 import { KnowledgeNotFoundError } from '@bendyline/gezel-inference/internal/knowledge/manager';
 import { KnowledgeSpatialCursorError } from '@bendyline/gezel-inference/internal/knowledge/spatial-query';
 import { embedQuery } from '@bendyline/gezel-inference/internal/memory/embeddings';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import type { ZodType } from 'zod';
 import { parseByteRange } from '../byte-range.js';
 import type { ServiceContext } from '../context.js';
 import { subscribeToInstallSse } from './install-sse.js';
+
+/** A query parameter that holds JSON. Text that is not JSON fails its schema. */
+function jsonQuery<T>(c: Context, name: string, schema: ZodType<T>): T | undefined {
+  const raw = c.req.query(name);
+  if (raw === undefined) return undefined;
+  let value: unknown = raw;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    /* the schema says what was expected */
+  }
+  return schema.parse(value);
+}
+
+/** What a browse request keeps to. */
+function listingOf(c: Context) {
+  const topicId = c.req.query('topic');
+  const filter = jsonQuery(c, 'filter', KnowledgeFieldFilterSchema);
+  const spatial = jsonQuery(c, 'spatial', KnowledgeRadiusSchema);
+  return {
+    ...(topicId ? { topicId } : {}),
+    descendants: c.req.query('descendants') !== '0',
+    ...(filter ? { filter } : {}),
+    ...(spatial ? { spatial } : {}),
+  };
+}
 
 export function knowledgeRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
@@ -63,6 +104,10 @@ export function knowledgeRoutes(ctx: ServiceContext): Hono {
     if (!ctx.knowledge) throw new KnowledgeNotFoundError('knowledge subsystem not available');
     return ctx.knowledge;
   };
+  const leftOut = async (
+    filter: KnowledgeFieldFilter | undefined,
+    catalogs: readonly string[] | undefined,
+  ) => (filter ? { notSearched: await manager().notSearched(filter, { catalogs }) } : {});
 
   app.onError((err, c) => {
     if (err instanceof KnowledgeSpatialCursorError) return c.json({ error: err.message }, 400);
@@ -200,23 +245,33 @@ export function knowledgeRoutes(ctx: ServiceContext): Hono {
       maxResults: body.maxResults ?? 20,
       catalogs: body.catalogs,
       spatial: body.spatial,
+      filter: body.filter,
       media: true,
     });
-    return c.json({ results: results.slice(0, body.maxResults ?? 20) });
+    return c.json({
+      results: results.slice(0, body.maxResults ?? 20),
+      ...(await leftOut(body.filter, body.catalogs)),
+    });
   });
 
+  app.get('/fields', async (c) =>
+    c.json({ fields: await manager().fields({ catalogs: c.req.queries('catalog') }) }),
+  );
+
+  app.post('/counts', async (c) =>
+    c.json(await manager().counts(KnowledgeCountsRequestSchema.parse(await c.req.json()))),
+  );
+
   app.get('/catalogs/:catalogId/topics', async (c) => {
-    const topics = await manager().topics(c.req.param('catalogId'));
-    return c.json({ topics });
+    const catalogId = c.req.param('catalogId');
+    const { filter, spatial } = listingOf(c);
+    const topics = await manager().topics(catalogId, { filter, spatial });
+    return c.json({ topics, ...(await leftOut(filter, [catalogId])) });
   });
 
   app.get('/catalogs/:catalogId/documents', async (c) => {
     const catalogId = c.req.param('catalogId');
-    const topicId = c.req.query('topic');
-    const scope = {
-      ...(topicId ? { topicId } : {}),
-      descendants: c.req.query('descendants') !== '0',
-    };
+    const scope = listingOf(c);
     const limit = Math.min(
       200,
       Math.max(1, Number.parseInt(c.req.query('limit') ?? '50', 10) || 50),
@@ -230,16 +285,14 @@ export function knowledgeRoutes(ctx: ServiceContext): Hono {
       if (position !== null) offset = Math.max(0, position - Math.floor(limit / 2));
     }
     const page = await manager().documentsPage(catalogId, { ...scope, offset, limit });
-    return c.json({ ...page, offset });
+    return c.json({ ...page, offset, ...(await leftOut(scope.filter, [catalogId])) });
   });
 
   app.get('/catalogs/:catalogId/documents/initials', async (c) => {
-    const topicId = c.req.query('topic');
-    const initials = await manager().documentInitials(c.req.param('catalogId'), {
-      ...(topicId ? { topicId } : {}),
-      descendants: c.req.query('descendants') !== '0',
-    });
-    return c.json({ initials });
+    const catalogId = c.req.param('catalogId');
+    const scope = listingOf(c);
+    const initials = await manager().documentInitials(catalogId, scope);
+    return c.json({ initials, ...(await leftOut(scope.filter, [catalogId])) });
   });
 
   app.get('/catalogs/:catalogId/assets', async (c) => {

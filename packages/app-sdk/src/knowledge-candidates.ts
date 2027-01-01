@@ -18,7 +18,8 @@ const LOCAL_PREFIX = 'knowledge://local/';
  * first, within the budget; a passage that would overrun it is shortened.
  * This is what Gezel does without the relevance model, applied here for a
  * Gezel that predates candidates, a device without one, or a failed catalog
- * search. `reranked` stays true only when no candidate was included.
+ * search. `reranked` stays true only when no candidate was included, and
+ * `notSearched` stays as it came.
  */
 export function interleaveKnowledgeCandidates(
   retrieval: AppKnowledgeRetrieval,
@@ -51,5 +52,5 @@ export function interleaveKnowledgeCandidates(
     remaining -= text.length;
     includesOwn ||= isOwn;
   }
-  return { reranked: retrieval.reranked && !includesOwn, passages };
+  return { ...retrieval, reranked: retrieval.reranked && !includesOwn, passages };
 }

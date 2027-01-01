@@ -1,4 +1,6 @@
 import {
+  type AppKnowledgeFilter,
+  type AppKnowledgeNotSearched,
   AppKnowledgeQuerySchema,
   type AppKnowledgeRetrieval,
   AppKnowledgeRetrievalSchema,
@@ -35,6 +37,11 @@ export interface KnowledgeContextOptions extends RequestOptions {
    * no client or catalog retrieval fails; nothing is reported unavailable then.
    */
   candidates?: readonly KnowledgeCandidate[];
+  /**
+   * Only catalog articles whose typed fields pass, as in `knowledge.retrieve`.
+   * The app's own `candidates` have no fields and are not held to it.
+   */
+  filter?: AppKnowledgeFilter;
   onUnavailable?(reason: string): void;
 }
 
@@ -68,6 +75,8 @@ export interface KnowledgeContext {
   reason: string | null;
   /** The passages in `messages`, in citation order. Empty unless `used`. */
   passages: KnowledgePassage[];
+  /** With `filter`, unless `skipped`: the catalogs that lack a field it names and were left out. */
+  notSearched?: AppKnowledgeNotSearched[];
 }
 
 /**
@@ -108,6 +117,10 @@ export async function knowledgeContext(
   if (!parsedCandidates.success)
     throw new GezelSdkError('Invalid knowledge candidates', { code: 'invalid_request' });
   const candidates = parsedCandidates.data ?? [];
+  const parsedFilter = AppKnowledgeQuerySchema.shape.filter.safeParse(options.filter);
+  if (!parsedFilter.success)
+    throw new GezelSdkError('Invalid knowledge filter', { code: 'invalid_request' });
+  const filter = parsedFilter.data;
   const skipped = (reason: string): KnowledgeContext => ({
     messages: [...messages],
     status: 'skipped',
@@ -158,6 +171,7 @@ export async function knowledgeContext(
                 maxResults,
                 maxCharacters,
                 ...(candidates.length ? { candidates } : {}),
+                ...(filter ? { filter } : {}),
               },
               { signal },
             ),
@@ -177,8 +191,15 @@ export async function knowledgeContext(
       result.passages.reduce((sum, passage) => sum + passage.text.length, 0) > maxCharacters
     )
       return unavailable('invalid_response');
+    const notSearched = result.notSearched ? { notSearched: result.notSearched } : {};
     if (!result.passages.length)
-      return { messages: [...messages], status: 'none', reason: null, passages: [] };
+      return {
+        messages: [...messages],
+        status: 'none',
+        reason: null,
+        passages: [],
+        ...notSearched,
+      };
     const passages = result.passages.map((passage, index) => ({ n: index + 1, ...passage }));
     const evidence =
       options.citations === 'numbered' ? numberedEvidence(passages) : plainEvidence(passages);
@@ -192,6 +213,7 @@ export async function knowledgeContext(
       status: 'used',
       reason: null,
       passages,
+      ...notSearched,
     };
   } catch (error) {
     signal?.throwIfAborted();

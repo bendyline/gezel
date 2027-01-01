@@ -135,7 +135,7 @@ import {
 } from './gezel.js';
 import { GezelGrowthStateSchema } from './growth.js';
 import { HarnessToolsConfigSchema } from './harness-tools.js';
-import { ProjectKnowledgeCatalogsSchema } from './knowledge.js';
+import { KnowledgeNotSearchedSchema, ProjectKnowledgeCatalogsSchema } from './knowledge.js';
 import { LlamaCppV4ConfigResetSchema, LlamaCppV4ConfigSchema } from './llama-cpp-config.js';
 import { LookoutDailyCeilingsConfigSchema } from './lookout.js';
 import { ModelServersSchema } from './model-servers.js';
@@ -6009,6 +6009,8 @@ export const ProjectSearchResponseSchema = UnifiedSearchResponseSchema.extend({
   craftbooks: z.array(ProjectSearchCraftbookSuggestionSchema),
   /** Results the relevance model scored as off-topic and left out of this page. */
   hiddenBelowRelevanceFloor: z.number().int().positive().optional(),
+  /** With a `filter`, always present: the catalogs that lack a field it names. */
+  notSearched: z.array(KnowledgeNotSearchedSchema).optional(),
 });
 export type ProjectSearchResponse = z.infer<typeof ProjectSearchResponseSchema>;
 

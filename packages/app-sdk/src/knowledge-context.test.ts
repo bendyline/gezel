@@ -40,6 +40,27 @@ describe('optional knowledge context', () => {
     expect(output[0]?.content).toMatch(/\n\nWrite clearly\.$/u);
     expect(messages).toHaveLength(2);
   });
+  it('filters catalog passages, and says which catalogs were left out', async () => {
+    const filter = [{ field: 'stoneware.cone', in: [6] }];
+    const notSearched = [{ catalogId: 'plants', fields: ['stoneware.cone'] }];
+    const knowledge = client({ ...result, notSearched });
+    const context = await knowledgeContext(knowledge, messages, { ...budget, filter });
+    expect(knowledge.retrieve).toHaveBeenCalledWith(
+      { query: 'Describe tides.', maxResults: 4, maxCharacters: 12000, filter },
+      { signal: undefined },
+    );
+    expect(context).toMatchObject({ status: 'used', notSearched });
+    // Nothing found is worth less when a catalog was not asked.
+    expect(
+      await knowledgeContext(client({ reranked: false, passages: [], notSearched }), messages, {
+        ...budget,
+        filter,
+      }),
+    ).toMatchObject({ status: 'none', notSearched });
+    await expect(
+      knowledgeContext(knowledge, messages, { ...budget, filter: [{ field: 'cone' }] as never }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+  });
   it('keeps at most one system message, first, as chat templates and Capacitor require', async () => {
     const roles = (list: readonly ChatMessage[]) => list.map((message) => message.role);
     const conversation: ChatMessage[] = [

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hasControlCharacters } from '../control-characters.js';
 
 // Id grammars — frozen with the format; a catalog is addressed by these.
 
@@ -22,15 +23,6 @@ export const KnowledgeVersionSchema = z
     (value) => !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(value),
     'catalog version must not use a reserved Windows device name',
   );
-
-/** C0 and C1 control characters (U+0000–U+001F, U+007F–U+009F). */
-function hasControlCharacters(value: string): boolean {
-  for (const ch of value) {
-    const cp = ch.codePointAt(0) as number;
-    if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f)) return true;
-  }
-  return false;
-}
 
 /** 1–256 Unicode scalars, NFC, no controls, trimmed. Wikipedia = decimal curid. */
 export const KnowledgeDocumentIdSchema = z

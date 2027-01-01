@@ -42,6 +42,18 @@ if (!verdict.ok) throw new Error(`untrusted catalog: ${verdict.reason}`);
 const packed = quantizeInt8([0.6, -0.8]); // Int8Array [76, -102]
 ```
 
+Catalogs can declare typed fields (format 0.9). `matchesFieldFilter` defines what
+a filter on them means, and needs no database:
+
+```ts
+import { matchesFieldFilter } from '@bendyline/gezk';
+
+const fields = [{ id: 'manuals.published', type: 'date' as const, name: 'Published' }];
+const since2015 = [{ field: 'manuals.published', from: '2015' }];
+matchesFieldFilter(fields, { 'manuals.published': '2019-04' }, since2015); // true
+matchesFieldFilter(fields, {}, since2015); // false: it does not say
+```
+
 `./extracted/manifest.json` is the manifest of an extracted `.gezk` archive.
 Publishers sign it with `signManifest` from `@bendyline/gezk/node`, using a key
 from `generateKnowledgeSigningKeyPair`, and publish the public half as a trust

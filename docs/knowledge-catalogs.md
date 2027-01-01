@@ -638,8 +638,9 @@ Suggested first-party routes:
 | `DELETE /api/knowledge/jobs/:id` | Cancel download/install |
 | `PATCH /api/knowledge/catalogs/:id` | Enable, disable, or change auto-update |
 | `DELETE /api/knowledge/catalogs/:id` | Remove this user's ref; reclaim only unreferenced private bytes |
-| `POST /api/knowledge/search` | Browser/global search with catalog/topic filters |
-| `GET /api/knowledge/catalogs/:id/topics` | Topic tree and counts |
+| `POST /api/knowledge/search` | Browser/global search with catalog, location and [field](knowledge-fields.md) filters |
+| `GET /api/knowledge/fields?catalog=` / `POST /api/knowledge/counts` | The typed fields catalogs declare, and how many documents have each value of one |
+| `GET /api/knowledge/catalogs/:id/topics?filter=&spatial=` | Topic tree and counts. This and the two listings below take a field filter and a radius as JSON |
 | `GET /api/knowledge/catalogs/:id/documents?topic=&offset=&limit=&around=` | Paged document directory; `around=<docId>` opens the page holding that document (near its middle) and the response's `offset` says where the page starts |
 | `GET /api/knowledge/catalogs/:id/documents/initials?topic=` | Where each slug initial first appears in that listing, for an A–Z index (the alphabetical part only; curated documents with an ordinal lead and are not indexed) |
 | `GET /api/knowledge/catalogs/:id/documents/:docId` | Metadata + normalized Markdown body |
@@ -692,7 +693,8 @@ gezel knowledge available
 gezel knowledge install <catalog.gezk|url|catalog-id> [--sha256 <digest>] [--version <v>] [--private]
 gezel knowledge export-parquet <catalog.gezk> [--out <dir>]
 gezel knowledge list [--scope user|machine|all]
-gezel knowledge search <query> [--catalog <id>]
+gezel knowledge search <query> [--catalog <id>] [--filter <clause>]
+gezel knowledge fields <catalog.gezk> [<field>] [--filter <clause>]
 gezel knowledge remove <id>
 ```
 
@@ -718,8 +720,9 @@ place, since a scaffolded `content/` would shadow it. For Markdown input:
 
 - document id comes from front matter `id` or the normalized relative path;
 - title comes from front matter, the first H1, or the filename; `summary`,
-  `aliases` and `order` (the listing position) are read too, and any other
-  front matter key lands in the document's opaque `meta`;
+  `aliases` and `order` (the listing position) are read too, `fields` gives
+  values for the [typed fields](knowledge-fields.md) that `catalog.json`
+  declares, and any other front matter key lands in the document's opaque `meta`;
 - folders become the table of contents, title-cased (`getting-started` is
   "Getting Started"); a `_topic.yaml` sidecar sets a folder's `name`,
   `order` and `description`, and a `subcategory {id, title, order}` block
@@ -1169,3 +1172,6 @@ Location discovery and radius-constrained retrieval are documented in
 [knowledge-spatial.md](knowledge-spatial.md). Gezk 0.7 includes document
 point locations, and the published `regional-*` catalogs carry them; older
 archives have none.
+
+Typed fields, and how to filter, browse and count by them, are documented in
+[knowledge-fields.md](knowledge-fields.md).

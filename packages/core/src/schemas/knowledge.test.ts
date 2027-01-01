@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { AppKnowledgeCountsQuerySchema, AppKnowledgeRetrievalSchema } from './app-knowledge.js';
 import {
   KnowledgeCatalogRefSchema,
+  KnowledgeCountsRequestSchema,
   KnowledgeInstallRequestSchema,
   KnowledgeVersionSchema,
   TrustedKnowledgeCoordinateSchema,
 } from './knowledge.js';
+import { ProjectSearchRequestSchema } from './project-search.js';
 
 describe('KnowledgeVersionSchema', () => {
   it.each(['1', '1.0.0', '2026.08-rc.1', 'v2_build+7'])(
@@ -83,6 +86,50 @@ describe('KnowledgeInstallRequestSchema catalog source', () => {
     expect(
       KnowledgeInstallRequestSchema.safeParse({ source: { kind: 'catalog', id: 'Not_An_Id' } })
         .success,
+    ).toBe(false);
+  });
+});
+
+describe('asking about typed fields', () => {
+  const filter = [{ field: 'manuals.product', in: ['k2'] }];
+
+  it('filters only knowledge in a project search, which has nothing else with fields', () => {
+    const query = { query: 'lid seal', filter };
+    expect(ProjectSearchRequestSchema.safeParse({ ...query, sources: ['knowledge'] }).success).toBe(
+      true,
+    );
+    for (const more of [
+      {},
+      { sources: ['knowledge', 'workspace'] },
+      { sources: ['knowledge'], offset: 10 },
+      { sources: ['knowledge'], pathPrefix: 'docs' },
+    ]) {
+      const refused = ProjectSearchRequestSchema.safeParse({ ...query, ...more });
+      expect(refused.error?.issues[0]?.path, JSON.stringify(more)).toEqual(['filter']);
+    }
+  });
+
+  it('counts under a topic only in the one catalog the topic belongs to', () => {
+    const request = { field: 'manuals.product', topicId: 'kilns' };
+    expect(KnowledgeCountsRequestSchema.safeParse(request).success).toBe(false);
+    expect(
+      KnowledgeCountsRequestSchema.safeParse({ ...request, catalogs: ['a', 'b'] }).success,
+    ).toBe(false);
+    expect(KnowledgeCountsRequestSchema.parse({ ...request, catalogs: ['a'] })).toMatchObject({
+      limit: 100,
+    });
+  });
+
+  it('keeps answers to an app as they were unless a filter was asked for', () => {
+    const answer = { reranked: false, passages: [] };
+    expect(AppKnowledgeRetrievalSchema.parse(answer)).toEqual(answer);
+    const notSearched = [{ catalogId: 'plants', fields: ['manuals.product'] }];
+    expect(AppKnowledgeRetrievalSchema.parse({ ...answer, notSearched })).toEqual({
+      ...answer,
+      notSearched,
+    });
+    expect(
+      AppKnowledgeCountsQuerySchema.safeParse({ field: 'x', limit: 5, topicId: 'a' }).success,
     ).toBe(false);
   });
 });

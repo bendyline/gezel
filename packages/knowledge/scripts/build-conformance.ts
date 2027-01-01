@@ -29,9 +29,13 @@ import { fileURLToPath } from 'node:url';
 import {
   GEZK_FORMAT_VERSION,
   type KnowledgeEmbeddingProfile,
+  type KnowledgeFieldFilter,
+  type KnowledgeFieldValues,
   canonicalizeJson,
   formatKnowledgeUri,
+  knowledgeDatePeriod,
   locationDistanceMeters,
+  matchesFieldFilter,
   parseKnowledgeUri,
   profileUnitVector,
   quantizeBinary,
@@ -50,12 +54,14 @@ import {
   FIXTURE_ASSET_PATH,
   FIXTURE_CHUNKING_PROFILE,
   FIXTURE_EMBEDDING_PROFILE_08,
+  FIXTURE_FIELDS,
   FIXTURE_MP4,
   FIXTURE_TOPICS,
   FIXTURE_WAV,
   fakeCountTokens,
   fakeEmbed,
   fakeEmbedMedia,
+  fixtureFields,
   fixtureMeta,
   generateFixtureCorpus,
 } from '../src/test/fixture.js';
@@ -110,6 +116,58 @@ sharedDocument.tocReferences = [
   { topicPath: ['craft', 'metals'], ordinal: -4 },
 ];
 
+// 0.9: every document says something about the declared fields, or nothing.
+for (const [i, doc] of DOCS.entries()) doc.fields = fixtureFields(i);
+
+/** Filters the fixture must answer as a loop over its documents does. */
+const FIXTURE_FILTERS: KnowledgeFieldFilter[] = [
+  [{ field: 'manuals.product', in: ['k1', 'k3'] }],
+  [{ field: 'manuals.product', not: { in: ['k1'] } }],
+  [{ field: 'gezk.advisories', exists: false }],
+  [{ field: 'gezk.advisories', exists: true }],
+  [{ field: 'manuals.published', from: '2005', to: '2008-06' }],
+  [{ field: 'manuals.published', in: ['2009', '2011-12'] }],
+  [{ field: 'manuals.published', not: { from: '2005-03-01' } }],
+  [{ field: 'manuals.pages', from: 2.5, to: 12 }],
+  [
+    { field: 'manuals.illustrated', in: [true] },
+    { field: 'manuals.pages', from: 20 },
+  ],
+  [{ field: 'glaze', exists: false }],
+  [{ field: 'manuals.pages', in: ['12'] }],
+];
+
+/** The three rules about what is not known, one document at a time. */
+const FILTER_RULES: Array<{ values: KnowledgeFieldValues; filter: KnowledgeFieldFilter }> = [
+  { values: {}, filter: [{ field: 'manuals.product', not: { in: ['k1'] } }] },
+  { values: {}, filter: [{ field: 'manuals.product', exists: false }] },
+  {
+    values: { 'manuals.product': [] },
+    filter: [{ field: 'manuals.product', not: { in: ['k1'] } }],
+  },
+  { values: { 'manuals.product': [] }, filter: [{ field: 'manuals.product', exists: true }] },
+  {
+    values: { 'manuals.product': ['k1', 'k2'] },
+    filter: [{ field: 'manuals.product', not: { in: ['k1'] } }],
+  },
+  {
+    values: { 'manuals.published': '2019-04' },
+    filter: [{ field: 'manuals.published', from: '2019-04-01', to: '2019-04-30' }],
+  },
+  {
+    values: { 'manuals.published': '2019' },
+    filter: [{ field: 'manuals.published', from: '2019-04-01', to: '2019-04-30' }],
+  },
+  {
+    values: { 'manuals.published': '2019' },
+    filter: [{ field: 'manuals.published', not: { from: '2019-04-01', to: '2019-04-30' } }],
+  },
+  {
+    values: { 'manuals.published': '2019-04-07' },
+    filter: [{ field: 'manuals.published', in: ['2019-04'] }],
+  },
+];
+
 interface LegacyFixture {
   formatVersion: string;
   [key: string]: unknown;
@@ -161,8 +219,10 @@ async function main(): Promise<void> {
         for (const doc of DOCS) yield doc;
       })(),
       outputPath: archivePath,
-      // The 0.8 profile (truncation + centered sign bits) is what makes the
-      // writer emit the 0.8 generation this kit describes.
+      // The fields are what make the writer emit the 0.9 generation this kit
+      // describes; the profile keeps the 0.8 rules covered (truncation and
+      // centered sign bits).
+      fields: FIXTURE_FIELDS,
       embeddingProfile: FIXTURE_EMBEDDING_PROFILE_08,
       chunkingProfile: FIXTURE_CHUNKING_PROFILE,
       embed: fakeEmbed,
@@ -185,6 +245,7 @@ async function main(): Promise<void> {
     let topicsSnapshot: ReturnType<CatalogHandle['topics']> = [];
     let orderedListing: string[] = [];
     let assetsSnapshot: ReturnType<CatalogHandle['assets']> = [];
+    let productCounts: ReturnType<CatalogHandle['fieldCounts']> = null;
     try {
       const doc = DOCS[3];
       if (!doc) throw new Error('fixture corpus too small');
@@ -200,6 +261,7 @@ async function main(): Promise<void> {
         .documentsPage({ topicId: 'nature', limit: 5 })
         .documents.map((d) => d.id);
       assetsSnapshot = handle.assets();
+      productCounts = handle.fieldCounts({ field: 'manuals.product' });
     } finally {
       handle.close();
     }
@@ -265,6 +327,21 @@ async function main(): Promise<void> {
           },
         ],
       },
+      // 0.9: the days a date stands for, or null when it is not one.
+      datePeriods: [
+        '2019',
+        '2020-02',
+        '1900-02',
+        '2019-04-07',
+        '2019-02-29',
+        '2019-13',
+        '0000',
+      ].map((date) => ({ date, expected: knowledgeDatePeriod(date) })),
+      // 0.9: what a filter means for one document, under the fixture's fields.
+      filterRules: FILTER_RULES.map((rule) => ({
+        ...rule,
+        expected: matchesFieldFilter(FIXTURE_FIELDS, rule.values, rule.filter),
+      })),
       hashEmbedder: {
         id: FIXTURE_EMBEDDING_PROFILE_08.id,
         description:
@@ -442,6 +519,20 @@ async function main(): Promise<void> {
           sha256: a.sha256,
         })),
         assetDocument: { documentId: FIXTURE_ASSET_DOCUMENT_ID, path: FIXTURE_ASSET_PATH },
+        // 0.9: the declared fields, what two documents say, the documents each
+        // filter leaves, and how many have each value of one field.
+        fields: FIXTURE_FIELDS,
+        fieldSamples: [0, 8, 9].map((i) => ({
+          documentId: DOCS[i]?.id,
+          fields: fixtureFields(i),
+        })),
+        fieldFilters: FIXTURE_FILTERS.map((filter) => ({
+          filter,
+          expectedDocumentIds: DOCS.filter((doc) =>
+            matchesFieldFilter(FIXTURE_FIELDS, doc.fields, filter),
+          ).map((doc) => doc.id),
+        })),
+        fieldCounts: { field: 'manuals.product', expected: productCounts },
         // 0.8: media rows by modality, and one probe the media lane must
         // answer: the audio clip's first window, embedded with `fakeEmbedMedia`.
         media: report.manifest.counts.media,
@@ -478,6 +569,13 @@ edit by hand. An implementation conforms when it reproduces every entry in
   values of the model output, then L2-normalize.
 - \`centeredBits\` — \`centered-sign\` bits, taken from \`vector − center\`;
   the int8 encoding of the same vector is never centered.
+- \`datePeriods\` (0.9) — the first and last day a full or partial date stands for.
+- \`filterRules\` (0.9) — whether one document passes a filter on the fixture's
+  fields: what is missing, what is "none", and what a partial date makes certain.
+- \`fixture.fields\` / \`fieldSamples\` / \`fieldFilters\` / \`fieldCounts\` (0.9) —
+  the declared fields, what some documents say, the documents each filter
+  leaves, and how many have each value. A filter on a field the catalog lacks,
+  or has with another type, leaves none.
 - \`fixture.media\` / \`fixture.mediaProbe\` (0.8) — media rows: an image, an
   audio clip and a video, two one-second windows each for the latter, embedded
   with the hash embedder over \`media:<modality>:<asset sha256>[:<startMs>]\`.

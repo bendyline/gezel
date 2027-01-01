@@ -14,8 +14,8 @@
  *
  * Front matter carries what a documentation tree knows about itself: the
  * title and summary, an explicit `id`, an `order` (the listing ordinal), a
- * `subcategory` shelf below the folder topic, and anything else as opaque
- * metadata. Two passes keep it deterministic: the first walks files in
+ * `subcategory` shelf below the folder topic, values for the fields the catalog
+ * declares (`fields`), and anything else as opaque metadata. Two passes keep it deterministic: the first walks files in
  * sorted order and fixes every id; the second rewrites relative image and
  * article links now that every target is known.
  */
@@ -23,7 +23,12 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
-import type { CatalogDocument } from '@bendyline/gezk';
+import type {
+  CatalogDocument,
+  KnowledgeField,
+  KnowledgeFieldValue,
+  KnowledgeFieldValues,
+} from '@bendyline/gezk';
 import {
   CatalogDocumentSchema,
   KnowledgeDocumentIdSchema,
@@ -31,6 +36,7 @@ import {
   KnowledgeOrdinalSchema,
   MAX_KNOWLEDGE_TOPIC_DEPTH,
   assetExtension,
+  fieldValueList,
   formatKnowledgeUri,
   topicSortKeyForOrder,
 } from '@bendyline/gezk';
@@ -93,6 +99,11 @@ export interface LoadMarkdownCatalogOptions {
   /** Where the table of contents comes from (default: the folders). */
   toc?: TableOfContentsOptions;
   /**
+   * The fields the catalog declares. With any, front matter's `fields` gives
+   * values for them; without, it is metadata like every other key.
+   */
+  fields?: readonly KnowledgeField[];
+  /**
    * When set, relative links to other Markdown files in the tree are
    * rewritten to `knowledge://` references so a viewer can follow them.
    */
@@ -126,6 +137,7 @@ interface Subcategory {
 
 interface FrontMatter {
   locations?: CatalogDocument['locations'];
+  fields?: KnowledgeFieldValues;
   title?: string;
   summary?: string;
   aliases?: string[];
@@ -152,10 +164,52 @@ const RESERVED_KEYS = new Set([
   'locations',
 ]);
 
+/**
+ * Front matter's `fields`, checked against what the catalog declares. YAML reads
+ * `2019` and `12` as numbers, so a date or keyword field takes them as text.
+ */
+function readFieldValues(
+  raw: unknown,
+  declared: readonly KnowledgeField[],
+  file: string,
+): KnowledgeFieldValues {
+  if (!isRecord(raw)) {
+    throw new Error(`${file}: front matter 'fields' must map field ids to values`);
+  }
+  const values: KnowledgeFieldValues = {};
+  for (const [id, given] of Object.entries(raw)) {
+    const field = declared.find((entry) => entry.id === id);
+    if (!field) {
+      throw new Error(
+        `${file}: front matter gives a value for '${id}', which the catalog does not declare as a field`,
+      );
+    }
+    const list = (Array.isArray(given) ? given : [given]).map((value) =>
+      typeof value === 'number' && (field.type === 'date' || field.type === 'keyword')
+        ? String(value)
+        : value,
+    );
+    if (list.includes(null)) {
+      throw new Error(
+        `${file}: front matter field '${id}' has no value; write [] for "none", or leave it out`,
+      );
+    }
+    try {
+      const checked = fieldValueList(field, list as KnowledgeFieldValue[]);
+      const [only] = checked;
+      values[id] = field.many || only === undefined ? checked : only;
+    } catch (error) {
+      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return values;
+}
+
 function readFrontMatter(
   raw: string,
   file: string,
   conventions: { hugo: boolean; description: boolean },
+  declared: readonly KnowledgeField[],
 ): FrontMatter {
   const { hugo } = conventions;
   let data: Record<string, unknown>;
@@ -181,6 +235,9 @@ function readFrontMatter(
     if (!locations.success)
       throw new Error(`${file}: invalid front matter locations: ${locations.error.message}`);
     out.locations = locations.data;
+  }
+  if (declared.length > 0 && data.fields !== undefined && data.fields !== null) {
+    out.fields = readFieldValues(data.fields, declared, file);
   }
   out.title = str('title');
   out.summary = str('summary');
@@ -238,6 +295,7 @@ function readFrontMatter(
   if (conventions.description) out.description = str('description');
   for (const [key, value] of Object.entries(data)) {
     if (RESERVED_KEYS.has(key) || value === undefined) continue;
+    if (key === 'fields' && declared.length > 0) continue;
     out.meta[key] = value;
   }
   return out;
@@ -809,7 +867,7 @@ export async function loadMarkdownCatalog(
     const relDir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
     const relNoExt = rel.replace(/\.(md|markdown)$/i, '').normalize('NFC');
     const raw = (await readFile(abs, 'utf8')).replace(/^\uFEFF/, '');
-    const fm = readFrontMatter(raw, rel, conventions);
+    const fm = readFrontMatter(raw, rel, conventions, opts.fields ?? []);
     if (fm.unpublished) {
       warn(`${rel}: skipped, ${fm.unpublished} page`);
       continue;
@@ -890,6 +948,7 @@ export async function loadMarkdownCatalog(
         topicPath,
         ...(tocReferences.length ? { tocReferences } : {}),
         ...(fm.locations ? { locations: fm.locations } : {}),
+        ...(fm.fields ? { fields: fm.fields } : {}),
         markdown: fm.body,
         ...(fm.aliases && fm.aliases.length > 0 ? { aliases: fm.aliases } : {}),
         ...(ordinal !== undefined ? { ordinal } : {}),

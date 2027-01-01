@@ -7,7 +7,11 @@
  * no HTTP, and the caller has already decided which catalogs may answer.
  */
 import {
+  type KnowledgeCountsResponse,
+  type KnowledgeFieldInfo,
+  type KnowledgeFieldValues,
   type KnowledgeLocation,
+  type KnowledgeNotSearched,
   type UnifiedSearchResult,
   formatKnowledgeUri,
   parseKnowledgeUri,
@@ -19,12 +23,16 @@ import type {
   AppKnowledgeArticleQuery,
   AppKnowledgeArticleRead,
   AppKnowledgeArticleSummary,
+  AppKnowledgeCounts,
+  AppKnowledgeFields,
   AppKnowledgeLocation,
+  AppKnowledgeNotSearched,
   AppKnowledgePassage,
   AppKnowledgePlace,
   AppKnowledgePlaces,
   AppKnowledgePlacesQuery,
 } from '@bendyline/gezel/app-models';
+import { type FieldCatalog, answeringCatalogs } from './catalog-fields.js';
 import type { KnowledgeCatalogHost } from './catalog-host.js';
 import { spatialDocumentIdentity } from './spatial-query.js';
 
@@ -61,6 +69,30 @@ const appLocation = (location: KnowledgeLocation): AppKnowledgeLocation => ({
   longitude: location.longitude,
 });
 
+/** The catalogs a filter left out, as an app knows them: by catalog id. */
+export const appNotSearched = (
+  catalogs: readonly KnowledgeNotSearched[],
+): AppKnowledgeNotSearched[] => catalogs.map(({ catalogId, fields }) => ({ catalogId, fields }));
+
+/** What the catalogs declare, as an app is told it. */
+export const appFields = (fields: readonly KnowledgeFieldInfo[]): AppKnowledgeFields => ({
+  fields: fields.map(({ many, catalogs, ...field }) => ({
+    ...field,
+    many: Boolean(many),
+    catalogs: catalogs.map(({ catalogId }) => catalogId),
+  })),
+});
+
+/** The counts of a field's values, as an app is told them. */
+export const appCounts = ({
+  field: _,
+  notSearched,
+  ...counts
+}: KnowledgeCountsResponse): AppKnowledgeCounts => ({
+  ...counts,
+  notSearched: appNotSearched(notSearched),
+});
+
 // ── search ────────────────────────────────────────────────────────────────
 
 /** What to ask the catalog search for, to list this many articles with their passages. */
@@ -73,6 +105,7 @@ export function articleSearchOptions(query: AppKnowledgeArticleQuery) {
     queryEmbedBudgetMs: 5000,
     chunksPerDocument: passages,
     ...(query.spatial ? { spatial: query.spatial } : {}),
+    ...(query.filter ? { filter: query.filter } : {}),
   };
 }
 
@@ -107,6 +140,7 @@ export async function listArticles(
     summary?: string | null;
     markdown: string;
     meta?: Record<string, unknown> | null;
+    fields?: KnowledgeFieldValues;
   } | null>,
 ): Promise<AppKnowledgeArticleSummary[]> {
   const found = new Map<string, UnifiedSearchResult[]>();
@@ -125,7 +159,8 @@ export async function listArticles(
       parsed && (await getDocument(parsed.catalogId, parsed.documentId).catch(() => null));
     if (!parsed || !document) continue;
     const placed = query.spatial ? passages.find((hit) => hit.matchedLocation) : undefined;
-    const advisories = query.spatial && placeFacts(document.meta?.place).advisories;
+    const advisories =
+      query.spatial && placeFacts(document.meta?.place, document.fields).advisories;
     articles.push({
       uri,
       catalogId: parsed.catalogId,
@@ -142,6 +177,7 @@ export async function listArticles(
               .slice(0, query.passages),
           }
         : {}),
+      ...(query.fields && document.fields ? { fields: document.fields } : {}),
     });
   }
   return articles;
@@ -159,8 +195,14 @@ function pageEnd(text: string, offset: number, maxCharacters: number): number {
 
 /** One page of an article. */
 export function readArticle(
-  article: { uri: string; catalogId: string; title: string; markdown: string },
-  request: Pick<AppKnowledgeArticleRead, 'offset' | 'maxCharacters'>,
+  article: {
+    uri: string;
+    catalogId: string;
+    title: string;
+    markdown: string;
+    fields?: KnowledgeFieldValues;
+  },
+  request: Pick<AppKnowledgeArticleRead, 'offset' | 'maxCharacters' | 'fields'>,
   details?: AppKnowledgeArticleDetails,
 ): AppKnowledgeArticle {
   const { markdown } = article;
@@ -175,6 +217,7 @@ export function readArticle(
     nextOffset: end < markdown.length ? end : null,
     totalCharacters: markdown.length,
     ...(details ? { details } : {}),
+    ...(request.fields && article.fields ? { fields: article.fields } : {}),
   };
 }
 
@@ -205,10 +248,7 @@ export function articleDetails(
 // ── places ────────────────────────────────────────────────────────────────
 
 /** One catalog that may answer a places query. */
-export interface PlacesCatalog {
-  key: string;
-  publisherId: string;
-  catalogId: string;
+export interface PlacesCatalog extends FieldCatalog {
   topicNames: ReadonlyMap<string, string>;
 }
 
@@ -222,28 +262,30 @@ export async function findPlaces(
   const order = query.order ?? 'prominence';
   const unique = new Map<string, AppKnowledgePlace>();
   let more = false;
-  for (const catalog of catalogs) {
-    const { documents, total } = await host.placesIn(catalog.key, area, {
+  const { catalogs: answering, notSearched } = answeringCatalogs(catalogs, query.filter);
+  for (const { key, ref, topicNames } of answering) {
+    const { documents, total } = await host.placesIn(key, area, {
       order,
       limit: query.limit,
+      ...(query.filter ? { filter: query.filter } : {}),
     });
     more ||= total > documents.length;
     for (const document of documents) {
-      const identity = spatialDocumentIdentity(catalog.publisherId, catalog.catalogId, document.id);
+      const identity = spatialDocumentIdentity(ref.publisherId, ref.catalogId, document.id);
       const known = unique.get(identity);
       if (known && known.prominence >= document.prominence) continue;
       unique.set(identity, {
         uri: formatKnowledgeUri({
-          publisherId: catalog.publisherId,
-          catalogId: catalog.catalogId,
+          publisherId: ref.publisherId,
+          catalogId: ref.catalogId,
           documentId: document.id,
         }),
-        catalogId: catalog.catalogId,
+        catalogId: ref.catalogId,
         title: document.title.slice(0, MAX_TITLE),
         description: describeArticle(document.summary),
         topic: {
           id: document.topicId,
-          name: (catalog.topicNames.get(document.topicId) ?? document.topicId).slice(0, MAX_TITLE),
+          name: (topicNames.get(document.topicId) ?? document.topicId).slice(0, MAX_TITLE),
         },
         location: appLocation(document.matchedLocation),
         distanceMeters: document.distanceMeters ?? null,
@@ -251,6 +293,7 @@ export async function findPlaces(
         ...(document.kind ? { kind: document.kind } : {}),
         ...(document.advisories ? { advisories: document.advisories } : {}),
         ...(document.precision ? { precision: document.precision } : {}),
+        ...(query.fields && document.fields ? { fields: document.fields } : {}),
       });
     }
   }
@@ -260,5 +303,9 @@ export async function findPlaces(
       b.prominence - a.prominence ||
       (a.uri < b.uri ? -1 : a.uri > b.uri ? 1 : 0),
   );
-  return { places: places.slice(0, query.limit), more: more || places.length > query.limit };
+  return {
+    places: places.slice(0, query.limit),
+    more: more || places.length > query.limit,
+    ...(query.filter ? { notSearched: appNotSearched(notSearched) } : {}),
+  };
 }

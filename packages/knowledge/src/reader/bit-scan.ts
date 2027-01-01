@@ -127,14 +127,16 @@ export interface AsymmetricHit {
  * plain `sign` profile the unit query. The bits are whatever the catalog
  * stored; this function does not know or care which.
  *
- * `excludedChunkIds` drops rows outright — media rows, which the text lane
- * leaves to its own exact scan rather than letting them take candidate slots.
+ * `eligibleChunkIds` names the only rows that count, as ids or as one byte for
+ * each row. `excludedChunkIds` drops rows outright — media rows, which the text
+ * lane leaves to its own exact scan rather than letting them take candidate
+ * slots.
  */
 export function asymmetricTopK(
   index: ShardBitIndex,
   query: ArrayLike<number>,
   k: number,
-  eligibleChunkIds?: ReadonlySet<number>,
+  eligibleChunkIds?: ReadonlySet<number> | Uint8Array,
   excludedChunkIds?: ReadonlySet<number>,
 ): AsymmetricHit[] {
   const { bits, bytesPerRow, rows } = index;
@@ -143,7 +145,12 @@ export function asymmetricTopK(
       `query has ${query.length} dimensions, shard rows have ${bytesPerRow} bytes of bits`,
     );
   }
-  const limit = Math.min(k, eligibleChunkIds?.size ?? rows);
+  const eligibleBytes = eligibleChunkIds instanceof Uint8Array ? eligibleChunkIds : undefined;
+  const eligibleSet = eligibleChunkIds instanceof Uint8Array ? undefined : eligibleChunkIds;
+  if (eligibleBytes && eligibleBytes.length !== rows) {
+    throw new Error(`the mask covers ${eligibleBytes.length} rows, the shard has ${rows}`);
+  }
+  const limit = Math.min(k, eligibleSet?.size ?? rows);
   if (limit <= 0) return [];
 
   const lut = new Float32Array(bytesPerRow * 256);
@@ -201,7 +208,11 @@ export function asymmetricTopK(
 
   let offset = 0;
   for (let r = 0; r < rows; r++) {
-    if ((eligibleChunkIds && !eligibleChunkIds.has(r + 1)) || excludedChunkIds?.has(r + 1)) {
+    if (
+      (eligibleBytes && eligibleBytes[r] !== 1) ||
+      (eligibleSet && !eligibleSet.has(r + 1)) ||
+      excludedChunkIds?.has(r + 1)
+    ) {
       offset += bytesPerRow;
       continue;
     }

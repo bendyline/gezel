@@ -34,7 +34,7 @@ There are two command groups:
 
 | Commands | Connection |
 | --- | --- |
-| `init`, `build`, `inspect`, `validate`, `search`, `nearby`, `export-parquet` | Work on files without the Gezel daemon |
+| `init`, `build`, `inspect`, `validate`, `search`, `nearby`, `fields`, `export-parquet` | Work on files without the Gezel daemon |
 | `available`, `install`, `list`, `find`, `remove` | Connect to your user daemon and can start it when absent |
 
 File commands operate on a named source folder, archive, or extracted catalog. Installed-catalog commands use the daemon's registry. The [general CLI reference](cli-reference.md) explains home selection, local discovery, and explicit external connections.
@@ -152,8 +152,9 @@ Choose an embedding profile appropriate to the documents: `bge-small-en-v1.5@1` 
 | `gezel knowledge build <dir>` | `--out <file>`, `--sign-key <pemfile>`, `--skip-images` | Compile Markdown, assets, and indexes into a `.gezk` archive |
 | `gezel knowledge inspect <path>` | Archive or extracted catalog directory | Show manifest identity, license, counts, profiles, signature metadata, and sizes |
 | `gezel knowledge validate <path>` | `--deep` | Verify declared files, hashes, schema, and counts; deep mode adds database/vector checks |
-| `gezel knowledge search <path> <query>` | `--semantic`, `--limit <n>`, optional radius options | Search that file or extracted catalog; default limit 10, clamped to 1–50 |
-| `gezel knowledge nearby <path>` | Required radius options; `--limit <n>`, `--json` | List subject articles near a point; default page size 50, maximum 500 |
+| `gezel knowledge search <path> <query>` | `--semantic`, `--limit <n>`, `--filter <clause>`, optional radius options | Search that file or extracted catalog; default limit 10, clamped to 1–50 |
+| `gezel knowledge nearby <path>` | Required radius options; `--limit <n>`, `--filter <clause>`, `--json` | List subject articles near a point; default page size 50, maximum 500 |
+| `gezel knowledge fields <path> [field]` | `--filter <clause>`, `--period year\|month`, `--limit <n>`, `--json` | List the catalog's typed fields, or count the documents with each value of one |
 | `gezel knowledge export-parquet <path>` | `--out <dir>`, `--duckdb <binary>` | Export catalog tables and stored embeddings using DuckDB |
 
 `inspect` reads the manifest; it is not a full validation or signature-trust check. `validate --deep` checks SQLite `quick_check`, chunk/vector row alignment, self-neighbor search, and the catalog's declared keyword smoke queries. These structural checks do not require downloading an embedding model or prove publisher identity.
@@ -171,6 +172,56 @@ gezel knowledge search ./places.gezk "museum" --latitude 52.3676 --longitude 4.9
 
 Pass all three options together: `--latitude`, `--longitude`, and `--radius-meters`. You can also add `--semantic` to the radius-filtered search. `nearby` returns subject articles ordered by distance; a document's associated places do not make it a subject match. Location support depends on metadata shipped by the producer, and a catalog without that metadata does not acquire coordinates through search.
 
+## Filter by typed fields
+
+A catalog can declare fields, such as the product a manual is for, and each document can give values for them. Searches then keep to the documents you mean. Declare the fields in `catalog.json`:
+
+```json
+{
+  "fields": [
+    { "id": "manuals.product", "type": "keyword", "many": true, "name": "Product",
+      "values": [{ "id": "k2", "name": "K2 kiln" }] },
+    { "id": "manuals.published", "type": "date", "name": "Published" }
+  ]
+}
+```
+
+Then give values in the front matter of a page:
+
+```yaml
+---
+fields:
+  manuals.product: [k1, k2]
+  manuals.published: 2019-04
+---
+```
+
+The types are `keyword`, `date`, `number` and `boolean`. With `many`, a page can give several values. A date can be a year, a month or a day; write only what you know. Write `[]` to say that there is none, and leave a field out when you don't know. The build stops when a page gives a field that is not declared, or a value of the wrong type.
+
+List the fields, count the values of one, and search:
+
+```bash
+gezel knowledge fields ./manuals.gezk
+gezel knowledge fields ./manuals.gezk manuals.published --period year
+gezel knowledge search ./manuals.gezk "lid seal" --filter manuals.product=k2 --filter manuals.published=2015..
+```
+
+Repeat `--filter` to add clauses; a document has to pass all of them.
+
+| Clause | Keeps documents that |
+| --- | --- |
+| `manuals.product=k1,k2` | have any of these values |
+| `manuals.product!=k1` | say something about the product, and not this |
+| `manuals.published=2015..2019` | have a date or number in this range; leave out either end |
+| `manuals.product` | say something about the product |
+| `!manuals.product` | say nothing about it |
+
+Quote a clause that starts with `!` in a shell that gives it a meaning. For a value with a comma in it, pass the clause as JSON: `--filter '{"field":"manuals.product","in":["a, b"]}'`.
+
+A document that says nothing about a field passes only the last kind of clause. A partial date counts only when all of it fits: a manual from `2019` is not certain to be from June 2019 or later, so `2019-06..` leaves it out.
+
+`find` takes `--filter` too and searches every installed catalog that has the field. It says which catalogs it could not search because they don't have it. Catalogs with fields use format 0.9, which older Gezel releases refuse to open.
+
 ## Installed catalog command reference
 
 | Command | Arguments and options | Result |
@@ -178,7 +229,7 @@ Pass all three options together: `--latitude`, `--longitude`, and `--radius-mete
 | `gezel knowledge available` | None | List Gilde offerings, versions, sizes, install state, and available updates |
 | `gezel knowledge install <source>` | Catalog id, local file, or HTTP(S) URL | Install and enable the catalog, following progress until completion |
 | `gezel knowledge list` | None | Show installed versions, enabled/mounted state, quarantine reasons, and update flags |
-| `gezel knowledge find <query>` | `--limit <n>`; default 10 | Search installed catalogs through the daemon |
+| `gezel knowledge find <query>` | `--limit <n>`; default 10; `--filter <clause>` | Search installed catalogs through the daemon |
 | `gezel knowledge remove <catalogId>` | Installed catalog id | Remove your registry reference and its private catalog files |
 
 For a Gilde catalog, copy its id from `available`:
@@ -222,11 +273,11 @@ For analysis in a columnar data tool, export a companion:
 gezel knowledge export-parquet ./team-guide-signed.gezk --out ./team-guide-parquet
 ```
 
-The command needs the DuckDB CLI installed by Gezel, a discoverable DuckDB executable, or an explicit `--duckdb <binary>` / `GEZEL_DUCKDB_BIN`. It exports topics, documents and chunks by shard, and document locations when present, with the stored int8 and binary embeddings and profile metadata. It also writes `parquet-manifest.json`. It does not regenerate float32 embeddings or change the `.gezk` archive.
+The command needs the DuckDB CLI installed by Gezel, a discoverable DuckDB executable, or an explicit `--duckdb <binary>` / `GEZEL_DUCKDB_BIN`. It exports topics, documents and chunks by shard, and document locations and typed fields when present, with the stored int8 and binary embeddings and profile metadata. It also writes `parquet-manifest.json`. It does not regenerate float32 embeddings or change the `.gezk` archive.
 
 ## Manipulate knowledge through tools and APIs
 
-In a chat, Gezel uses `search` to retrieve admitted project and reference material, `read_document` to open `knowledge://` citations, and `knowledge_nearby` for subject-location discovery. `save_memory`, `search_memory`, and `list_memories` manage the mutable memory sources. These tool names are distinct from CLI subcommands; there is no `gezel knowledge save-memory` command.
+In a chat, Gezel uses `search` to retrieve admitted project and reference material, `read_document` to open `knowledge://` citations, `knowledge_nearby` for subject-location discovery, and `knowledge_fields` to see which typed fields it can filter `search` and `knowledge_nearby` by. `save_memory`, `search_memory`, and `list_memories` manage the mutable memory sources. These tool names are distinct from CLI subcommands; there is no `gezel knowledge save-memory` command.
 
 For your editable shared library, `list_documents`, `read_document`, `write_document`, and `delete_document` operate on the library's original files, subject to the tool and security policy. Installed catalog documents remain read-only; change their source and build a new archive to publish a revision.
 
@@ -240,7 +291,8 @@ Applications can use `@bendyline/gezel-client` against the authenticated user da
 | `DELETE /api/knowledge/jobs/:jobId` | Explicitly cancel an install |
 | `PATCH /api/knowledge/catalogs/:catalogId` | Set enabled state with, for example, `{ "enabled": false }` |
 | `DELETE /api/knowledge/catalogs/:catalogId` | Remove an installed reference and private bytes |
-| `POST /api/knowledge/search`, `POST /api/knowledge/nearby` | Search or discover installed catalog documents |
+| `POST /api/knowledge/search`, `POST /api/knowledge/nearby` | Search or discover installed catalog documents, optionally with a field `filter` |
+| `GET /api/knowledge/fields`, `POST /api/knowledge/counts` | List typed fields, and count the documents with each value of one |
 | `GET /api/knowledge/catalogs/:catalogId/topics` | Browse the shipped topic tree |
 | `GET /api/knowledge/catalogs/:catalogId/documents` | Page document metadata |
 | `GET /api/knowledge/catalogs/:catalogId/document?id=<documentId>` | Read a complete document |

@@ -1,5 +1,10 @@
-import { toolErrorText } from '@bendyline/gezel';
-import { KnowledgeLocationSchema } from '@bendyline/gezel';
+import {
+  KnowledgeCountsResponseSchema,
+  KnowledgeFieldInfoSchema,
+  KnowledgeLocationSchema,
+  KnowledgeNotSearchedSchema,
+  toolErrorText,
+} from '@bendyline/gezel';
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { type CanonicalToolName, TOOL_REGISTRY, canonicalToolName } from './tool-inventory.js';
@@ -74,6 +79,14 @@ export const SearchToolOutputSchema = ToolResultSummarySchema.extend({
   truncationReason: z.string().optional(),
   /** Present only on omni-search; omitted by narrower compatibility tools. */
   craftbooks: z.array(SearchCraftbookSuggestionSchema).optional(),
+  /** With a field filter: the knowledge catalogs it could not be asked of. */
+  notSearched: z.array(KnowledgeNotSearchedSchema).optional(),
+});
+
+/** `knowledge_fields` — the fields, or the counts of the one it was asked about. */
+export const KnowledgeFieldsToolOutputSchema = ToolResultSummarySchema.extend({
+  fields: z.array(KnowledgeFieldInfoSchema).optional(),
+  counts: KnowledgeCountsResponseSchema.optional(),
 });
 
 export const ListToolOutputSchema = ToolResultSummarySchema.extend({
@@ -241,7 +254,9 @@ const TOOL_OUTPUT_SCHEMAS = {
     ),
     total: z.number().int().nonnegative(),
     nextCursor: z.string().optional(),
+    notSearched: z.array(KnowledgeNotSearchedSchema).optional(),
   }),
+  knowledge_fields: KnowledgeFieldsToolOutputSchema,
   search: SearchToolOutputSchema,
   search_memory: SearchToolOutputSchema,
   save_memory: MemorySaveToolOutputSchema,
@@ -385,6 +400,7 @@ const READ_ONLY_TOOLS = new Set<CanonicalToolName>([
   'run_sql',
   'search',
   'knowledge_nearby',
+  'knowledge_fields',
   'search_memory',
   'list_memories',
   'list_dir',

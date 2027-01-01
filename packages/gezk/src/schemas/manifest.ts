@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KnowledgeFieldsSchema } from '../fields.js';
 import {
   GEZK_FORMAT_GENERATIONS,
   GEZK_SUPPORTED_FORMAT_VERSIONS,
@@ -123,6 +124,11 @@ export const KnowledgeCatalogManifestSchema = z
     }),
     files: z.array(KnowledgeManifestFileSchema).min(1),
     spatial: KnowledgeSpatialManifestSchema.optional(),
+    /**
+     * The typed fields its documents may give values (0.9, required there, also
+     * when empty). A field's position in this list is its number in the index.
+     */
+    fields: KnowledgeFieldsSchema.optional(),
     /** What a reader must implement to open this catalog. */
     requires: z.object({
       formatVersion: z.enum(GEZK_SUPPORTED_FORMAT_VERSIONS),
@@ -182,14 +188,14 @@ export const KnowledgeCatalogManifestSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['counts', 'media'],
-        message: '0.8 requires counts.media, including catalogs with no media rows',
+        message: '0.8+ requires counts.media, including catalogs with no media rows',
       });
     }
     if (media && !mediaEra) {
       ctx.addIssue({
         code: 'custom',
         path: ['counts', 'media'],
-        message: 'counts.media is a 0.8 field',
+        message: 'counts.media needs 0.8 or later',
       });
     }
     if (media && media.image + media.video + media.audio > manifest.counts.chunks) {
@@ -209,6 +215,16 @@ export const KnowledgeCatalogManifestSchema = z
           });
         }
       }
+    }
+    const fieldsEra = formatAtLeast(manifest.formatVersion, '0.9');
+    if (fieldsEra !== (manifest.fields !== undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['fields'],
+        message: fieldsEra
+          ? '0.9 requires fields, including catalogs that declare none'
+          : 'fields need 0.9 or later',
+      });
     }
     const profileFormat = embeddingProfileMinimumFormat(manifest.embedding);
     if (!formatAtLeast(manifest.formatVersion, profileFormat)) {
