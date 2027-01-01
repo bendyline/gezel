@@ -79,6 +79,7 @@ export function createWorkerCatalogHost(
         'documentInitials',
         'documentPosition',
         'nearbyDocuments',
+        'placesIn',
         'getDocument',
         'getChunk',
         'assets',

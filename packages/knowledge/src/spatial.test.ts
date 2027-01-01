@@ -46,6 +46,54 @@ docs.push(
     markdown: '# Article\n\nMuseum history.',
   })),
 );
+/** Three places in one small area: a long article, one with other names, and a stub. */
+/** Text that does not compress away, as repeating one sentence would. */
+const sales = (year: number) => ((year * 7919) % 999_983).toString(36);
+docs.push(
+  ...[
+    { id: 'stub', longitude: 20.001, history: 1, aliases: [] },
+    { id: 'market', longitude: 20.01, history: 90, aliases: [] },
+    {
+      id: 'many-names',
+      longitude: 20.02,
+      history: 1,
+      aliases: ['Pier 57', 'The Pier', 'Old Pier'],
+    },
+  ].map((place) => ({
+    id: place.id,
+    title: place.id,
+    slug: place.id,
+    aliases: place.aliases,
+    language: 'en',
+    topicPath: ['world'],
+    markdown: `# ${place.id}\n\n${Array.from({ length: place.history }, (_, year) => `In ${1900 + year} it sold ${sales(year)} fish and ${sales(year * 31 + 7)} flowers. `).join('')}`,
+    locations: [point(20, place.longitude)],
+  })),
+);
+/** Two places whose producer says what they are, the shorter article the better known. */
+docs.push(
+  ...[
+    {
+      id: 'tower',
+      history: 1,
+      place: { prominence: 0.9, kind: 'sight', precision: 'spot' },
+    },
+    {
+      id: 'campus-fire',
+      history: 60,
+      place: { prominence: 0.2, advisories: ['tragedy'], precision: 'area', kind: 'Not An Id' },
+    },
+  ].map(({ id, history, place }) => ({
+    id,
+    title: id,
+    slug: id,
+    language: 'en',
+    topicPath: ['world'],
+    markdown: `# ${id}\n\n${Array.from({ length: history }, (_, year) => `In ${1900 + year} it saw ${sales(year)} visitors. `).join('')}`,
+    locations: [point(-40, 100)],
+    meta: { place },
+  })),
+);
 let dir: string;
 let root: string;
 let handle: CatalogHandle;
@@ -105,6 +153,48 @@ describe('spatial catalogs', () => {
     expect(
       handle.nearbyDocuments({ latitude: 30.1, longitude: 50.2, radiusMeters: 0 }).documents[0]?.id,
     ).toBe('decimal');
+  });
+  it('finds the places in an area best known first, or nearest first in a circle', () => {
+    const bounds = [{ west: 19.9, south: 19.9, east: 20.1, north: 20.1 }];
+    const best = handle.placesIn(bounds);
+    expect(best.documents.map((place) => place.id)).toEqual(['market', 'many-names', 'stub']);
+    expect(best.documents[0]).toMatchObject({
+      title: 'market',
+      matchedLocation: { id: 'primary', latitude: 20, longitude: 20.01 },
+    });
+    expect(best.documents[0]).not.toHaveProperty('distanceMeters');
+    expect(handle.placesIn(bounds, { limit: 1 })).toMatchObject({
+      total: 3,
+      documents: [{ id: 'market' }],
+    });
+    const circle = { latitude: 20, longitude: 20, radiusMeters: 2_000 };
+    expect(handle.placesIn(circle, { order: 'distance' }).documents.map((p) => p.id)).toEqual([
+      'stub',
+      'market',
+    ]);
+    expect(handle.placesIn(circle).documents.map((p) => p.id)).toEqual(['market', 'stub']);
+    expect(handle.placesIn(circle).documents[0]?.distanceMeters).toBeCloseTo(1_044.9, 0);
+  });
+  it('takes the producer’s word for how well known a place is and what it is', () => {
+    const { documents } = handle.placesIn({ latitude: -40, longitude: 100, radiusMeters: 10 });
+    expect(documents.map((place) => place.id)).toEqual(['tower', 'campus-fire']);
+    expect(documents[0]).toMatchObject({ prominence: 0.9, kind: 'sight', precision: 'spot' });
+    expect(documents[1]).toMatchObject({ advisories: ['tragedy'], precision: 'area' });
+    expect(documents[1]).not.toHaveProperty('kind');
+  });
+  it('finds a place once across the antimeridian, and none that are only associated', () => {
+    const across = handle.placesIn([
+      { west: 179, south: -1, east: 180, north: 1 },
+      { west: -180, south: -1, east: -179, north: 1 },
+    ]);
+    expect(across.documents.map((place) => place.id)).toEqual(['date-line']);
+    expect(across.documents[0]?.matchedLocation.id).toBe('other');
+    const seattle = [{ west: -123, south: 47, east: -122, north: 48 }];
+    expect(handle.placesIn(seattle).documents.map((place) => place.id)).toEqual(['doc-299']);
+    expect(handle.placesIn([{ west: 60, south: 60, east: 61, north: 61 }])).toEqual({
+      documents: [],
+      total: 0,
+    });
   });
   it('matches brute force over wrap, poles, zero and whole-world radii', () => {
     for (const radius of [

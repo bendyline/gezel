@@ -8,9 +8,18 @@ import {
   interleaveKnowledgeCandidates,
 } from '@bendyline/gezel-app-sdk/browser';
 import { admitsUnjudgedKnowledge } from '@bendyline/gezel-inference/internal/knowledge/admission';
+import {
+  articleDetails,
+  articleSearchOptions,
+  articleUri,
+  findPlaces,
+  listArticles,
+  readArticle,
+} from '@bendyline/gezel-inference/internal/knowledge/app-articles';
 import type { KnowledgeCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/catalog-host';
 import {
   type UnifiedSearchCatalog,
+  type UnifiedSearchOptions,
   searchUnifiedCatalogs,
 } from '@bendyline/gezel-inference/internal/knowledge/unified-search';
 import { resolveKnowledgeVectorFloors } from '@bendyline/gezel-inference/internal/knowledge/vector-floors';
@@ -30,6 +39,7 @@ export const GezelKnowledge = registerPlugin<GezelKnowledgePlugin>('GezelKnowled
 type Action = Parameters<KnowledgeClient['update']>[0];
 type Retrieval = Awaited<ReturnType<KnowledgeClient['retrieve']>>;
 type Passage = Retrieval['passages'][number];
+type RequestOptions = { signal?: AbortSignal };
 type CatalogState = KnowledgeState['catalogs'][number];
 
 export interface MobileKnowledgeOptions extends KnowledgeWorkerUrls {
@@ -69,7 +79,7 @@ const sdkCode = (error: unknown) =>
 
 /**
  * Knowledge catalogs on this device, behind the App SDK's knowledge contract
- * (`state`, `update`, `retrieve`) with the daemon routes' semantics
+ * (`state`, `update`, `retrieve`, `articles`, `article`, `places`) with the daemon routes' semantics
  * (inference/src/http/routes/v1-knowledge.ts). Search is the daemon's own
  * `searchUnifiedCatalogs` over the daemon's catalog host, run in a worker that
  * reads each verified `.gezk` archive in place. Each catalog's query model
@@ -174,10 +184,11 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   /**
    * The catalog's archive, then its profile's query model when this device
    * lacks it, as one job: progress covers both, and an interrupted transfer
-   * resumes where it stopped while it keeps making progress.
+   * resumes where it stopped while it keeps making progress. The model is left
+   * out when the app asks for keyword search only.
    */
-  async function download(catalog: MobileKnowledgeCatalog) {
-    const model = embedder.model(catalog.embeddingProfile.id);
+  async function download(catalog: MobileKnowledgeCatalog, withModel: boolean) {
+    const model = withModel ? embedder.model(catalog.embeddingProfile.id) : undefined;
     const needModel = model && !(await readyModels()).has(model.id);
     const modelBytes = needModel ? model.files.reduce((sum, file) => sum + file.size, 0) : 0;
     const job: Job = { received: 0, total: catalog.archiveBytes + modelBytes, error: null };
@@ -334,7 +345,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
         if (jobs.has(id) && !jobs.get(id)?.error) return;
         disabled.delete(id);
         options.writeDisabled([...disabled]);
-        void download(catalog);
+        void download(catalog, !('searchModel' in action && action.searchModel === 'skip'));
         return;
       }
       case 'remove': {
@@ -388,23 +399,17 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     };
   }
 
-  async function retrieve(
-    query: KnowledgeRetrieveInput,
-    opts: { signal?: AbortSignal } = {},
-  ): Promise<Retrieval> {
-    // The app's own passages: with no relevance model here, they take turns
-    // with the catalog passages, as the daemon does without its model.
-    const candidates = query.candidates ?? [];
-    await sync();
-    opts.signal?.throwIfAborted();
-    if (mounted.size === 0 && !candidates.length) return { reranked: true, passages: [] };
-    if (query.rerank === 'required')
-      throw new GezelSdkError('Better knowledge results are not available on this device yet', {
-        code: 'reranker_required',
-      });
-    if (mounted.size === 0)
-      return interleaveKnowledgeCandidates({ reranked: false, passages: [] }, candidates, query);
-    const hits = await searchUnifiedCatalogs(
+  /** The mounted catalogs a query may read: all of them, or those it names. */
+  const searchable = (named?: readonly string[]) =>
+    [...mounted.values()].filter((info) => !named || named.includes(info.id));
+
+  /** The daemon's catalog search over this device's catalogs. */
+  const search = (
+    catalogs: readonly UnifiedSearchCatalog[],
+    query: string,
+    options: UnifiedSearchOptions,
+  ) =>
+    searchUnifiedCatalogs(
       {
         catalog: (key) => mounted.get(key),
         host,
@@ -426,16 +431,97 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
         },
         warn: () => undefined,
       },
-      [...mounted.keys()],
-      query.query,
-      {
-        vector: null,
-        localModelsOnly: true,
-        maxResults: 24,
-        queryEmbedBudgetMs: 5000,
-        chunksPerDocument: 3,
-      },
+      catalogs.map((info) => info.key),
+      query,
+      options,
     );
+
+  async function articles(
+    query: Parameters<KnowledgeClient['articles']>[0],
+    opts: RequestOptions = {},
+  ): ReturnType<KnowledgeClient['articles']> {
+    await sync();
+    opts.signal?.throwIfAborted();
+    const catalogs = searchable(query.catalogs);
+    if (!catalogs.length) return { articles: [] };
+    const hits = await search(catalogs, query.query, articleSearchOptions(query));
+    opts.signal?.throwIfAborted();
+    return {
+      articles: await listArticles(hits, query, async (catalogId, documentId) => {
+        const info = catalogs.find((entry) => entry.id === catalogId);
+        return info ? host.getDocument(info.key, documentId) : null;
+      }),
+    };
+  }
+
+  async function article(
+    request: Parameters<KnowledgeClient['article']>[0],
+    opts: RequestOptions = {},
+  ): ReturnType<KnowledgeClient['article']> {
+    await sync();
+    opts.signal?.throwIfAborted();
+    const uri = articleUri(request.uri.trim());
+    const parsed = parseKnowledgeUri(uri);
+    const info = parsed && searchable([parsed.catalogId])[0];
+    const document =
+      parsed && info && info.ref.publisherId === parsed.publisherId
+        ? await host.getDocument(info.key, parsed.documentId).catch(() => null)
+        : null;
+    if (!info || !document)
+      throw new GezelSdkError('That article is not in an enabled knowledge catalog.', {
+        code: 'article_not_found',
+      });
+    return readArticle(
+      { uri, catalogId: info.id, title: document.title, markdown: document.markdown },
+      request,
+      // The pinned snapshot holds no licence: the article's own credit names it.
+      request.details ? articleDetails(document, document.attribution?.license) : undefined,
+    );
+  }
+
+  async function places(
+    query: Parameters<KnowledgeClient['places']>[0],
+    opts: RequestOptions = {},
+  ): ReturnType<KnowledgeClient['places']> {
+    await sync();
+    opts.signal?.throwIfAborted();
+    return findPlaces(
+      host,
+      searchable(query.catalogs).map((info) => ({
+        key: info.key,
+        publisherId: info.ref.publisherId,
+        catalogId: info.id,
+        topicNames: info.topicNames,
+      })),
+      query,
+    );
+  }
+
+  async function retrieve(
+    query: KnowledgeRetrieveInput,
+    opts: RequestOptions = {},
+  ): Promise<Retrieval> {
+    // The app's own passages: with no relevance model here, they take turns
+    // with the catalog passages, as the daemon does without its model.
+    const candidates = query.candidates ?? [];
+    await sync();
+    opts.signal?.throwIfAborted();
+    const catalogs = searchable(query.catalogs);
+    if (catalogs.length === 0 && !candidates.length) return { reranked: true, passages: [] };
+    if (query.rerank === 'required')
+      throw new GezelSdkError('Better knowledge results are not available on this device yet', {
+        code: 'reranker_required',
+      });
+    if (catalogs.length === 0)
+      return interleaveKnowledgeCandidates({ reranked: false, passages: [] }, candidates, query);
+    const hits = await search(catalogs, query.query, {
+      vector: null,
+      localModelsOnly: true,
+      maxResults: 24,
+      queryEmbedBudgetMs: 5000,
+      chunksPerDocument: 3,
+      ...(query.spatial ? { spatial: query.spatial } : {}),
+    });
     opts.signal?.throwIfAborted();
     const passages: Passage[] = [];
     let remaining = query.maxCharacters;
@@ -459,6 +545,9 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     state,
     update,
     retrieve,
+    articles,
+    article,
+    places,
     /** Stop the worker; the next request starts it again. */
     release() {
       mounted.clear();

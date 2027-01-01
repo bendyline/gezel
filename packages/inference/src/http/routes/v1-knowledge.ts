@@ -5,16 +5,24 @@ import {
   AppKnowledgeArticleQuerySchema,
   AppKnowledgeArticleReadSchema,
   AppKnowledgeArticleSchema,
-  type AppKnowledgeArticleSummary,
+  AppKnowledgePlacesQuerySchema,
+  AppKnowledgePlacesSchema,
   AppKnowledgeQuerySchema,
   AppKnowledgeRelevanceSchema,
   AppKnowledgeRetrievalSchema,
   type AppKnowledgeState,
   AppKnowledgeStateSchema,
 } from '@bendyline/gezel/app-models';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { admitsUnjudgedKnowledge } from '../../knowledge/admission.js';
+import {
+  articleDetails,
+  articleSearchOptions,
+  articleUri,
+  listArticles,
+  readArticle,
+} from '../../knowledge/app-articles.js';
 import type { InferenceContext as ServiceContext } from '../inference-context.js';
 
 interface Passage {
@@ -35,6 +43,23 @@ function appCatalog(entry: { source?: string }): boolean {
   return entry.source !== 'bundled';
 }
 
+/** The catalogs a query may read: enabled, meant for apps, and among those it names. */
+const searchable =
+  (named: readonly string[] | undefined) =>
+  (entry: { enabled: boolean; source?: string; ref: { catalogId: string } }): boolean =>
+    entry.enabled && appCatalog(entry) && (!named || named.includes(entry.ref.catalogId));
+
+const unavailable = (c: Context) =>
+  c.json(
+    {
+      error: {
+        code: 'knowledge_unavailable',
+        message: 'An enabled knowledge catalog is unavailable.',
+      },
+    },
+    409,
+  );
+
 /** `first[0], second[0], first[1], second[1], …` — an order for passages with no shared score. */
 function interleave(first: readonly Passage[], second: readonly Passage[]): Passage[] {
   const merged: Passage[] = [];
@@ -50,38 +75,6 @@ function interleave(first: readonly Passage[], second: readonly Passage[]): Pass
  * plus references and titles) in multi-byte UTF-8 and JSON escaping.
  */
 const MAX_BODY_BYTES = 192_000;
-
-/** An article's reference: a passage reference with its fragment dropped. */
-function articleUri(uri: string): string {
-  const hash = uri.indexOf('#');
-  return hash === -1 ? uri : uri.slice(0, hash);
-}
-
-/** The catalog's summary of an article, or the first sentence of its lead. */
-function describe(summary: string | null, markdown: string): string | null {
-  const stated = summary?.replace(/\s+/g, ' ').trim();
-  if (stated) return stated.slice(0, 400);
-  const lead = markdown
-    .split(/\n\s*\n/)
-    .map((block) => block.trim())
-    // A heading, list, table, quote or picture is not the lead; "**Yakima** is…" is.
-    .find((block) => block && !/^(?:#|[-*+]\s|[|>]|\d+[.)]\s|!\[)/.test(block));
-  if (!lead) return null;
-  const sentence = lead.replace(/\s+/g, ' ').replace(/\*\*|__|\[([^\]]*)\]\([^)]*\)/g, '$1');
-  const end = sentence.search(/[.!?](?:\s|$)/);
-  return (end > 0 ? sentence.slice(0, end + 1) : sentence).slice(0, 400);
-}
-
-/** Where a page of `text` from `offset` ends: at a paragraph break in its second half, if one. */
-function pageEnd(text: string, offset: number, maxCharacters: number): number {
-  const limit = Math.min(text.length, offset + maxCharacters);
-  if (limit === text.length) return limit;
-  const paragraph = text.lastIndexOf('\n\n', limit - 2);
-  return paragraph > offset + maxCharacters / 2 ? paragraph + 2 : limit;
-}
-
-/** Search hits per article listed: enough that one article's sections do not crowd others out. */
-const ARTICLE_HITS_PER_RESULT = 3;
 
 /** Public app surface: registered catalogs and reference passages only. */
 export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relevance'>): Hono {
@@ -244,6 +237,7 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
         kind: 'catalog',
         id: action.catalogId,
         placement: 'user',
+        ...('searchModel' in action ? { searchModel: action.searchModel } : {}),
       });
     } else if (action.action === 'cancel') {
       manager.cancelJob(action.catalogId);
@@ -303,17 +297,8 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     }));
     const manager = ctx.knowledge!;
     const installed = await manager.list();
-    const enabled = installed.filter((entry) => entry.enabled && appCatalog(entry));
-    if (enabled.some((entry) => !entry.mounted))
-      return c.json(
-        {
-          error: {
-            code: 'knowledge_unavailable',
-            message: 'An enabled knowledge catalog is unavailable.',
-          },
-        },
-        409,
-      );
+    const enabled = installed.filter(searchable(query.catalogs));
+    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
     if (enabled.length === 0 && own.length === 0)
       return c.json({ reranked: true as const, passages: [] });
     const activeModel = await ctx.relevance.forSurface('search', {
@@ -338,6 +323,7 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
           maxResults: 24,
           queryEmbedBudgetMs: 5000,
           catalogs: enabled.map((entry) => entry.ref.catalogId),
+          ...(query.spatial ? { spatial: query.spatial } : {}),
           // Let the reranker choose among an article's sections: one passage per
           // article, picked by embedding similarity, sent an infobox in place of
           // the history the person asked about.
@@ -433,52 +419,37 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
   app.post('/articles', async (c) => {
     const query = AppKnowledgeArticleQuerySchema.parse(await c.req.json());
     const manager = ctx.knowledge!;
-    const enabled = (await manager.list()).filter((entry) => entry.enabled && appCatalog(entry));
-    if (enabled.some((entry) => !entry.mounted))
-      return c.json(
-        {
-          error: {
-            code: 'knowledge_unavailable',
-            message: 'An enabled knowledge catalog is unavailable.',
-          },
-        },
-        409,
-      );
+    const enabled = (await manager.list()).filter(searchable(query.catalogs));
+    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
     if (enabled.length === 0) return c.json(AppKnowledgeArticleListSchema.parse({ articles: [] }));
     c.req.raw.signal.throwIfAborted();
     const hits = await manager.searchUnified(query.query, {
-      vector: null,
-      localModelsOnly: true,
-      maxResults: query.maxResults * ARTICLE_HITS_PER_RESULT,
-      queryEmbedBudgetMs: 5000,
+      ...articleSearchOptions(query),
       catalogs: enabled.map((entry) => entry.ref.catalogId),
-      chunksPerDocument: 1,
     });
     c.req.raw.signal.throwIfAborted();
-    const articles: AppKnowledgeArticleSummary[] = [];
-    const seen = new Set<string>();
-    for (const hit of hits) {
-      if (articles.length >= query.maxResults) break;
-      if (!hit.uri || hit.media) continue;
-      const uri = articleUri(hit.uri);
-      const parsed = parseKnowledgeUri(uri);
-      if (!parsed || seen.has(uri)) continue;
-      seen.add(uri);
-      const document = await manager
-        .getDocument(parsed.catalogId, parsed.documentId)
-        .catch(() => null);
-      if (!document) continue;
-      articles.push({
-        uri,
-        catalogId: parsed.catalogId,
-        title: document.title.slice(0, 256),
-        description: describe(document.summary, document.markdown),
-      });
-    }
+    const articles = await listArticles(hits, query, (catalogId, documentId) =>
+      manager.getDocument(catalogId, documentId),
+    );
     return c.json(AppKnowledgeArticleListSchema.parse({ articles }));
+  });
+  app.post('/places', async (c) => {
+    const query = AppKnowledgePlacesQuerySchema.parse(await c.req.json());
+    const manager = ctx.knowledge!;
+    const enabled = (await manager.list()).filter(searchable(query.catalogs));
+    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    return c.json(
+      AppKnowledgePlacesSchema.parse(
+        await manager.places(
+          query,
+          enabled.map((entry) => entry.ref.catalogId),
+        ),
+      ),
+    );
   });
   app.post('/article', async (c) => {
     const request = AppKnowledgeArticleReadSchema.parse(await c.req.json());
+    const manager = ctx.knowledge!;
     const notFound = () =>
       c.json(
         {
@@ -493,25 +464,30 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     const parsed = parseKnowledgeUri(uri);
     if (!parsed) return notFound();
     // Only an article an app could have been shown: an enabled, app-visible catalog's.
-    const entry = (await ctx.knowledge!.list()).find(
+    const entry = (await manager.list()).find(
       (candidate) => candidate.ref.catalogId === parsed.catalogId,
     );
     if (!entry?.enabled || !entry.mounted || !appCatalog(entry)) return notFound();
-    const citation = await ctx.knowledge!.resolveCitation(uri);
+    const citation = await manager.resolveCitation(uri);
     if (!citation.ok || citation.markdown === undefined) return notFound();
-    const markdown = citation.markdown;
-    const offset = Math.min(request.offset ?? 0, markdown.length);
-    const end = pageEnd(markdown, offset, request.maxCharacters);
+    const document = request.details
+      ? await manager.getDocument(parsed.catalogId, parsed.documentId)
+      : null;
     return c.json(
-      AppKnowledgeArticleSchema.parse({
-        uri,
-        catalogId: parsed.catalogId,
-        title: citation.title.slice(0, 256),
-        text: markdown.slice(offset, end),
-        offset,
-        nextOffset: end < markdown.length ? end : null,
-        totalCharacters: markdown.length,
-      }),
+      AppKnowledgeArticleSchema.parse(
+        readArticle(
+          {
+            uri,
+            catalogId: parsed.catalogId,
+            title: citation.title,
+            markdown: citation.markdown,
+          },
+          request,
+          document
+            ? articleDetails(document, manager.mountedCatalog(parsed.catalogId)?.license)
+            : undefined,
+        ),
+      ),
     );
   });
   return app;

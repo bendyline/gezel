@@ -7,6 +7,8 @@
  */
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  type KnowledgeBounds,
+  KnowledgeBoundsSchema,
   type KnowledgeLocation,
   KnowledgeLocationSchema,
   KnowledgeLocationsSchema,
@@ -81,17 +83,18 @@ export class DocumentSpatialIndex {
     for (const points of grouped.values()) KnowledgeLocationsSchema.parse(points);
     return { hasTable: this.hasTable, manifest: spatialManifest(rows) };
   }
+  private subjectsIn(box: KnowledgeBounds): DocumentLocationRow[] {
+    return this.db
+      .prepare(`SELECT * FROM document_locations
+        WHERE role = 'subject' AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?`)
+      .all(box.south, box.north, box.west, box.east)
+      .map((row) => this.decode(row));
+  }
   matches(raw: KnowledgeRadius): Map<string, SpatialMatch> {
     const radius = KnowledgeRadiusSchema.parse(raw);
     const matches = new Map<string, SpatialMatch>();
     if (!this.hasTable) return matches;
-    const candidates = radiusBounds(radius).flatMap((box) =>
-      this.db
-        .prepare(`SELECT * FROM document_locations
-          WHERE role = 'subject' AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?`)
-        .all(box.south, box.north, box.west, box.east)
-        .map((row) => this.decode(row)),
-    );
+    const candidates = radiusBounds(radius).flatMap((box) => this.subjectsIn(box));
     for (const { documentId, location } of candidates) {
       const distanceMeters = locationDistanceMeters(radius, location);
       if (distanceMeters > radius.radiusMeters) continue;
@@ -105,5 +108,23 @@ export class DocumentSpatialIndex {
       }
     }
     return matches;
+  }
+
+  /**
+   * Subject locations inside any of the rectangles, one per document: the
+   * lowest location id, so the same anchor stands for it on every query. Two
+   * rectangles describe an area across the antimeridian, as in the manifest's
+   * coverage.
+   */
+  within(raw: readonly KnowledgeBounds[]): Map<string, KnowledgeLocation> {
+    const found = new Map<string, KnowledgeLocation>();
+    if (!this.hasTable) return found;
+    for (const box of raw.map((bounds) => KnowledgeBoundsSchema.parse(bounds))) {
+      for (const { documentId, location } of this.subjectsIn(box)) {
+        const known = found.get(documentId);
+        if (!known || location.id < known.id) found.set(documentId, location);
+      }
+    }
+    return found;
   }
 }

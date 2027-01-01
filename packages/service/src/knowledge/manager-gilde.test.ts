@@ -28,7 +28,7 @@ import { knowledgeCatalogsDir } from '@bendyline/gezel/paths';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { HistoryManager } from '../history/manager.js';
 import type { SharedKnowledgeInstaller } from './shared-install.js';
-import { buildTestCatalog } from './test-catalog-fixture.js';
+import { buildTestCatalog, testHashVector } from './test-catalog-fixture.js';
 
 const REPO = 'Bendyline/test-notes';
 const REVISION = 'a'.repeat(40);
@@ -102,10 +102,10 @@ async function writeGildeEntry(
   }
 }
 
-async function runJob(jobId: string): Promise<KnowledgeInstallEvent[]> {
+async function runJob(jobId: string, from = manager): Promise<KnowledgeInstallEvent[]> {
   const events: KnowledgeInstallEvent[] = [];
   await new Promise<void>((resolve) => {
-    const unsubscribe = manager.subscribeJob(jobId, (event) => {
+    const unsubscribe = from.subscribeJob(jobId, (event) => {
       events.push(event);
       if (event.type === 'done' || event.type === 'error') {
         unsubscribe?.();
@@ -371,6 +371,75 @@ describe('KnowledgeManager — gilde catalog installs', () => {
     expect(await manager.deleteIncompleteDownload('f'.repeat(16))).toBe(true);
     expect(await manager.listIncompleteDownloads()).toEqual([]);
   });
+});
+
+describe('KnowledgeManager — installs without the search model', () => {
+  it('leaves the model out, searches by keyword, and keeps the choice through updates', async () => {
+    const id = 'keyword-notes';
+    const build = async (version: string) => {
+      const path = join(dir, `${id}-${version}.gezk`);
+      await buildTestCatalog({
+        id,
+        version,
+        outputPath: path,
+        workDir: join(dir, `${id}-work-${version}`),
+        embeddingProfile: E5,
+      });
+      return { version, bytes: await readFile(path) };
+    };
+    const [v1, v2] = await Promise.all([build('1.0.0'), build('2.0.0')]);
+    const embedded: string[] = [];
+    const open = async () => {
+      const opened = new KnowledgeManager({
+        home: join(dir, 'keyword-home'),
+        host: await createInProcessCatalogHost(),
+        catalog: new CatalogService([new BundledSource(gildeRoot)]),
+        embedQueryForProfile: async (text) => {
+          embedded.push(text);
+          return testHashVector(text);
+        },
+        bundledHandboekArchive: null,
+      });
+      await opened.start();
+      return opened;
+    };
+    const install = async (searchModel?: 'download' | 'skip') => {
+      local.startInstall({ kind: 'catalog', id, ...(searchModel ? { searchModel } : {}) });
+      const events = await runJob(id, local);
+      expect(events.at(-1), JSON.stringify(events)).toMatchObject({ type: 'done' });
+      return events;
+    };
+    await writeGildeEntry(id, [v1]);
+    let local = await open();
+    try {
+      const events = await install('skip');
+      expect(events.some((e) => e.type === 'progress' && e.phase === 'embedder')).toBe(false);
+      expect((await local.list())[0]).toMatchObject({
+        mounted: true,
+        semanticSearch: 'keyword-only',
+      });
+      const found = await local.searchUnified('dovetail', { vector: null, maxResults: 5 });
+      expect(found[0]?.documentId).toBe('dovetails');
+      expect(embedded).toEqual([]);
+
+      // An update that says nothing about the model, after a restart.
+      await local.stop();
+      await writeGildeEntry(id, [v1, v2]);
+      local = await open();
+      await install();
+      expect((await local.list())[0]).toMatchObject({
+        ref: { version: '2.0.0' },
+        semanticSearch: 'keyword-only',
+      });
+      expect(embedded).toEqual([]);
+
+      await install('download');
+      expect((await local.list())[0]).toMatchObject({ semanticSearch: 'profile' });
+      expect(embedded).toEqual(['knowledge catalog warm-up']);
+    } finally {
+      await local.stop();
+    }
+  }, 60_000);
 });
 
 describe('KnowledgeManager — shared placement through the machine broker', () => {

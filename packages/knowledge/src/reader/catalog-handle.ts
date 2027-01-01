@@ -24,6 +24,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { brotliDecompressSync } from 'node:zlib';
 import {
   type GezkIndexSchemaVersion,
+  type KnowledgeBounds,
   KnowledgeEmbeddingProfileSchema,
   type KnowledgeLocation,
   type KnowledgeRadius,
@@ -54,6 +55,8 @@ import {
   CatalogQueryError,
   openCatalogDatabase,
 } from './open.js';
+import { type PlaceFacts, placeFacts } from './place-facts.js';
+import { estimateProminence } from './prominence.js';
 import { DocumentSpatialIndex, type SpatialMatch } from './spatial-index.js';
 
 export interface CatalogTopic {
@@ -85,6 +88,15 @@ export interface CatalogDocumentMeta {
   /** Producer-defined metadata (`meta_json`), opaque to the reader. */
   meta: Record<string, unknown> | null;
   locations?: KnowledgeLocation[];
+}
+
+/** A document found by where it is: the location that placed it, and how it ranks there. */
+export interface CatalogPlace extends CatalogDocumentMeta, Omit<PlaceFacts, 'prominence'> {
+  matchedLocation: KnowledgeLocation;
+  /** From the centre of a circle; absent for rectangles. */
+  distanceMeters?: number;
+  /** 0 to 1: the producer's, or estimated from how much the catalog holds about it. */
+  prominence: number;
 }
 
 /** One slug initial of a listing: where it first appears and how many documents share it. */
@@ -1122,6 +1134,76 @@ export class CatalogHandle {
         ...match,
       })),
     };
+  }
+
+  /**
+   * The documents about places in an area, the most prominent first (or the
+   * nearest, in a circle). For a map or a person's surroundings, where an area
+   * holds far more documents than anyone can be shown; `nearbyDocuments` pages
+   * through all of them. `prominence` and what kind of place it is are the
+   * producer's where the catalog says (place-facts.ts); without, prominence is
+   * estimated (prominence.ts).
+   */
+  placesIn(
+    area: KnowledgeRadius | readonly KnowledgeBounds[],
+    opts: { order?: 'prominence' | 'distance'; limit?: number } = {},
+  ): { documents: CatalogPlace[]; total: number } {
+    const limit = Math.max(1, Math.min(500, Math.trunc(opts.limit ?? 50)));
+    const found: Array<Pick<CatalogPlace, 'id' | 'matchedLocation' | 'distanceMeters'>> =
+      'radiusMeters' in area
+        ? [...this.spatial.matches(area)].map(([id, match]) => ({ id, ...match }))
+        : [...this.spatial.within(area)].map(([id, matchedLocation]) => ({ id, matchedLocation }));
+    if (!found.length) return { documents: [], total: 0 };
+    const aliases = this.aliasCounts();
+    const stated =
+      this.schemaVersion >= 3 ? "json_extract(meta_json, '$.place') AS place" : 'NULL AS place';
+    const facts = new Map(
+      this.router.db
+        .prepare(
+          `SELECT id, length(body_blob) AS bytes, body_codec AS codec, ${stated} FROM documents
+           WHERE id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(found.map((place) => place.id)))
+        .map((row) => {
+          const id = String(row.id);
+          const estimated = estimateProminence({
+            bodyBytes: Number(row.bytes),
+            bodyCodec: String(row.codec),
+            aliases: aliases.get(id) ?? 0,
+          });
+          return [id, { prominence: estimated, ...placeFacts(parseJsonObject(row.place)) }];
+        }),
+    );
+    const ranked = found.map((place) => ({ ...place, prominence: 0, ...facts.get(place.id) }));
+    const nearest = opts.order === 'distance';
+    ranked.sort(
+      (a, b) =>
+        (nearest ? (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0) : 0) ||
+        b.prominence - a.prominence ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    );
+    const get = this.router.db.prepare(
+      `SELECT ${this.documentColumns()} FROM documents d WHERE d.id = ?`,
+    );
+    return {
+      total: ranked.length,
+      documents: ranked.slice(0, limit).map((place) => ({
+        ...this.documentMeta(get.get(place.id) as Record<string, unknown>),
+        ...place,
+      })),
+    };
+  }
+
+  private aliasCountsCache: ReadonlyMap<string, number> | undefined;
+  /** Other names per document. Counted once: the table is keyed by alias, not document. */
+  private aliasCounts(): ReadonlyMap<string, number> {
+    this.aliasCountsCache ??= new Map(
+      this.router.db
+        .prepare('SELECT document_id AS id, COUNT(*) AS c FROM aliases GROUP BY document_id')
+        .all()
+        .map((row) => [String(row.id), Number(row.c)]),
+    );
+    return this.aliasCountsCache;
   }
 
   shardsForDocuments(ids: ReadonlySet<string>): number[] {

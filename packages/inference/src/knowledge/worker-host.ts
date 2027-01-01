@@ -163,6 +163,10 @@ export function createWorkerCatalogHost(): KnowledgeCatalogHost {
       (await call('nearbyDocuments', [key, radius, opts])) as Awaited<
         ReturnType<KnowledgeCatalogHost['nearbyDocuments']>
       >,
+    placesIn: async (key, area, opts) =>
+      (await call('placesIn', [key, area, opts])) as Awaited<
+        ReturnType<KnowledgeCatalogHost['placesIn']>
+      >,
     getDocument: async (key, documentId) =>
       // biome-ignore lint/suspicious/noExplicitAny: structured-clone round trip preserves the shape
       (await call('getDocument', [key, documentId])) as any,

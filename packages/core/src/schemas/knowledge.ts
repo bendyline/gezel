@@ -180,6 +180,14 @@ export const KnowledgeUserRegistrySchema = z.object({
       autoUpdate: z.boolean().optional(),
       /** Where the install came from; entries written before it was recorded carry none. */
       source: KnowledgeInstallSourceKindSchema.optional(),
+      /** Set when it was installed without its query model, so updates leave it out too. */
+      searchModel: z.literal('skip').optional(),
+      /**
+       * Which bytes passed the deep checks, and by which revision of them:
+       * `<revision>:<sha256 of manifest.json>`. Later mounts of the same bytes
+       * re-hash every file and skip the deep checks.
+       */
+      deepVerified: z.string().optional(),
       /** Set when the manager quarantined this catalog (with the reason). */
       disabledReason: z.string().optional(),
     }),
@@ -467,6 +475,13 @@ export const KnowledgeInstallRequestSchema = z.object({
       version: z.string().optional(),
       /** `auto` (default) prefers the machine-shared store when a machine engine is adopted. */
       placement: z.enum(['auto', 'user']).optional(),
+      /**
+       * `skip` installs the catalog without its query model, which can be larger
+       * than the catalog: it is searched by keyword until an install says
+       * `download`. Unset keeps what the installed copy was given; the default
+       * is to download it.
+       */
+      searchModel: z.enum(['download', 'skip']).optional(),
     }),
   ]),
 });

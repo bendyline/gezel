@@ -16,11 +16,12 @@ import type {
   CatalogDocumentInitial,
   CatalogDocumentMeta,
   CatalogHandle,
+  CatalogPlace,
   CatalogTopic,
   CatalogValidationReport,
 } from '@bendyline/gezel-knowledge';
 
-import type { KnowledgeRadius } from '@bendyline/gezel';
+import type { KnowledgeBounds, KnowledgeRadius } from '@bendyline/gezel';
 import type { SpatialMatch } from '@bendyline/gezel-knowledge';
 
 type OpenHandle = CatalogHandle & { catalogId: string };
@@ -122,6 +123,12 @@ export interface KnowledgeCatalogHost {
     documents: Array<CatalogDocumentMeta & SpatialMatch>;
     total: number;
   }>;
+  /** An area's documents, most prominent or nearest first, up to a limit. */
+  placesIn(
+    key: string,
+    area: KnowledgeRadius | readonly KnowledgeBounds[],
+    opts: { order?: 'prominence' | 'distance'; limit?: number },
+  ): Promise<{ documents: CatalogPlace[]; total: number }>;
   getDocument(
     key: string,
     documentId: string,
@@ -350,6 +357,7 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
       mustGet(handles, key).documentPosition(documentId, opts),
     nearbyDocuments: async (key, radius, opts) =>
       mustGet(handles, key).nearbyDocuments(radius, opts),
+    placesIn: async (key, area, opts) => mustGet(handles, key).placesIn(area, opts),
     getDocument: async (key, documentId) => mustGet(handles, key).getDocument(documentId),
     getChunk: async (key, documentId, chunkUid) =>
       mustGet(handles, key).getChunk(documentId, chunkUid),

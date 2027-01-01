@@ -267,6 +267,38 @@ describe('KnowledgeManager', () => {
     }
   });
 
+  it('runs the deep checks once for the same bytes, and hashes them at every start', async () => {
+    const stampNow = () => manager.registry.find('gezel-tests', 'test-notes')?.deepVerified;
+    const stamp = stampNow();
+    expect(stamp).toMatch(/^\d+:[0-9a-f]{64}$/);
+
+    /** Start a second manager on the same home and say how it validated. */
+    const startAgain = async (change?: (m: KnowledgeManager) => void) => {
+      const host = await createInProcessCatalogHost();
+      const deep: (boolean | undefined)[] = [];
+      const validate = host.validate.bind(host);
+      host.validate = (rootDir, goDeep) => {
+        deep.push(goDeep);
+        return validate(rootDir, goDeep);
+      };
+      const again = new KnowledgeManager({ home, host });
+      change?.(again);
+      await again.start();
+      const status = (await again.list()).find((c) => c.ref.catalogId === 'test-notes');
+      const stored = again.registry.find('gezel-tests', 'test-notes')?.deepVerified;
+      await again.stop();
+      return { deep, mounted: status?.mounted, stored };
+    };
+
+    expect(await startAgain()).toEqual({ deep: [false], mounted: true, stored: stamp });
+    // No stamp, or one from older checks: looked at in full, and stamped again.
+    const forgotten = await startAgain((m) =>
+      m.registry.setDeepVerified('gezel-tests', 'test-notes', '0:older'),
+    );
+    expect(forgotten).toEqual({ deep: [true], mounted: true, stored: stamp });
+    expect(await startAgain()).toEqual({ deep: [false], mounted: true, stored: stamp });
+  });
+
   it('quarantines a corrupted catalog on remount with a reason', async () => {
     const entry = manager.registry.find('gezel-tests', 'test-notes');
     expect(entry).not.toBeNull();
@@ -744,6 +776,30 @@ describe('radius discovery and project scope', () => {
         ).every((hit) => hit.catalogId === 'regional-b' && hit.distanceMeters !== undefined),
       ).toBe(true);
       expect((await local.nearby({ ...request, catalogs: [] }, 'project')).total).toBe(0);
+      const both = ['regional-a', 'regional-b'];
+      const { places, more } = await local.places({ spatial: request.spatial, limit: 10 }, both);
+      expect(more).toBe(false);
+      // Two catalogs hold both articles; each is one place, with where it is and what it is.
+      expect(places.map((place) => place.uri.split('/').at(-1)).sort()).toEqual([
+        'wikipedia-1',
+        'wikipedia-2',
+      ]);
+      expect(places.find((place) => place.title === 'Dovetail Joints')).toMatchObject({
+        description: 'Interlocking corner joinery.',
+        topic: { id: 'joinery', name: 'Joinery' },
+        location: { id: 'seattle', latitude: 47.6062, longitude: -122.3321 },
+        distanceMeters: 0,
+      });
+      expect(
+        (await local.places({ spatial: request.spatial, limit: 10 }, ['regional-b'])).places.every(
+          (place) => place.catalogId === 'regional-b',
+        ),
+      ).toBe(true);
+      expect(await local.places({ spatial: request.spatial, limit: 1 }, both)).toMatchObject({
+        places: [expect.anything()],
+        more: true,
+      });
+      expect((await local.places({ spatial: request.spatial, limit: 10 }, [])).places).toEqual([]);
       mode = 'off';
       expect((await local.nearby(request, 'project')).total).toBe(0);
       await expect(

@@ -114,6 +114,7 @@ export class KnowledgeRegistry {
       (c) => c.ref.publisherId === ref.publisherId && c.ref.catalogId === ref.catalogId,
     );
     if (existing) {
+      if (existing.ref.contentDigest !== ref.contentDigest) existing.deepVerified = undefined;
       existing.ref = ref;
       existing.enabled = opts.enabled ?? existing.enabled;
       if (opts.autoUpdate !== undefined) existing.autoUpdate = opts.autoUpdate;
@@ -128,6 +129,28 @@ export class KnowledgeRegistry {
         ...(opts.source !== undefined ? { source: opts.source } : {}),
       });
     }
+    this.write(registry);
+  }
+
+  /** Whether this catalog's installs bring its query model with them. */
+  setSearchModel(publisherId: string, catalogId: string, choice: 'download' | 'skip'): void {
+    const registry = this.read();
+    const entry = registry.catalogs.find(
+      (c) => c.ref.publisherId === publisherId && c.ref.catalogId === catalogId,
+    );
+    if (!entry) return;
+    entry.searchModel = choice === 'skip' ? 'skip' : undefined;
+    this.write(registry);
+  }
+
+  /** Remember which bytes passed the deep checks (`deepVerificationStamp`). */
+  setDeepVerified(publisherId: string, catalogId: string, stamp: string): void {
+    const registry = this.read();
+    const entry = registry.catalogs.find(
+      (c) => c.ref.publisherId === publisherId && c.ref.catalogId === catalogId,
+    );
+    if (!entry || entry.deepVerified === stamp) return;
+    entry.deepVerified = stamp;
     this.write(registry);
   }
 

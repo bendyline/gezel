@@ -9,6 +9,10 @@ import {
   type AppKnowledgeArticleRead,
   AppKnowledgeArticleReadSchema,
   AppKnowledgeArticleSchema,
+  type AppKnowledgePlaces,
+  type AppKnowledgePlacesQuery,
+  AppKnowledgePlacesQuerySchema,
+  AppKnowledgePlacesSchema,
   type AppKnowledgeQuery,
   AppKnowledgeQuerySchema,
   type AppKnowledgeRelevance,
@@ -223,6 +227,10 @@ export class KnowledgeClient {
    * title and a line each: for an app's model to choose what to read with
    * `article`. Not held to the relevance bar; the model judges the list. A
    * Gezel that predates articles refuses with a 404.
+   *
+   * `spatial` keeps to articles about places in a circle, `catalogs` to some of
+   * the enabled ones, and `passages` returns the parts that matched, for an app
+   * with a bar of its own. A Gezel that predates those refuses with a 400.
    */
   async articles(
     input: AppKnowledgeArticleQuery,
@@ -232,7 +240,11 @@ export class KnowledgeClient {
     const result = AppKnowledgeArticleListSchema.parse(await this.request('articles', query, opts));
     if (
       result.articles.length > query.maxResults ||
-      result.articles.some((article) => !article.uri.startsWith('knowledge://'))
+      result.articles.some(
+        (article) =>
+          !article.uri.startsWith('knowledge://') ||
+          (article.passages?.length ?? 0) > (query.passages ?? 0),
+      )
     )
       throw new GezelSdkError('Knowledge articles exceed the request', {
         code: 'invalid_response',
@@ -243,7 +255,9 @@ export class KnowledgeClient {
   /**
    * One article from an enabled catalog, a page at a time from `offset`;
    * `nextOffset` is null on the last page. Refused with a 404
-   * (`article_not_found`) for an article no enabled catalog holds.
+   * (`article_not_found`) for an article no enabled catalog holds. `details`
+   * adds its source, credit and licence, which an app that shows the text owes
+   * its reader, and where its subject is.
    */
   async article(
     input: AppKnowledgeArticleRead,
@@ -253,6 +267,28 @@ export class KnowledgeClient {
     const result = AppKnowledgeArticleSchema.parse(await this.request('article', read, opts));
     if (result.text.length > read.maxCharacters)
       throw new GezelSdkError('Knowledge article exceeds the requested budget', {
+        code: 'invalid_response',
+      });
+    return result;
+  }
+
+  /**
+   * The articles about places in an area (a circle, or one or two rectangles),
+   * the best known or the nearest first, up to `limit`. Reads no search model,
+   * so it answers in a few milliseconds. A Gezel that predates it refuses with
+   * a 404.
+   */
+  async places(
+    input: AppKnowledgePlacesQuery,
+    opts: RequestOptions = {},
+  ): Promise<AppKnowledgePlaces> {
+    const query = AppKnowledgePlacesQuerySchema.parse(input);
+    const result = AppKnowledgePlacesSchema.parse(await this.request('places', query, opts));
+    if (
+      result.places.length > query.limit ||
+      result.places.some((place) => !place.uri.startsWith('knowledge://'))
+    )
+      throw new GezelSdkError('Knowledge places exceed the request', {
         code: 'invalid_response',
       });
     return result;

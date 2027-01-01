@@ -21,6 +21,7 @@ export * from './archive/read.js';
 export * from './reader/open.js';
 export * from './reader/catalog-handle.js';
 export * from './reader/validate.js';
+export * from './reader/place-facts.js';
 export * from './reader/bit-scan.js';
 export * from './query-stopwords.js';
 export * from './toolchain.js';
