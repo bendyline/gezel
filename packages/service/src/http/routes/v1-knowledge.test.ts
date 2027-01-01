@@ -379,6 +379,83 @@ describe('app knowledge boundary', () => {
     expect((await f.request('retrieve', { ...query, rerank: false })).status).toBe(400);
     expect(f.score).not.toHaveBeenCalled();
   });
+  it('answers what is in an area, from enabled app catalogs only', async () => {
+    const f = fixture([
+      catalog,
+      handboek,
+      { ...catalog, enabled: false, ref: { catalogId: 'off' } },
+    ]);
+    const answer = {
+      places: [
+        {
+          uri: 'knowledge://pub/science/needle',
+          catalogId: 'science',
+          title: 'Space Needle',
+          description: 'Observation tower in Seattle',
+          topic: { id: 'geography', name: 'Geography' },
+          location: { id: 'article-space-needle', latitude: 47.62, longitude: -122.35 },
+          distanceMeters: null,
+          prominence: 0.6,
+          kind: 'sight',
+          advisories: ['tragedy'],
+          precision: 'spot',
+        },
+      ],
+      more: false,
+    };
+    const places = vi.fn(async () => answer);
+    (f.ctx.knowledge as unknown as Record<string, unknown>).places = places;
+    const bounds = [{ west: -122.4, south: 47.6, east: -122.3, north: 47.7 }];
+    const response = await f.request('places', { bounds, limit: 40 });
+    expect(await response.json()).toEqual(answer);
+    expect(places).toHaveBeenCalledWith({ bounds, limit: 40 }, ['science']);
+    await f.request('places', { bounds, limit: 40, catalogs: ['off', 'handboek'] });
+    expect(places).toHaveBeenLastCalledWith(expect.anything(), []);
+    const circle = { latitude: 47.6, longitude: -122.3, radiusMeters: 500 };
+    for (const wrong of [
+      { limit: 40 },
+      { bounds, spatial: circle, limit: 40 },
+      { bounds, order: 'distance', limit: 40 },
+      { bounds, limit: 201 },
+      { bounds: [{ west: 170, south: 0, east: -170, north: 1 }], limit: 40 },
+    ])
+      expect((await f.request('places', wrong)).status).toBe(400);
+  });
+  it('passes on an install that leaves the search model out', async () => {
+    const f = fixture([]);
+    const action = { action: 'install', catalogId: 'science' };
+    await f.request('update', { ...action, searchModel: 'skip' });
+    expect(f.install).toHaveBeenLastCalledWith({
+      kind: 'catalog',
+      id: 'science',
+      placement: 'user',
+      searchModel: 'skip',
+    });
+    await f.request('update', action);
+    expect(f.install).toHaveBeenLastCalledWith({
+      kind: 'catalog',
+      id: 'science',
+      placement: 'user',
+    });
+    expect((await f.request('update', { ...action, searchModel: 'later' })).status).toBe(400);
+    expect(
+      (await f.request('update', { action: 'remove', catalogId: 'science', searchModel: 'skip' }))
+        .status,
+    ).toBe(400);
+  });
+  it('keeps retrieval to a circle and to the catalogs a query names', async () => {
+    const f = fixture();
+    const spatial = { latitude: 47.6, longitude: -122.3, radiusMeters: 5000 };
+    await f.request('retrieve', { ...query, spatial, catalogs: ['science'] });
+    expect(f.search).toHaveBeenCalledWith(
+      'science',
+      expect.objectContaining({ spatial, catalogs: ['science'] }),
+    );
+    f.search.mockClear();
+    const none = await f.request('retrieve', { ...query, catalogs: [] });
+    expect(await none.json()).toEqual({ reranked: true, passages: [] });
+    expect(f.search).not.toHaveBeenCalled();
+  });
   describe('articles', () => {
     const ARTICLE =
       '# Yakima, Washington\n\n**Yakima** is a city in central Washington. It is the county seat.\n\n' +
@@ -395,7 +472,12 @@ describe('app knowledge boundary', () => {
       ]);
       knowledge.getDocument = vi.fn(async (_catalog: string, id: string) =>
         id === 'yakima'
-          ? { title: 'Yakima, Washington', summary: null, markdown: ARTICLE }
+          ? {
+              title: 'Yakima, Washington',
+              summary: null,
+              markdown: ARTICLE,
+              meta: { place: { kind: 'area', advisories: ['tragedy'] } },
+            }
           : { title: 'Yakima Valley Museum', summary: 'Museum in Yakima', markdown: '' },
       );
       knowledge.resolveCitation = vi.fn(async (uri: string) =>
@@ -442,6 +524,127 @@ describe('app knowledge boundary', () => {
       const response = await f.request('articles', { query: 'help', maxResults: 5 });
       expect(await response.json()).toEqual({ articles: [] });
       expect(f.knowledge.searchUnified).not.toHaveBeenCalled();
+    });
+
+    it('returns the passages that matched, near a point, when asked', async () => {
+      const f = articles();
+      const near = { latitude: 46.6, longitude: -120.5, radiusMeters: 30_000 };
+      f.knowledge.searchUnified = vi.fn(async () => [
+        {
+          uri: 'knowledge://pub/science/yakima#chunk=history',
+          title: 'Yakima, Washington › Yakima, Washington › History',
+          snippet: 'The Yakama people were the first known inhabitants.',
+          arm: 'fts',
+          distanceMeters: 1200,
+          matchedLocation: {
+            id: 'article-yakima',
+            latitude: 46.6,
+            longitude: -120.51,
+            role: 'subject',
+          },
+        },
+        {
+          uri: 'knowledge://pub/science/yakima#chunk=lead',
+          title: 'Yakima, Washington › Yakima, Washington',
+          snippet: '**Yakima** is a city in central Washington.',
+          arm: 'vector',
+        },
+        { uri: 'knowledge://pub/science/museum', title: 'Yakima Valley Museum', snippet: '' },
+      ]);
+      const response = await f.request('articles', {
+        query: 'who lived here first?',
+        maxResults: 4,
+        passages: 2,
+        spatial: near,
+        catalogs: ['science', 'elsewhere'],
+      });
+      expect(await response.json()).toEqual({
+        articles: [
+          {
+            uri: 'knowledge://pub/science/yakima',
+            catalogId: 'science',
+            title: 'Yakima, Washington',
+            description: 'Yakima is a city in central Washington.',
+            location: { id: 'article-yakima', latitude: 46.6, longitude: -120.51 },
+            advisories: ['tragedy'],
+            distanceMeters: 1200,
+            passages: [
+              {
+                uri: 'knowledge://pub/science/yakima#chunk=history',
+                heading: 'History',
+                text: 'The Yakama people were the first known inhabitants.',
+                match: 'words',
+              },
+              {
+                uri: 'knowledge://pub/science/yakima#chunk=lead',
+                heading: null,
+                text: '**Yakima** is a city in central Washington.',
+                match: 'meaning',
+              },
+            ],
+          },
+          {
+            uri: 'knowledge://pub/science/museum',
+            catalogId: 'science',
+            title: 'Yakima Valley Museum',
+            description: 'Museum in Yakima',
+            passages: [],
+          },
+        ],
+      });
+      expect(f.knowledge.searchUnified).toHaveBeenCalledWith(
+        'who lived here first?',
+        expect.objectContaining({ spatial: near, catalogs: ['science'], chunksPerDocument: 2 }),
+      );
+      // Naming only catalogs that are not enabled searches nothing.
+      const none = await f.request('articles', {
+        query: 'q',
+        maxResults: 4,
+        catalogs: ['elsewhere'],
+      });
+      expect(await none.json()).toEqual({ articles: [] });
+    });
+
+    it('adds the source, credit, licence and location of an article when asked', async () => {
+      const f = articles();
+      f.knowledge.getDocument = vi.fn(async () => ({
+        title: 'Yakima, Washington',
+        sourceUrl: 'https://en.wikipedia.org/?curid=78146',
+        sourceUpdatedAt: '2026-08-11T18:35:54Z',
+        attribution: { source: 'Wikipedia contributors', license: 'CC BY-SA 4.0' },
+        locations: [
+          { id: 'article-yakima', latitude: 46.6, longitude: -120.51, role: 'subject' },
+          { id: 'mentioned', latitude: 0, longitude: 0, role: 'associated' },
+        ],
+      }));
+      f.knowledge.mountedCatalog = () => ({ license: 'CC BY-SA 4.0' });
+      const read = async (details?: true) =>
+        (
+          await f.request('article', {
+            uri: 'knowledge://pub/science/yakima',
+            maxCharacters: 8000,
+            ...(details ? { details } : {}),
+          })
+        ).json();
+      expect(await read()).not.toHaveProperty('details');
+      const details = {
+        sourceUrl: 'https://en.wikipedia.org/?curid=78146',
+        sourceUpdatedAt: '2026-08-11T18:35:54Z',
+        attribution: 'Wikipedia contributors',
+        license: 'CC BY-SA 4.0',
+        locations: [{ id: 'article-yakima', latitude: 46.6, longitude: -120.51 }],
+      };
+      expect(await read(true)).toMatchObject({ text: ARTICLE, details });
+      // A link a producer wrote is only a link when it is a web page.
+      f.knowledge.getDocument = vi.fn(async () => ({
+        title: 'Yakima',
+        sourceUrl: 'javascript:alert(1)',
+        sourceUpdatedAt: null,
+        attribution: null,
+      }));
+      expect(await read(true)).toMatchObject({
+        details: { sourceUrl: null, attribution: null, locations: [] },
+      });
     });
 
     it('reads an article a page at a time, ending pages at paragraph breaks', async () => {

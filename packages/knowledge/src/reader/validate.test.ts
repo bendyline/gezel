@@ -16,7 +16,12 @@ import {
   fakeEmbed,
   generateFixtureCorpus,
 } from '../test/fixture.js';
-import { assetReferences, validateExtractedCatalog } from './validate.js';
+import {
+  DEEP_VALIDATION_REVISION,
+  assetReferences,
+  deepVerificationStamp,
+  validateExtractedCatalog,
+} from './validate.js';
 
 let dir: string;
 let extracted: string;
@@ -191,5 +196,32 @@ describe('validateExtractedCatalog on a 0.6 catalog', () => {
         '![a](assets/x.png) and [b]( <assets/dir/y.svg> ) and ![c](https://h/x.png) and ![d](assets/x.png)',
       ),
     ).toEqual(['assets/x.png', 'assets/dir/y.svg']);
+  });
+});
+
+describe('deepVerificationStamp', () => {
+  it('stands for the same bytes until any file changes', async () => {
+    const stamp = await deepVerificationStamp(extracted);
+    expect(stamp).toMatch(new RegExp(`^${DEEP_VALIDATION_REVISION}:[0-9a-f]{64}$`));
+    expect(await deepVerificationStamp(extracted)).toBe(stamp);
+
+    // A change the publisher would sign for moves the stamp, so the deep
+    // checks run again and see it.
+    const changed = await mutatedCopy((r) => {
+      withRouter(r, "UPDATE documents SET meta_json = '[1,2]' WHERE id = 'doc-0002'");
+      return ['index/router.db'];
+    });
+    expect(await deepVerificationStamp(changed)).not.toBe(stamp);
+  });
+
+  it('is only trusted beside the hashes, which a shallow check still reads', async () => {
+    const root = join(dir, 'tampered');
+    cpSync(extracted, root, { recursive: true });
+    const stamp = await deepVerificationStamp(root);
+    withRouter(root, "UPDATE documents SET title = 'changed' WHERE id = 'doc-0002'");
+    expect(await deepVerificationStamp(root)).toBe(stamp);
+    const report = await validateExtractedCatalog(root);
+    expect(report.ok).toBe(false);
+    expect(report.checks.find((c) => !c.ok)?.name).toBe('file:index/router.db');
   });
 });

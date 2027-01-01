@@ -7,6 +7,7 @@
  * catalog; every failure is a named check, not an exception.
  */
 
+import { createHash } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { KnowledgeCatalogManifest } from '@bendyline/gezk';
@@ -51,6 +52,24 @@ export interface CatalogValidationReport {
 export interface ValidateCatalogOptions {
   /** quick_check + vector alignment + self-KNN + smoke queries. */
   deep?: boolean;
+}
+
+/**
+ * Which deep checks a passing report stands for. Raise it whenever deep mode
+ * gains or tightens a check, so catalogs that passed the older ones are
+ * looked at again (`deepVerificationStamp`).
+ */
+export const DEEP_VALIDATION_REVISION = 1;
+
+/**
+ * What to remember after a catalog passed the deep checks. The manifest
+ * carries the SHA-256 of every other file, and validation re-hashes them all
+ * whether or not it goes deep, so a catalog whose stamp still matches would
+ * give the deep checks the very bytes they already passed.
+ */
+export async function deepVerificationStamp(rootDir: string): Promise<string> {
+  const manifest = await readFile(join(rootDir, MANIFEST_PATH));
+  return `${DEEP_VALIDATION_REVISION}:${createHash('sha256').update(manifest).digest('hex')}`;
 }
 
 export async function validateExtractedCatalog(

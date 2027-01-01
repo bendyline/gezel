@@ -31,6 +31,7 @@ export interface KnowledgeWorkerRequest {
     | 'documentInitials'
     | 'documentPosition'
     | 'nearbyDocuments'
+    | 'placesIn'
     | 'getDocument'
     | 'getChunk'
     | 'assets'

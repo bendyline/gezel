@@ -1,8 +1,15 @@
-import { KnowledgeIdSchema, isLocalKnowledgeUri } from '@bendyline/gezk';
+import {
+  KnowledgeBoundsSchema,
+  KnowledgeIdSchema,
+  KnowledgeRadiusSchema,
+  isLocalKnowledgeUri,
+} from '@bendyline/gezk';
 import { z } from 'zod';
 
 const label = z.string().min(1).max(256);
 const message = z.string().max(2000);
+/** Only these catalogs, among those that are enabled; none named means none searched. */
+const catalogs = z.array(KnowledgeIdSchema).max(64);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 export const AppKnowledgeCatalogSchema = z
   .object({
@@ -37,6 +44,19 @@ export const AppKnowledgeActionSchema = z.union([
     .object({
       action: z.enum(['install', 'remove', 'enable', 'disable', 'cancel']),
       catalogId: KnowledgeIdSchema,
+    })
+    .strict(),
+  /**
+   * `searchModel: 'skip'` installs a catalog without its query model (487 MB
+   * for the published catalogs, more than most of them weigh): it is searched
+   * by keyword. Updates keep the choice. A Gezel that predates it refuses the
+   * action rather than download the model.
+   */
+  z
+    .object({
+      action: z.literal('install'),
+      catalogId: KnowledgeIdSchema,
+      searchModel: z.enum(['download', 'skip']),
     })
     .strict(),
   z.object({ action: z.literal('prepare-reranker') }).strict(),
@@ -84,6 +104,9 @@ export const AppKnowledgeQuerySchema = z
         `Candidates may carry at most ${MAX_CANDIDATE_CHARACTERS} characters`,
       )
       .optional(),
+    /** Only articles about a place in this circle. A Gezel that predates it refuses the query. */
+    spatial: KnowledgeRadiusSchema.optional(),
+    catalogs: catalogs.optional(),
   })
   .strict();
 export const AppKnowledgeRetrievalSchema = z
@@ -112,11 +135,45 @@ export const AppKnowledgeRetrievalSchema = z
  * (`/retrieve`) are what to cite at once; articles are what there is to read.
  * Not held to the relevance bar: the model judges a list of titles itself,
  * and the page it wants may rank below the passages a fixed bar admits.
+ *
+ * `spatial` keeps to articles about a place in a circle, and `catalogs` to some
+ * of the enabled ones. `passages` adds the parts of each article that matched,
+ * for an app that applies a bar of its own: they are what the search found, not
+ * what is known to answer the question. A Gezel that predates any of these
+ * refuses the query.
  */
 export const AppKnowledgeArticleQuerySchema = z
   .object({
     query: z.string().min(1).max(8192),
     maxResults: z.number().int().min(1).max(25),
+    spatial: KnowledgeRadiusSchema.optional(),
+    catalogs: catalogs.optional(),
+    /** Passages per article. */
+    passages: z.number().int().min(1).max(3).optional(),
+  })
+  .strict();
+/**
+ * Why a reader may want warning, or an app may want to leave an article out,
+ * in the catalog's own words: `tragedy`. Absent when the catalog does not say.
+ */
+const advisories = z.array(KnowledgeIdSchema).max(8);
+/** Where an article's subject is. `id` is the producer's own id for the point. */
+export const AppKnowledgeLocationSchema = z
+  .object({
+    id: z.string().min(1).max(256),
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  })
+  .strict();
+export const AppKnowledgePassageSchema = z
+  .object({
+    /** The passage's own reference, or the article's when only its title matched. */
+    uri: z.string().min(1).max(2048),
+    /** The section it is in, outermost first (`History › Construction`); null in the lead. */
+    heading: z.string().max(400).nullable(),
+    text: z.string().min(1).max(4000),
+    /** `meaning`: over the measured bar for its search model. `words`: it shares words with the query. */
+    match: z.enum(['meaning', 'words']),
   })
   .strict();
 export const AppKnowledgeArticleSummarySchema = z
@@ -127,6 +184,13 @@ export const AppKnowledgeArticleSummarySchema = z
     title: label,
     /** The catalog's one-line summary of the article, when it has one. */
     description: z.string().max(400).nullable(),
+    /** With `spatial`: the point that placed it in the circle, and how far that is from the centre. */
+    location: AppKnowledgeLocationSchema.optional(),
+    distanceMeters: z.number().nonnegative().optional(),
+    /** With `spatial`, where the catalog states them. */
+    advisories: advisories.optional(),
+    /** With `passages`, best first. */
+    passages: z.array(AppKnowledgePassageSchema).max(3).optional(),
   })
   .strict();
 export const AppKnowledgeArticleListSchema = z
@@ -135,13 +199,30 @@ export const AppKnowledgeArticleListSchema = z
 /**
  * `POST /v1/knowledge/article`: one article from an enabled catalog, a page at
  * a time. `offset` counts characters into its Markdown; a page ends at a
- * paragraph break where one falls in its second half.
+ * paragraph break where one falls in its second half. `details` adds where the
+ * text comes from and what it is about on a map, which an app that shows the
+ * article owes its reader; a Gezel that predates them refuses the request.
  */
 export const AppKnowledgeArticleReadSchema = z
   .object({
     uri: z.string().min(1).max(2048),
     offset: z.number().int().min(0).optional(),
     maxCharacters: z.number().int().min(1).max(24000),
+    details: z.literal(true).optional(),
+  })
+  .strict();
+export const AppKnowledgeArticleDetailsSchema = z
+  .object({
+    /** The page the article was made from. */
+    sourceUrl: z.string().max(2048).nullable(),
+    /** When that page was last changed, as the catalog recorded it. */
+    sourceUpdatedAt: z.string().max(64).nullable(),
+    /** Who to credit, such as "Wikipedia contributors". */
+    attribution: z.string().max(400).nullable(),
+    /** The catalog's licence, such as "CC BY-SA 4.0". */
+    license: label.nullable(),
+    /** What the article is about, on a map. */
+    locations: z.array(AppKnowledgeLocationSchema).max(256),
   })
   .strict();
 export const AppKnowledgeArticleSchema = z
@@ -154,6 +235,62 @@ export const AppKnowledgeArticleSchema = z
     /** Where the next page starts; null at the end of the article. */
     nextOffset: z.number().int().min(0).nullable(),
     totalCharacters: z.number().int().min(0),
+    details: AppKnowledgeArticleDetailsSchema.optional(),
+  })
+  .strict();
+/**
+ * `POST /v1/knowledge/places`: the articles about places in an area, for a map
+ * or for what surrounds a person. `spatial` is a circle; `bounds` one rectangle,
+ * or two for an area across the antimeridian. An area can hold thousands, so
+ * they come best first and up to `limit`: by `prominence` (the default), or by
+ * `distance` from a circle's centre. An article in several overlapping catalogs
+ * is one place.
+ */
+export const AppKnowledgePlacesQuerySchema = z
+  .object({
+    spatial: KnowledgeRadiusSchema.optional(),
+    bounds: z.array(KnowledgeBoundsSchema).min(1).max(2).optional(),
+    order: z.enum(['prominence', 'distance']).optional(),
+    limit: z.number().int().min(1).max(200),
+    catalogs: catalogs.optional(),
+  })
+  .strict()
+  .refine(
+    (query) => (query.spatial === undefined) !== (query.bounds === undefined),
+    'Name an area: either spatial or bounds',
+  )
+  .refine(
+    (query) => query.order !== 'distance' || query.spatial !== undefined,
+    'Only a circle has a distance to order by',
+  );
+export const AppKnowledgePlaceSchema = z
+  .object({
+    uri: z.string().min(1).max(2048),
+    catalogId: KnowledgeIdSchema,
+    title: label,
+    description: z.string().max(400).nullable(),
+    /** What the catalog files it under. */
+    topic: z.object({ id: KnowledgeIdSchema, name: label }).strict(),
+    location: AppKnowledgeLocationSchema,
+    /** From the centre of a circle; null for rectangles. */
+    distanceMeters: z.number().nonnegative().nullable(),
+    /**
+     * How well known the subject is, 0 to 1, for ordering and thinning: what the
+     * catalog states, or an estimate from how much it holds about the subject.
+     */
+    prominence: z.number().min(0).max(1),
+    /** What the catalog says it is, in its own words: `museum`, `park`. Absent when it does not say. */
+    kind: KnowledgeIdSchema.optional(),
+    advisories: advisories.optional(),
+    /** `area`: the point is only the middle of something larger. Absent when the catalog does not say. */
+    precision: z.enum(['spot', 'area']).optional(),
+  })
+  .strict();
+export const AppKnowledgePlacesSchema = z
+  .object({
+    places: z.array(AppKnowledgePlaceSchema).max(200),
+    /** The area holds more than `limit`. */
+    more: z.boolean(),
   })
   .strict();
 /**
@@ -181,3 +318,9 @@ export type AppKnowledgeArticleSummary = z.infer<typeof AppKnowledgeArticleSumma
 export type AppKnowledgeArticleList = z.infer<typeof AppKnowledgeArticleListSchema>;
 export type AppKnowledgeArticleRead = z.infer<typeof AppKnowledgeArticleReadSchema>;
 export type AppKnowledgeArticle = z.infer<typeof AppKnowledgeArticleSchema>;
+export type AppKnowledgeArticleDetails = z.infer<typeof AppKnowledgeArticleDetailsSchema>;
+export type AppKnowledgeLocation = z.infer<typeof AppKnowledgeLocationSchema>;
+export type AppKnowledgePassage = z.infer<typeof AppKnowledgePassageSchema>;
+export type AppKnowledgePlacesQuery = z.infer<typeof AppKnowledgePlacesQuerySchema>;
+export type AppKnowledgePlace = z.infer<typeof AppKnowledgePlaceSchema>;
+export type AppKnowledgePlaces = z.infer<typeof AppKnowledgePlacesSchema>;

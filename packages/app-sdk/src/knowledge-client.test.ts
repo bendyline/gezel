@@ -256,6 +256,41 @@ describe('knowledge SDK', () => {
     ]);
   });
 
+  it('asks what is in an area, and refuses more than it asked for', async () => {
+    const place = (title: string) => ({
+      uri: `knowledge://wiki/pnw/${title}`,
+      catalogId: 'pnw',
+      title,
+      description: null,
+      topic: { id: 'pnw-geography', name: 'Geography' },
+      location: { id: `article-${title}`, latitude: 47.6, longitude: -122.3 },
+      distanceMeters: 12.5,
+      prominence: 0.4,
+    });
+    const calls: unknown[] = [];
+    const app = new GezelApp({
+      baseUrl: 'http://127.0.0.1',
+      token: 'test',
+      fetch: async (url, init) => {
+        calls.push([new URL(String(url)).pathname, JSON.parse(String(init?.body))]);
+        return Response.json({ places: [place('a'), place('b')], more: true });
+      },
+    });
+    const query = {
+      spatial: { latitude: 47.6, longitude: -122.3, radiusMeters: 1500 },
+      order: 'distance' as const,
+      limit: 2,
+    };
+    expect(await app.knowledge.places(query)).toEqual({
+      places: [place('a'), place('b')],
+      more: true,
+    });
+    expect(calls).toEqual([['/v1/knowledge/places', query]]);
+    await expect(app.knowledge.places({ ...query, limit: 1 })).rejects.toThrow();
+    await expect(app.knowledge.places({ limit: 5 })).rejects.toThrow('Name an area');
+    expect(calls).toHaveLength(2);
+  });
+
   it('rejects more articles, or a longer page, than was asked for', async () => {
     const article = (title: string) => ({
       uri: `knowledge://wiki/pnw/${title}`,

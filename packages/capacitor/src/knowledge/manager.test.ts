@@ -90,6 +90,24 @@ function fakeHost() {
       topicId: 'places',
       markdown: `${documentId} body`,
     })),
+    placesIn: vi.fn(async () => ({
+      total: 1,
+      documents: [
+        {
+          id: 'panama-hotel',
+          title: 'Panama Hotel',
+          summary: 'Hotel in Seattle',
+          topicId: 'places',
+          matchedLocation: {
+            id: 'article-panama',
+            latitude: 47.6,
+            longitude: -122.32,
+            role: 'subject',
+          },
+          prominence: 0.4,
+        },
+      ],
+    })),
     getChunk: vi.fn(async (_key: string, documentId: string, chunkUid: string) => ({
       chunkUid,
       documentId,
@@ -253,6 +271,63 @@ describe('createMobileKnowledge', () => {
     await knowledge.update({ action: 'enable', catalogId: CATALOG.id });
     expect(writeDisabled).toHaveBeenLastCalledWith([]);
     expect(host.mount).toHaveBeenCalledTimes(2);
+  });
+
+  it('lists articles with their passages, reads one, and says what is in an area', async () => {
+    const { knowledge, host } = subject({ [CATALOG.id]: [ARCHIVE] });
+    const spatial = { latitude: 47.6, longitude: -122.3, radiusMeters: 5000 };
+    const { articles } = await knowledge.articles({
+      query: 'Panama Hotel',
+      maxResults: 3,
+      passages: 1,
+      spatial,
+    });
+    expect(host.search).toHaveBeenCalledWith(expect.objectContaining({ spatial }));
+    expect(articles).toEqual([
+      expect.objectContaining({
+        title: 'Panama Hotel',
+        passages: [expect.objectContaining({ text: 'panama-hotel passage', match: 'words' })],
+      }),
+    ]);
+    const uri = articles[0]!.uri;
+    expect(await knowledge.article({ uri, maxCharacters: 100, details: true })).toMatchObject({
+      title: 'Panama Hotel',
+      text: 'panama-hotel body',
+      nextOffset: null,
+      details: { license: null, locations: [] },
+    });
+    expect(await knowledge.places({ spatial, limit: 5 })).toEqual({
+      places: [
+        {
+          uri,
+          catalogId: CATALOG.id,
+          title: 'Panama Hotel',
+          description: 'Hotel in Seattle',
+          topic: { id: 'places', name: 'Places' },
+          location: { id: 'article-panama', latitude: 47.6, longitude: -122.32 },
+          distanceMeters: null,
+          prominence: 0.4,
+        },
+      ],
+      more: false,
+    });
+
+    await knowledge.update({ action: 'disable', catalogId: CATALOG.id });
+    expect(await knowledge.articles({ query: 'Panama Hotel', maxResults: 3 })).toEqual({
+      articles: [],
+    });
+    expect(await knowledge.places({ spatial, limit: 5 })).toEqual({ places: [], more: false });
+    await expect(knowledge.article({ uri, maxCharacters: 100 })).rejects.toMatchObject({
+      code: 'article_not_found',
+    });
+  });
+
+  it('leaves the query model out when asked', async () => {
+    const { knowledge, plugin, entry } = subject();
+    await knowledge.update({ action: 'install', catalogId: CATALOG.id, searchModel: 'skip' });
+    await vi.waitFor(async () => expect((await entry()).state).toBe('installed'));
+    expect(plugin.install).toHaveBeenCalledTimes(1);
+    expect(plugin.installModel).not.toHaveBeenCalled();
   });
 
   it("admits only vector evidence over the profile's floor", async () => {

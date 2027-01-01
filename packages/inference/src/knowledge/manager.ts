@@ -52,11 +52,13 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import {
   type ModelDownloadProgress,
   compareCatalogVersions,
+  deepVerificationStamp,
   knowledgeEmbeddingProfile,
   knowledgeProfileQueryModelBytes,
   missingPinnedFiles,
   readGezkManifest,
 } from '@bendyline/gezel-knowledge';
+import type { AppKnowledgePlaces, AppKnowledgePlacesQuery } from '@bendyline/gezel/app-models';
 import {
   knowledgeCatalogVersionDir,
   knowledgeCatalogsDir,
@@ -74,6 +76,7 @@ import { embedKnowledgeQuery, sharesDaemonEmbedder } from '../memory/embeddings.
 import { ChatModelInstallRegistry } from '../models/install-registry.js';
 import { beginPerfWork } from '../perf/responsiveness.js';
 import { HF_CACHE_DIR_ENV, transformersCacheDir } from '../transformers-cache.js';
+import { findPlaces } from './app-articles.js';
 import type { GlobalSearchResponse, KnowledgeCatalogHost, KnowledgeChunk } from './catalog-host.js';
 import { resolveKnowledgeCatalogSource } from './catalog-source.js';
 import {
@@ -347,11 +350,15 @@ export class KnowledgeManager {
 
     // Full verify before mount, including SQLite quick_check, vector-table
     // alignment, self-KNN, and publisher smoke queries. This runs in the
-    // dedicated knowledge worker in production. An install that deep-validated
-    // these bytes moments ago re-checks hashes and counts only: repeating the
-    // deep pass doubled the tail of every update, during which the worker
-    // answered no other knowledge query.
-    const report = await this.opts.host.validate(rootDir, opts.justVerified !== true);
+    // dedicated knowledge worker in production. Every mount re-hashes every
+    // file, but the deep checks run once for the same bytes: an install just
+    // ran them, and a later start finds their stamp in the registry. Repeated
+    // at every start they took about 12 s for each GB installed, during which
+    // the worker answered no knowledge query.
+    const stamp = await deepVerificationStamp(rootDir).catch(() => null);
+    const alreadyDeep =
+      opts.justVerified === true || (stamp !== null && entry.deepVerified === stamp);
+    const report = await this.opts.host.validate(rootDir, !alreadyDeep);
     if (!report.ok || !report.manifest) {
       const failed = report.checks.filter((c) => !c.ok);
       throw new Error(
@@ -368,12 +375,16 @@ export class KnowledgeManager {
     }
 
     await this.opts.host.mount({ key, rootDir, catalogId: ref.catalogId, version: ref.version });
+    if (stamp !== null) this.rememberDeepVerified(ref, stamp);
     const topics = await this.opts.host.topics(key);
 
     // Queries must be embedded in the catalog's own space. A profile the
     // daemon's model already implements shares its vectors; a registered
     // profile gets its own model loaded on demand; anything else is keyword-only.
-    const semanticSearch = semanticSearchModeFor(manifest.embedding);
+    // An install that left the model out is keyword-only too, rather than
+    // trying to load a model that is not there on every search.
+    const semanticSearch =
+      entry.searchModel === 'skip' ? 'keyword-only' : semanticSearchModeFor(manifest.embedding);
     const vectorCompatible = semanticSearch !== 'keyword-only';
 
     this.mountedByKey.set(key, {
@@ -396,6 +407,15 @@ export class KnowledgeManager {
       `mounted ${ref.catalogId}@${ref.version} (${manifest.counts.documents} documents, semantic search: ${semanticSearch})`,
     );
     if (!opts.deferPrewarm) this.prewarmVectors(key);
+  }
+
+  /** Costs only the next start's deep checks when it cannot be written. */
+  private rememberDeepVerified(ref: KnowledgeCatalogRef, stamp: string): void {
+    try {
+      this.registry.setDeepVerified(ref.publisherId, ref.catalogId, stamp);
+    } catch (err) {
+      log.warn(`could not record that ${ref.catalogId} was verified: ${errorMessage(err)}`);
+    }
   }
 
   /**
@@ -799,6 +819,7 @@ export class KnowledgeManager {
             { type: 'done', ref, rootDir: this.dirFor(ref), storageScope: 'machine-shared' },
             installedBefore,
             plan.origin,
+            request,
             previous?.ref.storageScope === 'user',
           );
           return;
@@ -829,7 +850,7 @@ export class KnowledgeManager {
       });
       for await (const event of run) {
         if (event.type === 'done') {
-          yield* this.finishInstall(event, installedBefore, plan.origin);
+          yield* this.finishInstall(event, installedBefore, plan.origin, request);
           return;
         }
         if (event.type === 'error') await this.recordInstallFailure(jobId, catalogId, event.error);
@@ -848,6 +869,7 @@ export class KnowledgeManager {
     event: DoneEvent,
     installedBefore: Map<string, string>,
     origin: KnowledgeInstallSourceKind,
+    request: KnowledgeInstallRequestSource,
     deletePrivateBytes = false,
   ): AsyncGenerator<KnowledgeInstallEvent> {
     const key = this.keyFor(event.ref);
@@ -858,6 +880,8 @@ export class KnowledgeManager {
     } else if (event.ref.storageScope === 'user') {
       await pruneOtherKnowledgeCatalogVersions(this.opts.home, event.ref);
     }
+    if (request.kind === 'catalog' && request.searchModel)
+      this.registry.setSearchModel(event.ref.publisherId, event.ref.catalogId, request.searchModel);
     const entry = this.registry.find(event.ref.publisherId, event.ref.catalogId);
     if (entry) {
       try {
@@ -1517,6 +1541,30 @@ export class KnowledgeManager {
       total: ordered.length,
       ...(next < ordered.length ? { nextCursor: encodeNearbyCursor(snapshot, next) } : {}),
     };
+  }
+
+  /**
+   * The places in an area, best first, for an app's map or a person's
+   * surroundings. Only catalogs `catalogs` names, all of them enabled.
+   */
+  async places(
+    query: AppKnowledgePlacesQuery,
+    catalogs: readonly string[],
+  ): Promise<AppKnowledgePlaces> {
+    const active = await this.activeCatalogKeys(undefined, true);
+    return findPlaces(
+      this.opts.host,
+      active
+        .map((key) => this.mountedByKey.get(key)!)
+        .filter((info) => catalogs.includes(info.ref.catalogId))
+        .map((info) => ({
+          key: info.key,
+          publisherId: info.ref.publisherId,
+          catalogId: info.ref.catalogId,
+          topicNames: info.topicNames,
+        })),
+      query,
+    );
   }
 
   /**

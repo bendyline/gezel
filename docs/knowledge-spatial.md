@@ -51,6 +51,63 @@ FTS and semantic candidate limits. Every eligible shard is searched and
 noneligible vector rows are masked before stage-1 top-K. Results keep their
 relevance order and include distance/anchor metadata.
 
+## Apps (`/v1/knowledge`)
+
+An app connected with the `knowledge` scope reads places through three calls of
+its own, and the phone package answers the same ones
+(`createMobileKnowledge`). They see only enabled catalogs meant for apps, and
+`catalogs` narrows them further.
+
+```typescript
+// What to put on a map, or what surrounds a person: best known first, up to a limit.
+const { places, more } = await app.knowledge.places({
+  bounds: [{ west: -122.36, south: 47.6, east: -122.32, north: 47.63 }],
+  limit: 40,
+});
+// The same around a point, nearest first.
+await app.knowledge.places({ spatial, order: 'distance', limit: 20 });
+// Articles about places near a point that bear on a question, with what matched.
+await app.knowledge.articles({ query: 'who built the tower?', spatial, maxResults: 4, passages: 2 });
+// One article, with its source, credit, licence and location.
+await app.knowledge.article({ uri, maxCharacters: 8000, details: true });
+```
+
+`places` takes a circle (`spatial`) or `bounds`: one rectangle, or two for an
+area across the antimeridian, as in the manifest's coverage. It does not page.
+An area can hold thousands of articles (over 900 within 5 km of downtown
+Seattle), so it returns the first `limit` and says whether there were `more`;
+ask again for a smaller area. Two overlapping regional catalogs give one place.
+
+`prominence` runs from 0 to 1. A catalog can state it; otherwise it is an
+**estimate** from the length of the article and the number of other names it has
+(`packages/knowledge/src/reader/prominence.ts`), which puts Pike Place Market
+ahead of a parking garage and a television station beside a landmark. Order and
+thin by it; do not show it to people.
+
+A catalog can also state a place's `kind` (`museum`), its `advisories`
+(`tragedy`) and its `precision` (`area` when the point is only the middle of
+something). Until the format has fields for them
+([decision 0052](decisions/0052-catalogs-about-places.md)), a producer writes
+all four as `place` in a document's `meta`. An absent advisory means that nobody
+looked, not that the subject is harmless.
+
+`articles` with `passages` returns what the search found, without the relevance
+bar `retrieve` holds passages to. Each says how it matched: by `meaning` (over
+the measured floor of the catalog's search model) or by `words` (it shares words
+with the query, and may be about something else). An app that uses them applies a
+bar of its own. `retrieve` also takes `spatial` and `catalogs`, and still
+returns nothing it cannot vouch for: without the search model and the relevance
+model that is nothing at all.
+
+`update({ action: 'install', catalogId, searchModel: 'skip' })` installs a
+catalog without its search model, which is larger than most regional catalogs
+(487 MB). It is then searched by keyword, and updates keep the choice until an
+install says `download`.
+
+Older Gezels refuse `/places` with a 404 and the new fields with a 400. Responses
+carry the new fields only for requests that ask for them, because released SDKs
+parse responses strictly.
+
 ## Agents and project policy
 
 `POST /api/projects/:id/tools/knowledge-nearby` and

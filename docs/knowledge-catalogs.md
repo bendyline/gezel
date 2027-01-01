@@ -403,6 +403,13 @@ Installation sequence:
 10. Keep the previous active version until the new version passes; prune it only
     after publication succeeds.
 
+Every later mount hashes every file again, so changed bytes are always caught. The
+deep checks (`PRAGMA quick_check`, counts and smoke queries) run once for the same
+bytes: the registry entry's `deepVerified` holds the revision of those checks and the
+SHA-256 of `manifest.json`, and a new version, an edited manifest or a newer revision
+of the checks runs them again. An app that keeps several regional catalogs open would
+otherwise pay for them at every start.
+
 The existing ZIP guard, `.gezapp` manifest/hash pattern, model install registry,
 Gilde staging flow, disk-space preflight, and incomplete-download UI are the
 patterns to reuse. The current in-memory `AdmZip` and 500 MB document limits are
