@@ -1,3 +1,5 @@
+## @bendyline/gezel-knowledge [1.2.17](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-knowledge%401.2.16...%40bendyline%2Fgezel-knowledge%401.2.17) (2027-01-01)
+
 ## @bendyline/gezel-knowledge [1.2.16](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-knowledge%401.2.15...%40bendyline%2Fgezel-knowledge%401.2.16) (2026-12-28)
 
 ## @bendyline/gezel-knowledge [1.2.15](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-knowledge%401.2.14...%40bendyline%2Fgezel-knowledge%401.2.15) (2026-12-14)
