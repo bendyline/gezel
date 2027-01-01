@@ -1,3 +1,10 @@
+## @bendyline/gezel-retrieval [1.0.5](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-retrieval%401.0.4...%40bendyline%2Fgezel-retrieval%401.0.5) (2027-01-01)
+
+
+### Dependencies
+
+* **@bendyline/gezel-knowledge:** upgraded to 1.2.17
+
 ## @bendyline/gezel-retrieval [1.0.4](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-retrieval%401.0.3...%40bendyline%2Fgezel-retrieval%401.0.4) (2026-12-28)
 
 
