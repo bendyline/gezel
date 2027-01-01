@@ -169,7 +169,7 @@ overrides:
   # electron-builder and @capacitor/cli still declare tar 7, which has no fix for
   # the December 2026 advisories. They only call extract() and create() with a
   # file, which tar 8 kept.
-  "tar": "8.1.8"
+  "tar": "8.1.12"
   "ws": "8.23.2"
 
 patchedDependencies:

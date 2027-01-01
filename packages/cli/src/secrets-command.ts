@@ -89,7 +89,11 @@ export function registerSecretCommands(
   connect: () => Promise<SecretClient>,
   output: (value: string) => void = console.log,
 ): void {
-  const secret = program.command('secret').description('Manage write-only provider credentials');
+  const secret = program
+    .command('secret')
+    // Help said `gezel secrets set` until 2026-12-31, and it is an easy slip.
+    .alias('secrets')
+    .description('Manage write-only provider credentials');
   secret
     .command('list')
     .description('Show supported names and whether each is configured')

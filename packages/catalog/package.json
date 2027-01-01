@@ -66,7 +66,7 @@
   },
   "dependencies": {
     "@bendyline/gezel": "workspace:*",
-    "tar": "8.1.8",
+    "tar": "8.1.12",
     "zod": "4.6.7"
   },
   "devDependencies": {

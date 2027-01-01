@@ -56,7 +56,7 @@ export async function createRecognitionProvider(
       modelsRoot,
       storageRoots,
       modelId,
-      fetchImpl: patientFetch(),
+      engineFetchImpl: patientFetch(),
     });
   }
 
@@ -126,7 +126,7 @@ export async function createRecognitionProvider(
       storageRoots,
       modelId,
       supervisor,
-      fetchImpl: withEngineApiKey(patientFetch(), engineApiKey()),
+      engineFetchImpl: withEngineApiKey(patientFetch(), engineApiKey()),
     });
   }
 

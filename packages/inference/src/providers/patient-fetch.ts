@@ -28,6 +28,10 @@
  * NOT for calls that leave this machine. A remote host that goes away
  * mid-request should fail on a timeout rather than hang forever; web
  * search, model downloads and registry probes keep the global default.
+ * Downloads have a second reason: this undici speaks HTTP/2, which puts every
+ * parallel range request on one connection, and Hugging Face limits each
+ * connection. The same file came down about three times slower through this
+ * (2026-12-31), so a provider that also downloads takes it as `engineFetchImpl`.
  */
 
 import { Agent, fetch as undiciFetch } from 'undici';

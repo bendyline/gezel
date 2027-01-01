@@ -119,7 +119,10 @@ function pull(
   id: string,
   output: ModelExportOutput,
 ): Promise<void> {
-  return pullChatModel(client, engine, id, (text) => output.writeProgress(text));
+  // The exported file holds only the model, so an image reader would be waste.
+  return pullChatModel(client, engine, id, (text) => output.writeProgress(text), {
+    skipImageReader: true,
+  });
 }
 
 export async function exportModelToFile(

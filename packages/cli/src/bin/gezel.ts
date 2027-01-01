@@ -2538,7 +2538,11 @@ model
     'Download a local chat model from the catalog (e.g. qwen3.5-2b-q4, about 1.5 GB; `gezel model list --available` shows what fits)',
   )
   .option('-p, --provider <engine>', 'mlx | llama-cpp | ds4 (default: platform default)')
-  .action(async (id: string, opts: { provider?: string }) => {
+  .option(
+    '--no-image-reader',
+    "Leave out the image reader (about 3.3 GB) that comes with a llama.cpp model that can't read images",
+  )
+  .action(async (id: string, opts: { provider?: string; imageReader: boolean }) => {
     const client = await connectOwned(cliGlobals());
     const provider = resolveModelProvider(opts.provider);
     const progress = stderrProgress();
@@ -2557,7 +2561,7 @@ model
         );
       }
     } else {
-      await pullChatModel(client, provider, id, progress);
+      await pullChatModel(client, provider, id, progress, { skipImageReader: !opts.imageReader });
     }
     if (provider === 'mlx') await waitForMlxRuntime(client, progress);
     if ((await pinPulledModel(client, provider, id)) === 'pinned') {

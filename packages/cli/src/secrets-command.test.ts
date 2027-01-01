@@ -35,7 +35,7 @@ describe('credential input', () => {
 });
 
 describe('credential commands', () => {
-  function fixture() {
+  function fixture(command = 'secret') {
     const client = {
       getConfig: vi.fn().mockResolvedValue({
         hasBraveSearchApiKey: true,
@@ -50,10 +50,15 @@ describe('credential commands', () => {
       const program = new Command();
       program.exitOverride();
       registerSecretCommands(program, connect as () => Promise<GezelClient>, output);
-      await program.parseAsync(['secret', ...args], { from: 'user' });
+      await program.parseAsync([command, ...args], { from: 'user' });
     };
     return { run, output, connect, client };
   }
+  it('accepts the plural too', async () => {
+    const { run, output } = fixture('secrets');
+    await run('list', '--json');
+    expect(JSON.parse(output.mock.calls[0]?.[0] ?? '')).toHaveProperty('credentials');
+  });
   it('lists only known credential names and presence flags', async () => {
     const { run, output } = fixture();
     await run('list', '--json');

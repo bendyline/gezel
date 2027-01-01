@@ -64,7 +64,14 @@ export interface LlamaVisionProviderOptions {
   storageRoots?: ModelStorageRoots;
   modelId?: string;
   timeoutMs?: number;
+  /** Downloads the model's files. Injected for tests. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /**
+   * The fetch for requests to the engine itself. Downloads never use it: it may
+   * carry the engine's key, and `patientFetch` holds them to one connection.
+   * Defaults to `fetchImpl`.
+   */
+  engineFetchImpl?: typeof fetch;
   supervisor?: NativeEngineSupervisor;
   configured?: boolean;
 }
@@ -76,6 +83,7 @@ export class LlamaVisionProvider implements RecognitionProvider {
   private readonly storageRoots: ModelStorageRoots;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly engineFetch: typeof fetch;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly configured: boolean;
   private readonly modelId: string;
@@ -89,6 +97,7 @@ export class LlamaVisionProvider implements RecognitionProvider {
     };
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.engineFetch = opts.engineFetchImpl ?? this.fetchImpl;
     this.supervisor = opts.supervisor;
     this.configured = opts.configured ?? true;
     this.modelId = opts.modelId ?? 'unknown';
@@ -274,7 +283,7 @@ export class LlamaVisionProvider implements RecognitionProvider {
 
     let text = '';
     try {
-      const res = await this.fetchImpl(`${baseUrl}/v1/chat/completions`, {
+      const res = await this.engineFetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
