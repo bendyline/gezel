@@ -137,9 +137,9 @@ describe('nightly gating', () => {
 
   it('skips when the query engine is not installed', async () => {
     await seed({});
-    const d = { ...deps(), duck: new DuckRunner({ binaryPath: '' }) };
-    // `binaryPath: ''` is falsy, so the runner falls back to the env var —
-    // clear it so this genuinely models an uninstalled engine.
+    // `fileExists` hides a DuckDB this machine may have (brew, apt, its own
+    // installer), and the env var is cleared for the same reason.
+    const d = { ...deps(), duck: new DuckRunner({ fileExists: () => false }) };
     const prior = process.env.GEZEL_DUCKDB_BIN;
     delete process.env.GEZEL_DUCKDB_BIN;
     try {

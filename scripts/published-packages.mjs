@@ -50,6 +50,9 @@ export const PUBLISHED_PACKAGES = [
   { dir: 'retrieval', typed: true },
   // Runs any program in the OS sandbox (ADR 0048). Depends on nothing but Node.
   { dir: 'sandbox', typed: true },
+  // Kokoro speech for desktop apps. Bundles core's frontend, so no sibling is a
+  // runtime dependency.
+  { dir: 'speech', typed: true },
   // Carries the pinned native release's mobile SDKs, which its `prepack` stages
   // through scripts/stage-capacitor-native.mjs. They are never committed.
   { dir: 'capacitor', typed: true },
@@ -92,9 +95,6 @@ export const RELEASE_IGNORED_PACKAGE_PATHS = [
   'packages/phonemizer-compat',
   'packages/ml-runtime',
   'packages/libreoffice-extension',
-  // Waits for its one-time hand bootstrap on npm (docs/npm-release.md), then
-  // moves to PUBLISHED_PACKAGES, after `inference`, as `{ dir: 'speech', typed: true }`.
-  'packages/speech',
   'evals',
 ];
 

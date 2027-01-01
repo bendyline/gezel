@@ -86,7 +86,9 @@ afterEach(async () => {
 describe('drain gating', () => {
   it('does nothing but stay safe when the engine is not installed', async () => {
     await seed('data/sales.csv', bigCsv(50));
-    const missing = new DuckRunner({ binaryPath: '' });
+    // `fileExists` hides a DuckDB this machine may have (brew, apt, its own
+    // installer), and the env var is cleared for the same reason.
+    const missing = new DuckRunner({ fileExists: () => false });
     const prior = process.env.GEZEL_DUCKDB_BIN;
     delete process.env.GEZEL_DUCKDB_BIN;
     try {

@@ -349,7 +349,7 @@ describe('published package payloads', () => {
       const declarations = packed
         .get(name)!
         .files.map((file) => file.path.replace(/\\/g, '/'))
-        .filter((file) => file.endsWith('.d.ts') || file.endsWith('.d.mts'));
+        .filter((file) => /\.d\.[cm]?ts$/.test(file));
       const missing = new Set<string>();
       for (const declaration of declarations) {
         const source = readFileSync(resolve(path, declaration), 'utf8');

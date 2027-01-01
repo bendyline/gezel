@@ -246,7 +246,15 @@ describe('exports maps', () => {
         // Bare-string targets and the package.json escape hatch carry no
         // conditions by design.
         if (typeof value === 'string' || subpath === './package.json') continue;
-        expect(value.types, `${pkg.name} export ${subpath} has no types condition`).toBeTruthy();
+        if (value.types) continue;
+        // One flat `types` would give CommonJS consumers the ESM declarations, so
+        // a package that ships both names its own under each condition.
+        for (const [condition, nested] of Object.entries(value)) {
+          expect(
+            typeof nested === 'object' && nested.types,
+            `${pkg.name} export ${subpath} (${condition}) has no types condition`,
+          ).toBeTruthy();
+        }
       }
     },
   );

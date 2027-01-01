@@ -1,5 +1,4 @@
 import { defineConfig } from 'tsup';
-import { stripSourcemapCommentsFromBuild } from '../../scripts/strip-sourcemap-comments.mjs';
 
 const shared = {
   sourcemap: true,
@@ -11,14 +10,11 @@ const shared = {
   external: ['onnxruntime-node'],
 } as const;
 
+// These build in parallel, so no one's `onSuccess` sees the others' finished files.
+// The `build` script strips source-map comments once tsup has exited.
 export default defineConfig([
   // Electron main processes are often CommonJS; `shims` gives ESM its __dirname.
   { ...shared, entry: ['src/index.ts'], format: ['esm', 'cjs'], dts: true, shims: true },
   { ...shared, entry: ['src/staging.ts'], format: ['esm'], dts: true },
-  {
-    ...shared,
-    entry: ['src/utility.ts', 'src/fake-utility.ts'],
-    format: ['cjs'],
-    onSuccess: () => stripSourcemapCommentsFromBuild(),
-  },
+  { ...shared, entry: ['src/utility.ts', 'src/fake-utility.ts'], format: ['cjs'] },
 ]);
