@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -132,5 +133,88 @@ describe('LlamaVisionProvider — streaming and partial salvage', () => {
     expect(out.status).toBe('failed');
     expect(out.failureReason).toMatch(/500/);
     expect(out.failureReason).toMatch(/no mmproj loaded/);
+  });
+});
+
+describe('LlamaVisionProvider — downloads', () => {
+  const ID = 'granite-vision-4.1-4b-q4';
+  const files = [
+    { role: 'weights' as const, filename: 'weights.gguf', body: 'the weights' },
+    { role: 'mmproj' as const, filename: 'mmproj.gguf', body: 'the projector' },
+  ];
+  const spec = {
+    name: 'Granite Vision',
+    files: files.map((f) => ({
+      role: f.role,
+      filename: f.filename,
+      downloadUrl: `https://models.test/${f.filename}`,
+      sha256: createHash('sha256').update(f.body).digest('hex'),
+      approxSizeBytes: f.body.length,
+    })),
+  };
+
+  /** Serves `files`, and records which URLs were asked for. */
+  function downloads(): { fetchImpl: typeof fetch; asked: string[] } {
+    const asked: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      asked.push(url);
+      const file = files.find((f) => url.endsWith(f.filename));
+      return file ? new Response(file.body) : new Response('', { status: 404 });
+    }) as typeof fetch;
+    return { fetchImpl, asked };
+  }
+
+  async function pull(p: LlamaVisionProvider): Promise<void> {
+    for await (const event of p.pullModel(ID, spec)) {
+      if (event.type === 'error') throw new Error(event.error);
+    }
+  }
+
+  // The engine's fetch carries its key and holds a download to one connection,
+  // so the model host must never be reached through it.
+  it('never sends a download through the engine fetch, or the reverse', async () => {
+    const { fetchImpl, asked } = downloads();
+    const engineAsked: string[] = [];
+    const p = new LlamaVisionProvider({
+      baseUrl: 'http://vision.test',
+      modelsRoot: home,
+      modelId: ID,
+      fetchImpl,
+      engineFetchImpl: (async (input: string | URL | Request) => {
+        engineAsked.push(String(input));
+        return sse(['ok']);
+      }) as typeof fetch,
+    });
+
+    await pull(p);
+    await p.recognize({ bytes: PNG, mimeType: 'image/png', mode: 'ocr' });
+
+    expect(asked.length).toBeGreaterThan(0);
+    expect(asked.every((url) => url.startsWith('https://models.test/'))).toBe(true);
+    expect(engineAsked).toEqual(['http://vision.test/v1/chat/completions']);
+  });
+
+  it('keeps a file an interrupted pull had already finished', async () => {
+    await mkdir(join(home, ID), { recursive: true });
+    await writeFile(join(home, ID, 'weights.gguf'), 'the weights');
+    await writeFile(join(home, ID, 'weights.gguf.partial'), 'the we');
+    const { fetchImpl, asked } = downloads();
+
+    await pull(new LlamaVisionProvider({ baseUrl: '', modelsRoot: home, modelId: ID, fetchImpl }));
+
+    expect(asked.some((url) => url.endsWith('weights.gguf'))).toBe(false);
+    expect((await readdir(join(home, ID))).some((f) => f.endsWith('.partial'))).toBe(false);
+    expect(await readFile(join(home, ID, 'mmproj.gguf'), 'utf8')).toBe('the projector');
+  });
+
+  it('downloads a file again when what is on disk is not the published one', async () => {
+    await mkdir(join(home, ID), { recursive: true });
+    await writeFile(join(home, ID, 'weights.gguf'), 'something else');
+    const { fetchImpl } = downloads();
+
+    await pull(new LlamaVisionProvider({ baseUrl: '', modelsRoot: home, modelId: ID, fetchImpl }));
+
+    expect(await readFile(join(home, ID, 'weights.gguf'), 'utf8')).toBe('the weights');
   });
 });

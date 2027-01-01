@@ -25,7 +25,7 @@ You use your own OpenRouter account and pay OpenRouter directly. Gezel adds no c
 
 If you use Gezel in a web browser, on a server or in Docker, OpenRouter shows you a code instead of returning to the app. Paste it into Gezel and choose **Finish signing in**. The code works once, for ten minutes.
 
-You can also make a key on [OpenRouter's keys page](https://openrouter.ai/keys) and paste it under **Or paste a key**. On the command line, put the key in an environment variable and run `gezel secrets set openrouterApiKey --env <VARIABLE>`.
+You can also make a key on [OpenRouter's keys page](https://openrouter.ai/keys) and paste it under **Or paste a key**. On the command line, put the key in an environment variable and run `gezel secret set openrouterApiKey --env <VARIABLE>`.
 
 ## Start free, or use credits
 

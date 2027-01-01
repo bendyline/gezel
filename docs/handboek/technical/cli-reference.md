@@ -187,7 +187,9 @@ gezel model list --available
                             catalog models that fit this computer, with sizes and
                             the published scorecard's measured pass rate for each
 gezel model pull <id>       download a chat model from the catalog, and the
-                            engine it runs on if that is missing
+                            engine it runs on if that is missing. A llama.cpp model
+                            that can't read images brings an image reader with it,
+                            about 3.3 GB (--no-image-reader leaves it out)
 gezel model use <id>        make chats use a downloaded model
 gezel model context <id> [tokens]
                             show or set a model's context window (auto clears it)

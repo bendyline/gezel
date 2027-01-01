@@ -71,6 +71,14 @@ at 13, its first line on tar 8, because 12 pipes into tar, which tar 8 cannot do
 The pnpm that the app bundles and the CLI depends on brings its own copy, which is
 tar 8 from 11.29.1.
 
+From 2026-12-31 the pin is tar 8.1.12, which fixes a symbolic link made outside
+the extraction folder on Linux and macOS
+([GHSA-4fq2-59rh-c7cw](https://github.com/advisories/GHSA-4fq2-59rh-c7cw)). One low
+advisory remains, about creating archives on Windows. Do not take 8.2.0 or 8.2.1
+to clear it: their `extract()` follows a symbolic link on Windows
+([GHSA-h4px-73qx-fmc4](https://github.com/advisories/GHSA-h4px-73qx-fmc4)). 8.2.2
+fixes both, and its seven-day hold ends on 2027-01-03.
+
 ReDoS advisories (CWE-1333) never fail this gate or the workspace
 `audit:vulnerabilities` gate, whatever their severity; both print them. Decided
 2026-11-17, when picomatch's GHSA-fc5q-39xc-vjpf, which has no fixed release,

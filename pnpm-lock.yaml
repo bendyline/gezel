@@ -38,7 +38,7 @@ overrides:
   react-router: 7.18.1
   phonemizer: workspace:1.2.1
   sharp: workspace:0.35.3
-  tar: 8.1.8
+  tar: 8.1.12
   ws: 8.23.2
 
 pnpmfileChecksum: sha256-F5Ukhp1/5awwEFof1Oa4FExu0HV5cIIx3AyQwNu+/JE=
@@ -82,8 +82,8 @@ importers:
         specifier: 25.0.8
         version: 25.0.8(supports-color@8.1.1)(typescript@6.0.3)
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -198,8 +198,8 @@ importers:
         specifier: ^1.63.0
         version: 1.64.1
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       tsup:
         specifier: ^8.5.1
         version: 8.5.1(patch_hash=f3a29874468f215c59bf3d9eaa5ee7a3b1b503439f1c8b98f46a2902aec830e9)(jiti@2.7.0)(postcss@8.5.22)(supports-color@8.1.1)(tsx@4.23.1)(typescript@6.0.3)(yaml@2.9.0)
@@ -308,8 +308,8 @@ importers:
         specifier: workspace:*
         version: link:../core
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       zod:
         specifier: 4.6.7
         version: 4.6.7(patch_hash=ef5de5bf46fa98636fcccbe6d16124792588ae4facb62a1974692340403b2b9b)
@@ -546,8 +546,8 @@ importers:
         specifier: 4.13.27
         version: 4.13.27
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       undici:
         specifier: 8.12.3
         version: 8.12.3
@@ -991,8 +991,8 @@ importers:
         specifier: ^0.1.9
         version: 0.1.9
       tar:
-        specifier: 8.1.8
-        version: 8.1.8
+        specifier: 8.1.12
+        version: 8.1.12
       tree-sitter-wasms:
         specifier: ^0.1.13
         version: 0.1.13
@@ -7955,8 +7955,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tar@8.1.8:
-    resolution: {integrity: sha512-VXHSeNtzzt82VTI7WeGKcCtH1KiYYYcGk6aghfJpVlIlqxzM6TV9oI7cgJede3gEOkUMDHXBQZ8vnvr7ztvSLw==}
+  tar@8.1.12:
+    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
     engines: {node: '>=22'}
 
   temp-dir@3.0.0:
@@ -9148,7 +9148,7 @@ snapshots:
       prompts: 2.4.2
       rimraf: 6.1.3
       semver: 7.8.5
-      tar: 8.1.8
+      tar: 8.1.12
       tslib: 2.8.1
       xcode: 3.0.1
       xml2js: 0.6.2
@@ -11748,7 +11748,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 8.1.8
+      tar: 8.1.12
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -14647,7 +14647,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.8.5
-      tar: 8.1.8
+      tar: 8.1.12
       tinyglobby: 0.2.17
       undici: 8.12.3
       which: 7.0.0
@@ -16028,7 +16028,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tar@8.1.8: {}
+  tar@8.1.12: {}
 
   temp-dir@3.0.0: {}
 

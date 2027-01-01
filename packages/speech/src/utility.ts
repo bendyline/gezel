@@ -6,7 +6,7 @@
  * `KokoroRequest`s over `parentPort` and receives `KokoroReply`s.
  */
 import { availableParallelism } from 'node:os';
-import * as ort from 'onnxruntime-node';
+import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 import type { KokoroRequest } from './protocol.js';
 import { KokoroRuntime, type OrtLike, kokoroIntraOpThreads } from './runtime.js';
 
@@ -16,7 +16,12 @@ interface ParentPort {
   postMessage(message: unknown): void;
 }
 
-const runtime = new KokoroRuntime(ort as unknown as OrtLike, {
+// ONNX Runtime decides about its telemetry as it loads, and a static import
+// would load it before this line runs. This entry is built as CommonJS only.
+disableOnnxRuntimeTelemetry();
+const ort = require('onnxruntime-node') as OrtLike;
+
+const runtime = new KokoroRuntime(ort, {
   intraOpNumThreads: kokoroIntraOpThreads(availableParallelism()),
 });
 const port = (process as unknown as { parentPort: ParentPort }).parentPort;

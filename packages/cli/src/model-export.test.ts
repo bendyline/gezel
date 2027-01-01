@@ -202,7 +202,13 @@ describe('exportModelToFile', () => {
     });
 
     expect(result.pulled).toBe(true);
-    expect(client.installLlamaCppModel).toHaveBeenCalledWith('demo-model', expect.any(Function));
+    // The export holds only the model, so it never brings an image reader along.
+    expect(client.installLlamaCppModel).toHaveBeenCalledWith(
+      'demo-model',
+      expect.any(Function),
+      undefined,
+      { skipCompanion: true },
+    );
   });
 
   it('refuses to download when --no-pull is set', async () => {

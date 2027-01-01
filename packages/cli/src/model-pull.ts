@@ -14,15 +14,25 @@ export type ModelPullClient = Pick<
  * line rewritten in place. Shared by `model pull`, `model export`, and the
  * craftbook setup in `gezel do`. The daemon owns the download job, so an
  * interrupted command leaves it running; running the command again joins it.
+ *
+ * A llama.cpp model that can't read images brings an image reader with it, and
+ * the daemon holds `done` back until that has arrived too. The reader can be
+ * larger than the model, so it gets its own lines: without them the command
+ * sat at 100% for 3.3 GB (2026-12-31 npm ship audit). `skipImageReader` leaves
+ * it out.
  */
 export async function pullChatModel(
   client: ModelPullClient,
   engine: GezmodelEngine,
   id: string,
   writeProgress: (text: string) => void,
+  options: { skipImageReader?: boolean } = {},
 ): Promise<void> {
   let lastPct = -1;
   let pullError: string | undefined;
+  let reader: { name: string; error?: string } | undefined;
+  const writeDownloaded = (): void =>
+    writeProgress(`\rdownloaded ${id} (${engine})${' '.repeat(48)}\n`);
   // MLX repos are multi-file, so the SSE carries cumulative `*All` totals
   // while the GGUF engines report a single file. Render whichever arrives.
   const onEvent = (ev: MlxInstallEvent | LlamaCppInstallEvent): void => {
@@ -37,17 +47,45 @@ export async function pullChatModel(
       );
     } else if (ev.type === 'retrying') {
       writeProgress(`\n  retry ${ev.attempt}/${ev.maxAttempts}: ${ev.reason}\n`);
+    } else if (ev.type === 'companion') {
+      if (!reader) {
+        reader = { name: ev.name };
+        lastPct = -1;
+        writeDownloaded();
+        writeProgress(
+          `${id} can't read images, so Gezel is also downloading an image reader: ${ev.name}, ${formatGb(ev.totalBytes)} GB. \`gezel model pull <id> --no-image-reader\` leaves it out.\n`,
+        );
+      }
+      if (ev.error) {
+        reader.error = ev.error;
+        return;
+      }
+      const pct = ev.totalBytes > 0 ? Math.floor((ev.bytesWritten / ev.totalBytes) * 100) : 0;
+      if (pct === lastPct) return;
+      lastPct = pct;
+      writeProgress(
+        `\rdownloading ${ev.name}: ${String(pct).padStart(3)}%  ${formatGb(ev.bytesWritten)}/${formatGb(ev.totalBytes)} GB`,
+      );
     } else if (ev.type === 'error') {
       pullError = ev.error;
       writeProgress('\n');
     } else if (ev.type === 'done' && !pullError) {
-      writeProgress(`\rdownloaded ${id} (${engine})${' '.repeat(48)}\n`);
+      if (!reader) writeDownloaded();
+      else if (reader.error) {
+        writeProgress(
+          `\nthe image reader could not be downloaded: ${reader.error}. ${id} works without it, but can't read images.\n`,
+        );
+      } else writeProgress(`\rdownloaded ${reader.name}${' '.repeat(48)}\n`);
     }
   };
 
   if (engine === 'mlx') await client.installMlxModel(id, onEvent);
   else if (engine === 'ds4') await client.installDs4Model(id, onEvent);
-  else await client.installLlamaCppModel(id, onEvent);
+  else {
+    await client.installLlamaCppModel(id, onEvent, undefined, {
+      skipCompanion: options.skipImageReader === true,
+    });
+  }
 
   if (pullError) throw new CliError(`download failed: ${pullError}`);
 }

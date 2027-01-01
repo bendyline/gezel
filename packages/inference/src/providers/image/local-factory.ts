@@ -114,7 +114,7 @@ export async function createLocalImageProvider(
       baseUrl: env.GEZEL_SD_SERVER_URL,
       modelsRoot,
       storageRoots,
-      fetchImpl: patientFetch(),
+      engineFetchImpl: patientFetch(),
       ...(defaultLocalModelId ? { defaultModelId: defaultLocalModelId } : {}),
     });
   }
@@ -207,7 +207,6 @@ export async function createLocalImageProvider(
       supervisor,
       launchState,
       loraRoots,
-      fetchImpl: patientFetch(),
       engineFetchImpl: withEngineApiKey(patientFetch(), engineApiKey()),
       ...(defaultLocalModelId ? { defaultModelId: defaultLocalModelId } : {}),
       ...(opts.arbiter ? { arbiter: opts.arbiter } : {}),

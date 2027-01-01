@@ -18,7 +18,7 @@
  * the proper catalog system instead.
  */
 
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   SPEECH_MODEL_CATALOG,
@@ -65,7 +65,14 @@ export interface WhisperCppProviderOptions {
   /** Per-request timeout in ms. Defaults to 5 minutes — long enough for
    *  small models on a 30-minute audio file on weak hardware. */
   timeoutMs?: number;
+  /** Downloads the model's files. Injected for tests. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /**
+   * The fetch for requests to the engine itself. Downloads never use it: it may
+   * carry the engine's key, and `patientFetch` holds them to one connection.
+   * Defaults to `fetchImpl`.
+   */
+  engineFetchImpl?: typeof fetch;
   supervisor?: NativeEngineSupervisor;
   configured?: boolean;
 }
@@ -110,6 +117,7 @@ export class WhisperCppProvider implements SpeechToTextProvider {
   private readonly storageRoots: ModelStorageRoots;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly engineFetch: typeof fetch;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly configured: boolean;
 
@@ -124,6 +132,7 @@ export class WhisperCppProvider implements SpeechToTextProvider {
     };
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.engineFetch = opts.engineFetchImpl ?? this.fetchImpl;
     this.supervisor = opts.supervisor;
     this.configured = opts.configured ?? true;
   }
@@ -163,7 +172,7 @@ export class WhisperCppProvider implements SpeechToTextProvider {
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     let res: Response;
     try {
-      res = await this.fetchImpl(`${baseUrl}/inference`, {
+      res = await this.engineFetch(`${baseUrl}/inference`, {
         method: 'POST',
         body: form,
         signal: ctrl.signal,
@@ -352,7 +361,7 @@ export class WhisperCppProvider implements SpeechToTextProvider {
       // sd-cpp's health(): a Settings open shouldn't pay a cold-start.
       return { status: 'ok', baseUrl: this.baseUrl };
     }
-    return await probeReachable(this.fetchImpl, this.baseUrl);
+    return await probeReachable(this.engineFetch, this.baseUrl);
   }
 
   async shutdown(): Promise<void> {
@@ -447,6 +456,15 @@ export async function* downloadWithSha256(
   const { url, destPath, expectedSha256, totalAllBytes } = opts;
   let writtenAll = opts.writtenSoFar;
   const tmpPath = `${destPath}.partial`;
+  // A pull of several files that was interrupted keeps the ones it finished:
+  // without this, running it again fetched a complete 2.1 GB file a second time.
+  const existing = await stat(destPath).catch(() => null);
+  if (existing?.isFile() && (await sha256File(destPath)) === expectedSha256.toLowerCase()) {
+    await rm(tmpPath, { force: true });
+    writtenAll = opts.writtenSoFar + existing.size;
+    yield { type: 'progress', bytesWritten: writtenAll, totalBytes: totalAllBytes };
+    return { kind: 'ok', writtenAll, actualSize: existing.size };
+  }
   const download = downloadWithRetry({
     url,
     destPath,

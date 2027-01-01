@@ -88,7 +88,7 @@ export async function createSpeechToTextProvider(
       modelsRoot,
       storageRoots,
       assets,
-      fetchImpl: patientFetch(),
+      engineFetchImpl: patientFetch(),
     });
   }
 
@@ -157,7 +157,7 @@ export async function createSpeechToTextProvider(
       storageRoots,
       assets,
       supervisor,
-      fetchImpl: patientFetch(),
+      engineFetchImpl: patientFetch(),
     });
   }
 
