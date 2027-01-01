@@ -2005,7 +2005,10 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     const sourceExamples = await reviewSourceShortlist(projectId);
     const sourceClause =
       sourceExamples.length > 0 ? ` Read these first: ${sourceExamples.join(', ')}.` : '';
-    return `Read 5-7 concrete source files, then write review.md before doing any more survey work.${sourceClause} The review must include ## Architecture, ## Major issues, ## Minor issues, and ## Recommendations; cite at least 5 real source paths; make it at least 5000 bytes.`;
+    // A general review brief. It once carried the headroom eval's exact
+    // checks (four fixed headings, five cited paths, 5,000 bytes), which is
+    // that scenario's grader, not what makes a review good.
+    return `Read the source files that matter most, then write review.md before doing any more survey work.${sourceClause} Cover the architecture, the major and minor issues you find, and your recommendations, and cite the real source paths each point rests on.`;
   }
 
   async function fetchRepoReviewNextHint(projectId: string): Promise<string> {
@@ -2154,10 +2157,9 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       missionObjectives ??
       [
         `1. The repository at ${url} has been cloned at ${sourceLocation}. Read the source there.`,
-        '2. Produce a substantive architecture + code review at `workspace/review.md`.',
-        '3. The review should cover: ## Architecture, ## Major issues, ## Minor issues, ## Recommendations.',
-        '4. Cite at least 5 specific source filenames you actually read.',
-        '5. Aim for a review of at least 5 KB of substantive content — a stub is not enough.',
+        '2. Produce a substantive architecture and code review at `workspace/review.md`.',
+        '3. Cover the architecture, the major and minor issues, and recommendations.',
+        '4. Cite the specific source files each point is based on.',
       ].join('\n');
 
     // Create the project WITHOUT github.url. Passing it would trigger

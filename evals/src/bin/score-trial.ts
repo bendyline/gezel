@@ -40,7 +40,7 @@ import type { NativeEngineIncidentSummary, TrialFinalSniff } from '../types.ts';
 
 export interface TrialFacts {
   qualification?: import('../qualification/report.ts').QualificationReport;
-  repairPolicy?: 'runtime' | 'harness';
+  repairPolicy?: import('../repair-policy.ts').RepairPolicy;
   trialId: string;
   scenarioId: string;
   modelId: string;
@@ -770,7 +770,7 @@ export function score(runDir: string): TrialFacts {
     modelTier?: string;
     generalistMode?: string;
     qualification?: import('../qualification/report.ts').QualificationReport;
-    repairPolicy?: 'runtime' | 'harness';
+    repairPolicy?: import('../repair-policy.ts').RepairPolicy;
     retrievalArm?: import('../types.ts').TrialRetrievalArm;
     engine?: string;
     finalSniff?: TrialFinalSniff;

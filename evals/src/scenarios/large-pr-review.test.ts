@@ -33,6 +33,13 @@ describe('large-pr-review fixture', () => {
     expect(largePrReviewScenario.prompt).toContain('find_symbol');
     expect(largePrReviewScenario.prompt.toLowerCase()).toContain('do not modify source');
   });
+
+  it('keeps the planted defect, the decoy and the verdict out of the prompt', () => {
+    // These are what the scenario measures; the grader alone knows them.
+    expect(largePrReviewScenario.prompt).not.toMatch(/assuredApi|late-authorization/);
+    expect(largePrReviewScenario.prompt).toContain('"Verdict: approve"');
+    expect(largePrReviewScenario.prompt).toContain('"Verdict: request-changes"');
+  });
 });
 
 describe('large-pr-review missing-ledger feedback', () => {

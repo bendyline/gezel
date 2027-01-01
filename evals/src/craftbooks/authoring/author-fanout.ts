@@ -107,9 +107,6 @@ export const AUTHOR_FANOUT_MISSION_OBJECTIVES = [
   'started once per store.',
   'The store list will grow, so the recipe has to work off whatever the list contains rather than',
   'the four stores that happen to be there today.',
-  'The eval only passes when the craftbook exists as a reusable template, one run of it produced',
-  'a separate unit of work per store, and all four out/<slug>-health.md files exist in this',
-  "project's workspace.",
 ].join(' ');
 
 export const AUTHOR_FANOUT_KICKOFF_MESSAGE = [

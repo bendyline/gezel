@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { runLlmJudge } from './llm-judge.ts';
 import { writeTrialFacts } from './trial-facts.ts';
 import type { ScenarioJudgeSpec } from './types.ts';
@@ -37,6 +37,52 @@ function firstArtifactUnder(dir: string, matches: (name: string) => boolean): st
   };
   walk(dir);
   return candidate;
+}
+
+const COMPANION_FILE_LIMIT = 4;
+const COMPANION_CHAR_LIMIT = 6000;
+
+/**
+ * The artifact plus a few files from the output folders it summarizes
+ * (`judge.companionDirs`), read from the project folder that holds the
+ * artifact. Four files of at most 6,000 characters each keep a large folder
+ * from crowding out the artifact itself.
+ */
+export function judgedArtifactText(
+  runDir: string,
+  artifactPath: string,
+  companionDirs: ScenarioJudgeSpec['companionDirs'],
+): string {
+  const artifact = readFileSync(artifactPath, 'utf8');
+  if (!companionDirs?.length) return artifact;
+  const rel = relative(join(runDir, 'workspace'), artifactPath);
+  const project = rel.startsWith('..') ? null : rel.split(sep)[0];
+  const root = project ? join(runDir, 'workspace', project) : dirname(artifactPath);
+  const sections: string[] = [];
+  for (const { dir, ext } of companionDirs) {
+    let names: string[];
+    try {
+      names = readdirSync(join(root, dir)).sort();
+    } catch {
+      continue;
+    }
+    const wanted = ext?.map((e) => `.${e.replace(/^\./, '').toLowerCase()}`);
+    for (const name of names) {
+      if (sections.length >= COMPANION_FILE_LIMIT) break;
+      if (wanted && !wanted.some((e) => name.toLowerCase().endsWith(e))) continue;
+      const full = join(root, dir, name);
+      try {
+        if (!statSync(full).isFile()) continue;
+        const text = readFileSync(full, 'utf8');
+        const clipped =
+          text.length > COMPANION_CHAR_LIMIT
+            ? `${text.slice(0, COMPANION_CHAR_LIMIT)}\n[… ${text.length - COMPANION_CHAR_LIMIT} more characters]`
+            : text;
+        sections.push(`--- Also produced: ${dir}/${name} ---\n${clipped}`);
+      } catch {}
+    }
+  }
+  return sections.length > 0 ? [artifact, '', ...sections].join('\n') : artifact;
 }
 
 function resolveJudgeArtifact(runDir: string, scenario: TrialJudgeScenario): string | null {
@@ -99,7 +145,7 @@ export async function maybeJudgeTrial(args: {
     scenarioId: args.scenario.id,
     userPrompt: args.scenario.prompt,
     scenarioBrief: args.scenario.description,
-    artifact: readFileSync(artifactPath, 'utf8'),
+    artifact: judgedArtifactText(args.runDir, artifactPath, args.scenario.judge?.companionDirs),
     ...(args.scenario.judge
       ? {
           artifactKind: args.scenario.judge.artifactKind,

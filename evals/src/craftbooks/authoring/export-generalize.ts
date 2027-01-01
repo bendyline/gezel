@@ -201,9 +201,6 @@ export const EXPORT_GENERALIZE_MISSION_OBJECTIVES = [
   `recipe over the Q2 list to produce ${Q2_REPORT_PATH} and ${Q2_CLEAN_PATH}.`,
   'The second quarter must be produced by running the saved recipe, not by repeating the work by',
   "hand and not by copying Q1's outputs across.",
-  'The eval only passes when all four outputs exist, the Q2 outputs genuinely differ from the Q1',
-  'outputs, the reusable recipe exists as a saved template, and the task created from it has run',
-  'to completion.',
 ].join(' ');
 
 export const EXPORT_GENERALIZE_KICKOFF_MESSAGE = [

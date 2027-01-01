@@ -31,7 +31,7 @@ export class QualificationBoundary {
 
   constructor(
     readonly runDir: string,
-    readonly repairPolicy: 'runtime' | 'harness',
+    readonly repairPolicy: import('../repair-policy.ts').RepairPolicy,
   ) {}
 
   run<T>(source: InterventionSource, reason: string, fn: () => T): T {

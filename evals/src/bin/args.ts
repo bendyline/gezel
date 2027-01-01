@@ -5,6 +5,7 @@ import {
   isLocalEngine,
   runsOnThisDevice,
 } from '../providers.ts';
+import { REPAIR_POLICIES, type RepairPolicy } from '../repair-policy.ts';
 import type { EvalScenario } from '../types.ts';
 
 export interface ParsedArgs {
@@ -199,27 +200,33 @@ export function resolveEfficiencyFlag(
 }
 
 /**
- * Resolve `--repair-policy harness|runtime` into `TrialOptions.repairPolicy`.
- * Applies only to scenarios in the harness-repair protocol (craftbook
- * scenarios); `runtime` makes the trial measure the runtime's own gates and
- * retries with no injected repair turns. See `withRepairPolicy`.
+ * Resolve `--repair-policy harness|review|runtime` into
+ * `TrialOptions.repairPolicy`. Unset means the scenario's own policy, or
+ * `review` when it declares none (see `DEFAULT_REPAIR_POLICY`): the harness
+ * sends only feedback a reviewer without the answer key could give.
+ * `harness` sends the grader's own findings and is for diagnosis, never for
+ * a published score; `runtime` sends nothing and leaves the product's gates
+ * and retries in charge. See `withRepairPolicy`.
  */
 export function resolveRepairPolicyFlag(
   flags: Record<string, string | boolean>,
-): 'harness' | 'runtime' | undefined {
+): RepairPolicy | undefined {
   const raw = flags['repair-policy'];
   if (raw === undefined || raw === false) return undefined;
+  const expected = REPAIR_POLICIES.join('|');
   if (raw === true) {
-    console.error('The --repair-policy flag needs a value: --repair-policy harness|runtime.');
+    console.error(`The --repair-policy flag needs a value: --repair-policy ${expected}.`);
     process.exit(2);
   }
   const value = String(raw).trim();
   if (value.length === 0) return undefined;
-  if (value !== 'harness' && value !== 'runtime') {
-    console.error(`Unknown --repair-policy "${value}". Expected one of: harness, runtime.`);
+  if (!(REPAIR_POLICIES as readonly string[]).includes(value)) {
+    console.error(
+      `Unknown --repair-policy "${value}". Expected one of: ${REPAIR_POLICIES.join(', ')}.`,
+    );
     process.exit(2);
   }
-  return value;
+  return value as RepairPolicy;
 }
 
 /**

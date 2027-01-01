@@ -392,6 +392,10 @@ describe('failing-tests-spec: verdict composition edge cases', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.missingRequiredSignals).toEqual(['vitest-green', 'tsc-clean']);
     expect(verdict.failReason).toContain(firstVitestLine);
+    // The visible suite's and the typecheck's own output: observable, both kept.
+    expect(verdict.observations).toHaveLength(2);
+    expect(verdict.observations[0]).toContain(firstVitestLine);
+    expect(verdict.observations[1]).toMatch(/TS2355/);
     expect(verdict.failReason).toMatch(/\|\| tsc --noEmit failed \(exit 2\): .*TS2355/);
     expect(verdict.failReason).not.toContain('synthetic assertion 8');
     expect(verdict.failReason?.length).toBeLessThanOrEqual(1_500);

@@ -87,9 +87,6 @@ export const AUTHOR_LINEAR_MISSION_OBJECTIVES = [
   `(3) verify the results and write ${REPORT_PATH}.`,
   'Every build step must declare its file deliverable so the runtime can hold the step until',
   'the file really exists.',
-  'The eval only passes when the craftbook exists as a reusable template, a task created from',
-  `it has run to completion, and ${ANOMALIES_PATH}, ${CLEAN_OUTPUT_PATH}, and ${REPORT_PATH}`,
-  'all exist in this project workspace.',
 ].join(' ');
 
 export const AUTHOR_LINEAR_KICKOFF_MESSAGE = [

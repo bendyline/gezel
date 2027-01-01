@@ -202,7 +202,7 @@ describe('resolveRepairPolicyFlag', () => {
     expect(exited).toBeNull();
   });
 
-  it.each(['harness', 'runtime'] as const)('accepts --repair-policy %s', (value) => {
+  it.each(['harness', 'review', 'runtime'] as const)('accepts --repair-policy %s', (value) => {
     let resolved: string | undefined;
     const { exited } = capture(() => {
       resolved = resolveRepairPolicyFlag(parseArgs(['--repair-policy', value]).flags);

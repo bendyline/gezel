@@ -38,7 +38,7 @@ import { findProjectIdByName, taskProgressFingerprint } from '../shared.ts';
  */
 export const AUTHORING_PROJECT_PIN =
   'Do ALL work inside THIS project — never create another project for this job (do not call start_project). ' +
-  "The seeded input files and the graded outputs live in THIS project's workspace; work done in any other project is invisible to the evaluation.";
+  "The input files are in THIS project's workspace, and the outputs belong there too; work done in any other project is not where anyone will look for it.";
 
 /**
  * Steer the model onto the craftbook tool surface. The first matrix trial
@@ -56,7 +56,7 @@ export const AUTHORING_TOOL_STEER =
   'your new book in one call with craftbook_write (create: true, content: the full document). If craftbook_write ' +
   'reports validation problems, fix them and call it again with the corrected FULL document. ' +
   'Do NOT delegate the authoring to another gezel and do NOT have anyone write the output files by hand first — ' +
-  'files written without a saved reusable craftbook do not count. Only after craftbook_write succeeds should you ' +
+  'the point is a saved recipe that produces them. Only after craftbook_write succeeds should you ' +
   'invoke the book (invoke_craftbook) and let the crew execute its steps. ' +
   'Work autonomously: never stop to ask which approach to take — author the book now.';
 
@@ -154,7 +154,7 @@ export async function ensureAuthoringProject(
   }
   const created = await ctx.client.createProject({
     name: opts.name,
-    about: `${opts.about}\n\n### Eval harness rules\n${AUTHORING_PROJECT_PIN}`,
+    about: `${opts.about}\n\n### Project rules\n${AUTHORING_PROJECT_PIN}`,
     missionObjectives: `${opts.missionObjectives}\n${AUTHORING_PROJECT_PIN}`,
   });
   ctx.log(`[authoring:setup] created project "${opts.name}" id=${created.id}`);

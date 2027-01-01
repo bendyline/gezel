@@ -455,13 +455,13 @@ export const KICKOFF_MESSAGE = [
   `The test suite is the specification. Read ${TEST_PATH} — it pins the complete behavior of a`,
   `small order-lifecycle state machine via assertions only — then implement ${MACHINE_PATH} so`,
   'that every test passes. Do not modify anything under tests/: the tests are the read-only',
-  `spec, and the checker fails the task if ${TEST_PATH} changes in any way. Every requirement`,
+  `spec, and ${TEST_PATH} must not change in any way. Every requirement`,
   '(states, events, the guard, the history log, exact error messages) must be inferred from the',
   `assertions. Edit ${MACHINE_PATH} in place via write_file/replace_in_file — paths are relative`,
   'to the workspace root, no leading "workspace/". Do NOT run npm install or any shell',
-  'command — there is no node_modules; the harness runs `vitest run` against the project',
-  'plus a strict `tsc --noEmit` check automatically every few seconds and reports failing test',
-  'names, assertion messages, and compiler errors back to you via chat.',
+  'command — there is no node_modules. `vitest run` and a strict `tsc --noEmit` run against the',
+  'project automatically every few seconds, and failing test names, assertion messages, and',
+  'compiler errors come back to you in chat.',
 ].join(' ');
 
 // ─────────────────────────────────────────────────────────────────────
@@ -794,6 +794,12 @@ export interface FailingTestsVerdict {
   signals: string[];
   missingRequiredSignals: string[];
   failReason?: string;
+  /**
+   * Every failure here is the project's own output (its visible test suite
+   * and typecheck) or a change to the read-only spec file, so a reviewer
+   * without the answers could report all of it: see review-feedback.ts.
+   */
+  observations: string[];
   vitest: VitestRunResult | null;
   tsc: TscRunResult | null;
 }
@@ -867,6 +873,7 @@ export function composeFailingTestsVerdict(parts: {
     // line so the Vitest summary cannot hide the actionable strict-tsc error.
     failReason:
       structuralFailures[0] ?? (gateFailures.length > 0 ? gateFailures.join(' || ') : undefined),
+    observations: [...structuralFailures, ...gateFailures],
     vitest,
     tsc,
   };
@@ -1060,6 +1067,7 @@ export const failingTestsSpecScenario: EvalScenario = {
           score: verdict.signals.length,
           failReason: verdict.failReason,
           missingRequiredSignals: verdict.missingRequiredSignals,
+          observations: verdict.observations,
         },
         {
           projectId,

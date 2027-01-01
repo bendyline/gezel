@@ -95,7 +95,8 @@ import {
 } from './recording/recorder.ts';
 import { captureRecordingScreenshots } from './recording/screenshots.ts';
 import { completedRepairActionSnapshot } from './repair-actions.ts';
-import { withRepairPolicy } from './repair-policy.ts';
+import { harnessCoaches, withDefaultRepairPolicy, withRepairPolicy } from './repair-policy.ts';
+import { formatReviewMissingDeliverable, formatReviewRecovery } from './review-feedback.ts';
 import { resolveEvalRunsDir } from './run-paths.ts';
 import { trialNightWindow } from './scenarios/night-in-the-life.ts';
 import {
@@ -410,9 +411,11 @@ export async function runTrial(
       ? trialOptions
       : { ...trialOptions, retrieval: scenarioInput.retrieval };
   if (opts.qualification) validateQualification(opts.qualification);
-  const scenario = withRepairPolicy(
-    scenarioInput,
-    opts.repairPolicy ?? (opts.qualification ? 'runtime' : undefined),
+  const scenario = withDefaultRepairPolicy(
+    withRepairPolicy(
+      scenarioInput,
+      opts.repairPolicy ?? (opts.qualification ? 'runtime' : undefined),
+    ),
   );
   if (opts.qualification && !['anthropic', 'openai'].includes(opts.engine ?? 'llama-cpp')) {
     throw new Error('Phase 0 qualification currently requires --provider anthropic or openai');
@@ -3449,12 +3452,15 @@ export async function pollUntilDone(
           // gated by its craftbook, which is stricter than that ad-hoc gate.
           await args.client.sendToChatSession(poisonedTarget.sessionId, {
             nudge: true,
-            message: buildPoisonedSessionRecoveryMessage({
-              lastTurnError: poisonedTarget.lastTurnError,
-              ...(abortTeaching ? { abortTeaching } : {}),
-              filePath,
-              sniff: latestSniff,
-            }),
+            message:
+              scenario.repairPolicy === 'review'
+                ? formatReviewRecovery({ lastTurnError: poisonedTarget.lastTurnError, filePath })
+                : buildPoisonedSessionRecoveryMessage({
+                    lastTurnError: poisonedTarget.lastTurnError,
+                    ...(abortTeaching ? { abortTeaching } : {}),
+                    filePath,
+                    sniff: latestSniff,
+                  }),
           });
           // Consume the one-shot only after dispatch succeeds. A transient
           // HTTP failure must not silently strand the trial with a poisoned
@@ -3593,8 +3599,14 @@ export async function pollUntilDone(
         deliverableMissing?: boolean;
       } | null = latestSniff;
       const hadAnyProgress = lastHardChangeAt > startedAt + 5000;
+      // Under `review` the only thing worth saying to an idle crew is that a
+      // file it was asked for is not there; whether an existing file passes
+      // is the grader's to know.
+      const reviewMissing =
+        scenario.repairPolicy === 'review' ? reviewMissingDeliverable(sniff) : null;
       if (
         scenario.repairPolicy !== 'runtime' &&
+        (scenario.repairPolicy !== 'review' || reviewMissing !== null) &&
         !deferSoftForInflight &&
         !imageGenerationActive &&
         !harnessInterventionSettling &&
@@ -3618,10 +3630,17 @@ export async function pollUntilDone(
           `[poll] re-engage nudge: chat idle for ${Math.round(softStuckMs / 1000)}s, ${sniffNote}; poking ${targetLabel} before soft-timeout fires`,
         );
         try {
-          const { text: nudge, filePath } = buildReEngageNudge({
-            sniff,
-            downstream: downstream !== null,
-          });
+          const { text: nudge, filePath } = reviewMissing
+            ? {
+                text: formatReviewMissingDeliverable(reviewMissing.path, {
+                  surface: reviewMissing.surface,
+                }),
+                filePath: reviewMissing.surface === 'workspace' ? reviewMissing.path : null,
+              }
+            : buildReEngageNudge({
+                sniff,
+                downstream: downstream !== null,
+              });
           reEngageNudgeDelivery = await deliverRecoveryNudge(args.client, nudge, downstream, {
             meesterId: args.meesterId,
             fallbackGezelId: targetId,
@@ -3746,7 +3765,7 @@ export async function pollUntilDone(
         sniffPlateauStartingTurnStarts = currentTurnStarts;
         sniffPlateauStartingPathSignature = currentPathSignature;
         retryLoopGrantedNudgeStages.clear();
-      } else if (currentSniffKey !== 'none' && scenario.repairPolicy !== 'runtime') {
+      } else if (currentSniffKey !== 'none' && harnessCoaches(scenario.repairPolicy)) {
         const plateauMs = Date.now() - sniffPlateauStartedAt;
         const toolCallsInPlateau = currentToolCalls - sniffPlateauStartingToolCalls;
         const writeCallsInPlateau = currentWriteCalls - sniffPlateauStartingWriteCalls;
@@ -4973,6 +4992,31 @@ export function recoveryArtifactPathForSniff(
 
 function formatWriteArtifactCall(path: string, content = 'the full deliverable contents'): string {
   return `write_artifact({ path: ${JSON.stringify(path)}, content: <${content}> })`;
+}
+
+/**
+ * The requested file a `review` re-engage may name: only one the check
+ * reports as absent. `bytes` alone is the primary deliverable's size, so a
+ * multi-file scenario needs `deliverableMissing` to say which is missing.
+ */
+export function reviewMissingDeliverable(
+  sniff:
+    | {
+        key: string;
+        bytes?: number;
+        deliverableMissing?: boolean;
+        repairFilePath?: string;
+        repairArtifactPath?: string;
+      }
+    | null
+    | undefined,
+): { path: string; surface: 'workspace' | 'artifact' } | null {
+  if (!sniff) return null;
+  if (sniff.deliverableMissing !== true && (sniff.bytes ?? 0) > 0) return null;
+  const artifactPath = recoveryArtifactPathForSniff(sniff);
+  if (artifactPath) return { path: artifactPath, surface: 'artifact' };
+  const filePath = recoveryFilePathForSniff(sniff);
+  return filePath ? { path: filePath, surface: 'workspace' } : null;
 }
 
 /** The retry-loop kick: the deliverable plateaued while the team kept reading. */

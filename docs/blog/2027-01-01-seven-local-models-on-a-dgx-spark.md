@@ -30,7 +30,13 @@ A task passes when its result passes the task's own checks: the game runs, the t
 the report covers what it must. Then Claude Sonnet 5.5 reviewed every deliverable a rubric
 covers, scoring it out of 10 for things the checks can't see, like clarity and polish.
 
-Each model ran at the settings Gezel ships for it, with nothing tuned for the test.
+Each model ran at the settings Gezel ships for it. One caveat: when a task's checks failed,
+the test program told the model which checks had failed and let it keep working, sometimes in
+words that gave the answer away, and about a third of the passes came after a message like
+that. We have since changed the tests so the model only hears what a reviewer without the
+answers could see ([How we test models](https://gezel.com/docs/how-we-test-models/) explains
+the change). Read these results against the other December rounds, not as what a model does
+with no help at all.
 
 ## The results
 

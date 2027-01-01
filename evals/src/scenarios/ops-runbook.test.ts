@@ -505,7 +505,9 @@ describe('ops-runbook grader', () => {
   });
 
   it('states the source-read contract in both mission and kickoff', () => {
-    expect(RUNBOOK_MISSION_OBJECTIVES).toContain('Never copy a verification value');
+    expect(RUNBOOK_MISSION_OBJECTIVES).toContain(
+      'Never record a verification value you did not read',
+    );
     expect(RUNBOOK_KICKOFF_MESSAGE).toContain('read_file({ path: "runbook.md" })');
     expect(RUNBOOK_KICKOFF_MESSAGE).toContain('values supplied by chat or checker feedback');
   });

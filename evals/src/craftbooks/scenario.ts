@@ -13,6 +13,7 @@ import {
   mockMcpUsesSystemSeed,
 } from '../mock/mock-server.ts';
 import { turnLastToolCallAgoMs } from '../progress-fingerprint.ts';
+import { harnessCoaches } from '../repair-policy.ts';
 import {
   type MissingDeliverableNearMiss,
   gezelTurnInflight,
@@ -357,8 +358,8 @@ export function craftbookEvalProjectAbout(spec: CraftbookEvalSpec): string {
   const workspaceOutputs = workspaceDeliverablePaths(asked);
   const artifactOutputs = artifactDeliverablePaths(asked);
   const lines = [
-    '### Eval harness rules',
-    'This is a self-contained craftbook eval project. Source paths are project workspace paths; declared artifact outputs live in the project artifacts drawer.',
+    '### Project notes',
+    'Source paths are project workspace paths; artifact outputs live in the project artifacts drawer.',
     reads.length > 0 ? `Open the supplied project inputs with ${reads.join(', ')}.` : null,
     workspaceOutputs.length > 0
       ? `Required workspace deliverable${workspaceOutputs.length === 1 ? '' : 's'}: ${workspaceOutputs.map((path) => `\`${path}\``).join(', ')}. Chat summaries, artifacts, plans, and task notes do not satisfy workspace file deliverables.`
@@ -986,9 +987,18 @@ async function ensureWorker(ctx: EvalContext, spec: CraftbookEvalSpec): Promise<
   }
 }
 
-/** `createTask` requires a description of at least 40 chars. */
+/**
+ * `createTask` requires a description of at least 40 chars.
+ *
+ * The task description reaches the model's prompt, so it says what a launch
+ * from chat says: the person's request. The harness wording added the book's
+ * objective, which for some books is the answer key (api-contract-review's
+ * named the three breaks and the removal date), and "until the deterministic
+ * eval deliverables exist", which tells the model it is being graded.
+ * `launchDescription: 'harness'` keeps that wording for comparison runs only.
+ */
 function craftbookTaskDescription(spec: CraftbookEvalSpec): string {
-  if (spec.launchDescription === 'product') {
+  if (spec.launchDescription !== 'harness') {
     return composeCraftbookTaskDescription({
       ...(spec.prompt ? { message: spec.prompt } : {}),
       craftbookName: spec.title,
@@ -2546,12 +2556,18 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
   // Advisory judge wiring from the book's test.json rubric: --llm-judge
   // scores these axes against the primary artifact. Never affects
   // pass/fail — deterministic checks alone decide that.
+  const companionDirs = (spec.success.checks ?? []).flatMap((check) =>
+    check.kind === 'fileCount' && check.dir
+      ? [{ dir: check.dir, ...(check.ext ? { ext: [check.ext].flat() } : {}) }]
+      : [],
+  );
   const judge = spec.rubric
     ? {
         artifactBasename: spec.rubric.artifact.path.split('/').pop() ?? spec.rubric.artifact.path,
         artifactKind: spec.rubric.artifact.kind,
         axes: spec.rubric.axes,
         ...(spec.rubric.contextNote ? { contextNote: spec.rubric.contextNote } : {}),
+        ...(companionDirs.length > 0 ? { companionDirs } : {}),
       }
     : undefined;
   return {
@@ -2743,10 +2759,10 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
         }
       }
       spec = scope?.spec ?? bookSpec;
-      // Under the runtime repair policy no harness turn can send the model
-      // back to an unread input, so judging the read ended whole trials on a
-      // process detail the result checks already cover.
-      const runtimeRepair = (ctx.repairPolicy ?? spec.repairPolicy) === 'runtime';
+      // Under the runtime and review policies no harness turn can send the
+      // model back to an unread input, so judging the read ended whole trials
+      // on a process detail the result checks already cover.
+      const runtimeRepair = !harnessCoaches(ctx.repairPolicy ?? spec.repairPolicy);
       const seededReadsReportOnly = (scope?.seededReadsReportOnly ?? false) || runtimeRepair;
 
       // The task graph is Gezel's record of its own task, which an outside

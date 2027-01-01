@@ -315,8 +315,8 @@ async function setup(ctx: EvalContext): Promise<void> {
       'asserting preserved id/email plus the split name, and MIGRATION.md (at least',
       '1 KB describing the change). Do not overwrite tsconfig.json or package.json.',
       'Do NOT try to run npm install',
-      'or shell commands — there is no node_modules; harness-owned strict typechecks run',
-      'automatically against both source and tests, and errors are reported back via chat.',
+      'or shell commands — there is no node_modules. The project typecheck runs',
+      'automatically once the files exist, and problems come back to you in chat.',
       "Just write the six target files and you're done.",
     ].join(' '),
     projectId,
@@ -1827,6 +1827,11 @@ export const schemaMigrationScenario: EvalScenario = {
 
     const signals: string[] = [];
     const failures: string[] = [];
+    // What a reviewer holding the request could report: a requested file
+    // that is missing or short, the `name` field the request asked to
+    // split, and the project's own typecheck. The harness-owned strict
+    // probes and the handler subcontracts stay with the grader.
+    const observations: string[] = [];
 
     // Structural sniffs — fast, no spawn needed. Parse TypeScript syntax so
     // comments and string literals cannot satisfy field requirements or look
@@ -1835,14 +1840,18 @@ export const schemaMigrationScenario: EvalScenario = {
     const handlerDiagnostics = evaluateSchemaMigrationHandlers(handlersTs);
 
     if (structure.typesUpdated) signals.push('types-updated');
-    else if (typesTs !== null)
+    else if (typesTs !== null) {
       failures.push(
         'types.ts still declares name or is missing required string firstName/lastName fields on User and CreateUserInput',
       );
+      observations.push('`src/types.ts` still has `name` rather than `firstName` and `lastName`');
+    }
 
     if (structure.storeUpdated) signals.push('store-updated');
-    else if (storeTs !== null)
+    else if (storeTs !== null) {
       failures.push('store.ts still uses a live name property or is missing firstName/lastName');
+      observations.push('`src/store.ts` still uses `name` rather than `firstName` and `lastName`');
+    }
 
     if (structure.handlersUpdated) signals.push('handlers-updated');
     else if (handlersTs !== null) {
@@ -1894,6 +1903,7 @@ export const schemaMigrationScenario: EvalScenario = {
       }
     } else {
       failures.push('src/migrate.ts not present yet');
+      observations.push('`src/migrate.ts` does not exist yet');
     }
 
     const testDiagnostics = evaluateSchemaMigrationTests(testFile);
@@ -1917,6 +1927,7 @@ export const schemaMigrationScenario: EvalScenario = {
 
     if (testFile === null) {
       failures.push(`${SCHEMA_MIGRATION_TEST_PATH} not present yet`);
+      observations.push(`\`${SCHEMA_MIGRATION_TEST_PATH}\` does not exist yet`);
     } else {
       const testFailures: string[] = [];
       if (!testDiagnostics.updated) {
@@ -1954,8 +1965,12 @@ export const schemaMigrationScenario: EvalScenario = {
         );
     } else if (migrationMd !== null) {
       failures.push(`MIGRATION.md is only ${migrationMd.length} bytes (need ≥ 1024)`);
+      observations.push(
+        `\`MIGRATION.md\` is ${migrationMd.length} bytes; the request asked for at least 1 KB`,
+      );
     } else {
       failures.push('MIGRATION.md not present yet');
+      observations.push('`MIGRATION.md` does not exist yet');
     }
 
     // Tsc-clean gate — only run after all 6 structural signals fire,
@@ -1977,7 +1992,10 @@ export const schemaMigrationScenario: EvalScenario = {
       const tsc = await runTsc(ctx, client, projectId, contentHash, log);
       tscOk = tsc.ok;
       if (tscOk) signals.push('tsc-clean');
-      else if (tsc.firstError) failures.push(`tsc-clean failed: ${tsc.firstError}`);
+      else if (tsc.firstError) {
+        failures.push(`tsc-clean failed: ${tsc.firstError}`);
+        observations.push(`the project's \`tsc --noEmit\` reports: ${tsc.firstError}`);
+      }
     }
 
     const totalBytes =
@@ -2041,6 +2059,7 @@ export const schemaMigrationScenario: EvalScenario = {
           score,
           failReason,
           missingRequiredSignals: missing,
+          observations,
         },
         {
           sourceText: selectedSourceText ?? '',

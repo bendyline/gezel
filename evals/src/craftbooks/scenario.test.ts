@@ -277,7 +277,7 @@ describe('craftbook generic scenario adapter', () => {
 
     expect(client.createProject).toHaveBeenCalledWith({
       name: 'Sample Project',
-      about: expect.stringContaining('Eval harness rules'),
+      about: expect.stringContaining('Project notes'),
       missionObjectives: expect.stringContaining('do not stop after creating or assigning it'),
     });
     expect(client.createGezel).toHaveBeenCalledWith({ name: 'Ada', role: 'Developer' });
@@ -376,9 +376,11 @@ describe('craftbook generic scenario adapter', () => {
       logChanged: (_key: string, line: string) => logs.push(line),
     } as unknown as EvalContext);
 
+    // The task says what a chat launch says: the person's request, never
+    // the book's objective or that the run is graded.
     expect(client.createTask).toHaveBeenCalledWith('project-1', {
       title: spec.title,
-      description: expect.stringContaining('Run this craftbook end to end'),
+      description: spec.prompt,
       craftbookId: 'sample-book',
       craftbookParams: {
         language: 'Nederlands',

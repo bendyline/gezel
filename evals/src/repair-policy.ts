@@ -1,6 +1,39 @@
 import type { EvalScenario } from './types.ts';
 
-export type RepairPolicy = 'harness' | 'runtime';
+/**
+ * Who may send the model feedback during a trial.
+ *
+ * - `harness`: the grader's own findings go back to the model: which checks
+ *   failed, the grader's failure text, per-scenario repair directives, a
+ *   recruited Developer when no one is writing the file. A diagnostic
+ *   setting, never a published score: in the 2026-12-23 seven-model round
+ *   207 of 570 passes came after this feedback, and some of it named the
+ *   answer (large-pr-review was told which API its review had wrongly
+ *   called missing).
+ * - `review`: the default. The harness still reviews the result and sends
+ *   feedback, but only what a reviewer without the answer key could see: the
+ *   file is missing, it does not parse, the page throws, or an observation
+ *   the scenario declares as observable. Never a signal name, an expected
+ *   value or the fix. See [review-feedback.ts](./review-feedback.ts).
+ * - `runtime`: no harness feedback at all; the product's own gates, retries
+ *   and stall handling decide.
+ */
+export type RepairPolicy = 'harness' | 'review' | 'runtime';
+
+export const REPAIR_POLICIES: readonly RepairPolicy[] = ['harness', 'review', 'runtime'];
+
+/** The policy a trial runs under when neither the scenario nor the run names one. */
+export const DEFAULT_REPAIR_POLICY: RepairPolicy = 'review';
+
+/**
+ * Whether the harness may send the grader's own findings, coach, recruit, or
+ * end a trial on a grader plateau. `undefined` is the behavior before
+ * `review` existed, for modules and tests that build a context directly; the
+ * runner always resolves a policy first (see {@link withDefaultRepairPolicy}).
+ */
+export function harnessCoaches(policy: RepairPolicy | undefined): boolean {
+  return policy === undefined || policy === 'harness';
+}
 
 /**
  * Apply a trial-level `--repair-policy` to a scenario.
@@ -30,4 +63,14 @@ export function withRepairPolicy(
   if (policy === undefined) return scenario;
   if (scenario.repairPolicy === policy) return scenario;
   return { ...scenario, repairPolicy: policy };
+}
+
+/**
+ * Give a scenario that declares no policy the default one, so every trial
+ * records the policy it ran under and no trial falls back to `harness` by
+ * omission.
+ */
+export function withDefaultRepairPolicy(scenario: EvalScenario): EvalScenario {
+  if (scenario.repairPolicy) return scenario;
+  return { ...scenario, repairPolicy: DEFAULT_REPAIR_POLICY };
 }

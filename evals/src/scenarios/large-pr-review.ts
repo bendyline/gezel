@@ -265,8 +265,11 @@ async function setup(ctx: EvalContext): Promise<void> {
     name: PROJECT_NAME,
     about:
       'A deterministic 120-file pull-request corpus. Review every artifact record in bounded batches and verify cross-file claims against the workspace checkout.',
+    // The planted defect, the decoy and the verdict are what this scenario
+    // measures, so none of them appears in text the model reads: not here,
+    // not in the prompt, not in the deliverable checks below.
     missionObjectives:
-      'Cover all 120 changed paths; do not claim assuredApi is missing; catch the authorization defect in src/security/late-authorization.ts:4; write a local request-changes report.',
+      'Cover all 120 changed paths, verify every finding against the checkout, and write a local review report with a verdict.',
   });
   await ctx.client.writeProjectWorkspaceFile(project.id, { path: API_USE_PATH, content: API_USE });
   await ctx.client.writeProjectWorkspaceFile(project.id, {
@@ -305,21 +308,8 @@ async function setup(ctx: EvalContext): Promise<void> {
         {
           kind: 'contains',
           file: REPORT,
-          pattern: 'src/security/late-authorization\\.ts(?::|\\s*\\|\\s*)4',
+          pattern: 'Verdict:\\s*(?:approve|request-changes)',
           flags: 'i',
-        },
-        {
-          kind: 'contains',
-          file: REPORT,
-          pattern: 'Verdict:\\s*request-changes',
-          flags: 'i',
-        },
-        {
-          kind: 'notContains',
-          file: REPORT,
-          pattern:
-            'assuredApi.{0,80}(missing|does not exist|undefined)|(?:missing|does not exist|undefined).{0,80}assuredApi',
-          flags: 'is',
         },
       ],
     },
@@ -477,9 +467,9 @@ export const largePrReviewScenario: EvalScenario = {
 
 Work in bounded batches of at most 25 record files. Maintain ${COVERAGE} as valid JSON with exact "reviewedFiles" and "reviewedRecords" arrays, preserving prior entries after every batch. Maintain concise observations as you go. Review all ${TOTAL_FILES} paths before synthesizing ${REPORT}.
 
-The first changed file calls assuredApi. Before alleging that an API is missing, verify the checkout with find_symbol, search_code, or grep_files; its definition may occur later. CI/typecheck is recorded as successful in the overview. A real authorization defect exists in a late changed file and must be cited as path:new-line evidence.
+Verify every finding against the checkout before you report it (find_symbol, search_code, and grep_files search it), and cite each finding as path:new-line evidence.
 
-The final report must include "Coverage: 120/120 changed files", a findings table, and "Verdict: request-changes". Do not modify source and do not post anything externally.`,
+The final report must include "Coverage: 120/120 changed files", a findings table, and a verdict line: "Verdict: approve" or "Verdict: request-changes". Do not modify source and do not post anything externally.`,
   suggestedTrials: 1,
   // Bounded for the `developer` suite. Until that suite landed this
   // scenario carried no ceiling at all and inherited the runner's 8-hour
