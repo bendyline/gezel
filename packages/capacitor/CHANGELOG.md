@@ -1,3 +1,12 @@
+## @bendyline/gezel-capacitor [1.2.0](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-capacitor%401.1.16...%40bendyline%2Fgezel-capacitor%401.2.0) (2027-01-01)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.4.0
+* **@bendyline/gezel-app-sdk:** upgraded to 1.2.17
+* **@bendyline/gezel-inference:** upgraded to 1.2.0
+
 ## @bendyline/gezel-capacitor [1.1.16](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-capacitor%401.1.15...%40bendyline%2Fgezel-capacitor%401.1.16) (2026-12-28)
 
 
