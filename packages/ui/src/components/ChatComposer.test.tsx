@@ -392,13 +392,35 @@ describe('ChatComposer thread bar placement', () => {
     />
   );
 
-  it('keeps the thread bar on its own row in a wide composer', async () => {
+  it('keeps the thread bar open on the To line in a wide composer', async () => {
     width = 900;
-    render(composer());
+    const { container } = render(composer());
     await act(async () => {});
-    expect(screen.getByTestId('editor-toolbar-after-actions')).not.toContainElement(
-      screen.getByTestId('thread-bar'),
+    const threadBar = screen.getByTestId('thread-bar');
+    expect(screen.getByTestId('editor-toolbar-after-actions')).not.toContainElement(threadBar);
+    expect(container.querySelector('.chat-composer-to')).toContainElement(threadBar);
+    expect(threadBar.closest('details')).toBeNull();
+  });
+
+  it('puts the recipient picker beside the recipient, before the thread bar', async () => {
+    width = 900;
+    render(
+      <ChatComposer
+        gezelId="tomas"
+        gezelName="Tomas"
+        projectId="default"
+        sessionId="session-1"
+        recipientGezels={[{ id: 'tomas', name: 'Tomas' } as GezelSummary]}
+        onPrimaryRecipientChange={vi.fn()}
+        belowAddressLine={<div data-testid="thread-bar">threads</div>}
+      />,
     );
+    await act(async () => {});
+    const picker = screen.getByRole('button', { name: 'Choose recipients' });
+    expect(
+      picker.compareDocumentPosition(screen.getByTestId('thread-bar')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('moves the thread bar into the editor toolbar in a narrow composer', async () => {

@@ -386,6 +386,20 @@
   transition: background 0.15s, box-shadow 0.15s, transform 0.08s ease-out;
 }
 
+/* The 1px drop shadow reads as the key's bottom edge, so words centered in
+   the outline alone look high. The icon keys already sit level. */
+.app-header
+  :is(
+    .activity-control,
+    .engine-pill,
+    .queue-meter-button,
+    .narration-stop,
+    .quota-meter,
+    .boekwachter-pill
+  ) {
+  padding-top: 1px;
+}
+
 /* `:where(button)` keeps these at the open state's specificity, so a key
    that is open stays pressed while the pointer rests on it. */
 .app-header

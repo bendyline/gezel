@@ -36,14 +36,18 @@ Write a qualified id as `openrouter:openai/gpt-6.1-sol`.
    model does not take leaves nobody able to serve the request, so the trim
    comes first.
 4. The privacy choices are added (below).
-5. `session_id` carries a hash of the session, which keeps a conversation on
-   the servers that have its prefix cached. Claude models also get
-   `cache_control`, since Claude caches only when asked.
+5. `session_id` is a random id made each time a conversation is opened. It
+   keeps the conversation on the servers that have its prefix cached.
+6. Claude caches only when asked, so its requests carry `cache_control` twice:
+   once for the whole request, which covers the conversation so far, and once on
+   the first system message, which covers the system prompt and the tools before
+   it. Without the second, every new conversation pays full price for both. For
+   the Meester that was about $0.08 on Sonnet.
 
 **Reasoning goes back unchanged.** Claude signs its thinking, Gemini signs its
-calls and GPT encrypts its reasoning. Within a turn's tool loop each gets its
-own `reasoning_details` back exactly as sent. They are dropped when the turn
-ends or the model changes.
+calls and GPT encrypts its reasoning. Each gets its own `reasoning_details`
+back exactly as sent, for as long as the conversation stays open. They are never
+saved, so they are gone after a model change or a restart.
 
 **The working window is 256,000 tokens** (`OPENROUTER_WORKING_WINDOW`), however
 much the model takes. Every tool round pays for the whole conversation again,
@@ -69,7 +73,12 @@ OAuth with PKCE ([sign-in.ts](../packages/service/src/providers/openrouter/sign-
 
 - **From the desktop app,** Electron listens on `http://localhost:<port>` and
   OpenRouter returns there. `state` must match, and only a loopback return
-  address is accepted.
+  address is accepted. Each attempt has a port of its own, so an OpenRouter page
+  left over from an earlier one cannot come back. Settings therefore shows the
+  address, keeps one attempt at a time (`beginOpenRouterSignIn`, and `only` in
+  [oauth-returns.ts](../packages/app/src/oauth-returns.ts)), and does not end it
+  when the person leaves the screen. The port closes after 30 minutes, which is
+  also how long the daemon keeps the attempt.
 - **Without the desktop app,** no return address is sent, OpenRouter shows the
   code, and the person pastes it.
 
@@ -90,7 +99,8 @@ so another app's request never spends the person's credit.
 
 Every chat, picture and audio request carries `data_collection: "deny"`, which
 skips companies that train on what they receive. The one exception is a free
-model while `allowTrainingOnFreeModels` is on. `zeroDataRetention` adds `zdr`.
+model while `allowTrainingOnFreeModels` is on. Only the person turns that on,
+under Privacy; **Start free** does not. `zeroDataRetention` adds `zdr`.
 
 At a security level without external chat, `assertOpenRouterAllowed` refuses
 everything: chat at the provider gate, pictures and audio per request, and the
@@ -111,6 +121,12 @@ cameras and lookouts never ask for a hosted engine.
   (`BilledUsage`), then stored as `costUsd` on the message (`TurnCosts`). Only
   providers that report dollars are in `DOLLAR_COSTS`: Copilot's `cost` counts
   premium requests and must never be shown as money.
+- **A reply that is cut off** is still charged, but never gets to say how much.
+  The turn loop notes each accepted request's `x-generation-id` and, for those
+  without a usage chunk, asks `/generation` once the turn has ended. OpenRouter
+  lists it some 5 to 15 seconds later. The cost arrives as usage with `lateFor` set,
+  and `ChatManager` adds it to the saved reply. Stopping Gezel in those seconds
+  loses it.
 - **The key.** `OpenRouterAccount` reads `/key` at most once a minute. A
   spending limit, or the day's free requests, is reported as a quota bucket;
   the header meter and the night gate read it.
@@ -131,6 +147,10 @@ credit, a limit, a block) pause a task at once instead of using its retries.
 A failure can also arrive inside a stream that began with a 200. It goes
 through the same function.
 
+A prompt over the model's window is not one of these. The fetch hands that
+answer to the turn loop, which shortens the conversation and asks again
+(`tryParseContextOverflow`).
+
 ## Checking against the real service
 
 `scripts/check-openrouter.mjs` asks OpenRouter what its documentation leaves
@@ -147,8 +167,8 @@ The first request from an address creates its page, so never run a check under
 
 Tests run against
 [testing/fake-openrouter.ts](../packages/service/src/providers/openrouter/testing/fake-openrouter.ts),
-written from OpenRouter's documentation. When the script finds a difference,
-change the fake first.
+written from OpenRouter's documentation and from what the live service sent on
+2027-01-01. When the script finds a difference, change the fake first.
 
 ## Suggested models
 
@@ -156,3 +176,6 @@ change the fake first.
 [models.ts](../packages/service/src/providers/openrouter/models.ts). The first
 one a key can use is the default. The ids were checked against OpenRouter's list
 on 2026-12-29; free models come and go, so check them again before a release.
+A free model served only by companies that train goes in
+`NEEDS_TRAINING_ALLOWED`, which keeps it from being the default for someone who
+has not allowed that.

@@ -93,6 +93,24 @@ function reasoningFor(
   return undefined;
 }
 
+const CACHE_HERE = { type: 'ephemeral' } as const;
+
+/**
+ * Claude caches a prompt only where it is asked to. The request-wide mark
+ * covers a conversation up to its last message, so the next conversation finds
+ * nothing. A mark on the system prompt, which the tools come before, lets every
+ * conversation with the same gezel reuse both.
+ */
+function cacheSystemPrompt(messages: unknown): unknown {
+  if (!Array.isArray(messages)) return messages;
+  const [system, ...rest] = messages as Array<{ role?: unknown; content?: unknown }>;
+  if (system?.role !== 'system' || typeof system.content !== 'string' || !system.content) {
+    return messages;
+  }
+  const content = [{ type: 'text', text: system.content, cache_control: CACHE_HERE }];
+  return [{ ...system, content }, ...rest];
+}
+
 export function prepareOpenRouterBody(
   body: Record<string, unknown>,
   ctx: OpenRouterRequestContext,
@@ -138,7 +156,10 @@ export function prepareOpenRouterBody(
     ...(listed || hasTools ? { require_parameters: true } : {}),
   };
   next.session_id = ctx.sessionKey;
-  // Claude caches a prompt only when asked. The others do it on their own.
-  if (/^~?anthropic\//.test(modelId)) next.cache_control = { type: 'ephemeral' };
+  // The other companies cache on their own.
+  if (/^~?anthropic\//.test(modelId)) {
+    next.cache_control = CACHE_HERE;
+    next.messages = cacheSystemPrompt(next.messages);
+  }
   return next;
 }

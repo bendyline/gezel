@@ -1,6 +1,7 @@
 import type { CloudAudioEngine, OpenRouterAudioModel, OpenRouterConfig } from '@bendyline/gezel';
 import type { ConfigResponse } from '@bendyline/gezel-client';
 import { useCallback, useEffect, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { SearchablePicker } from '../components/SearchablePicker.js';
 import { onRadioKeyDown } from '../primitives/radio-keyboard.js';
@@ -56,7 +57,7 @@ export function OpenRouterAudioChoice({
         if (!cancelled) setModels(res[kind]);
       })
       .catch((err) => {
-        if (!cancelled) setProblem((err as Error).message);
+        if (!cancelled) setProblem(apiErrorMessage(err));
       });
     return () => {
       cancelled = true;
@@ -69,7 +70,7 @@ export function OpenRouterAudioChoice({
       try {
         onSaved(await api.updateConfig(patch));
       } catch (err) {
-        setProblem((err as Error).message);
+        setProblem(apiErrorMessage(err));
       }
     },
     [onSaved],

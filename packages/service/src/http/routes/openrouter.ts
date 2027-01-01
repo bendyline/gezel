@@ -104,7 +104,7 @@ export function openRouterRoutes(ctx: ServiceContext): Hono {
     return c.json(await status());
   });
 
-  /** "Start free" or "Use credits": picks a tested model, and the privacy that goes with it. */
+  /** "Start free" or "Use credits": picks a tested model. Neither ever loosens the person's privacy. */
   app.post('/start', requireFirstParty(), async (c) => {
     const { start } = OpenRouterStartRequestSchema.parse(await c.req.json());
     if (!(await account.readKey())) {
@@ -125,7 +125,7 @@ export function openRouterRoutes(ctx: ServiceContext): Hono {
       openrouter: {
         ...config.openrouter,
         start,
-        allowTrainingOnFreeModels: start === 'free',
+        ...(start === 'credits' ? { allowTrainingOnFreeModels: false } : {}),
       },
       defaultModel: { ...config.defaultModel, openrouter: model },
       ...(makeDefault ? { provider: 'openrouter' as const } : {}),
@@ -171,5 +171,5 @@ async function startingModel(
     log.warn(`[openrouter] choosing a model without the list: ${String(err)}`);
     return provider.connection.knownModels;
   });
-  return defaultOpenRouterModel(start, models);
+  return defaultOpenRouterModel(start, models, config.openrouter?.allowTrainingOnFreeModels);
 }

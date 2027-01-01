@@ -14,10 +14,25 @@ export interface BilledRequestUsage {
  */
 export class BilledUsage {
   private readonly requests = new Map<object, BilledRequestUsage>();
+  /** Accepted requests whose usage has not arrived, by the server's id for them. */
+  private readonly awaiting = new Map<object, string>();
   private reported = false;
+
+  /** The server took `request`. It is billed even if its reply is cut off before the usage. */
+  accepted(request: object, id: string): void {
+    this.awaiting.set(request, id);
+  }
+
+  /** The ids of requests that were cut off before they said what they cost. Each is given once. */
+  takeCutOff(): string[] {
+    const ids = [...this.awaiting.values()];
+    this.awaiting.clear();
+    return ids;
+  }
 
   /** Record what `request` (its body) was billed; a later chunk for it replaces the earlier. */
   observe(request: object, usage: BilledRequestUsage): void {
+    this.awaiting.delete(request);
     this.requests.set(request, usage);
     this.reported = false;
   }

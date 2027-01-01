@@ -64,6 +64,16 @@ export class ChatEventBus {
   publish(scope: PublishScope, event: ChatEvent): void {
     this.pruneIdleSessions();
     this.deliverToSession(scope.sessionId, event, scope);
+    this.publishToTimelines(scope, event);
+  }
+
+  /**
+   * Publish to the project, gezel and global timelines, but not to the
+   * session's own stream. That stream carries one turn and ends at `done`, so
+   * a `done` sent for an earlier turn would close it under someone who has
+   * just opened it for their next message. Not recorded for replay.
+   */
+  publishToTimelines(scope: PublishScope, event: ChatEvent): void {
     const envelope = this.envelopeFor(scope.sessionId, scope, event);
     const projectSet = this.projectListeners.get(scope.projectId);
     if (projectSet) {

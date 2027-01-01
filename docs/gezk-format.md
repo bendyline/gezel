@@ -4,8 +4,8 @@ For the reader-facing technical overview, see [How knowledge works in Gezel](han
 
 The `.gezk` knowledge-catalog format is an **open format** specified outside
 this repository: [bendyline/gezk](https://github.com/bendyline/gezk) holds
-the draft specification (`spec/gezk-0.7.md`, CC BY 4.0; the 0.5 and 0.6
-specifications stay as published), the JSON Schemas per version, the conformance kit and a
+the draft specification (`spec/gezk-0.9.md`, CC BY 4.0; each earlier version
+keeps its own), the JSON Schemas per version, the conformance kit and a
 Python reference reader. Gezel is its reference
 TypeScript implementation and the decision that opened it is
 [ADR 0012](decisions/0012-gezk-open-format.md).
@@ -59,10 +59,11 @@ that predate 0.8.
   catalog's `dimensions` is refused with a typed `CatalogQueryError`
   before any scan; the daemon falls back to keyword search for that group.
 
-The 0.8 and 0.9 draft specifications and the Python reference reader's support
-for them are still to be written in bendyline/gezk; the local JSON Schemas
-(`packages/gezk/schemas/`) and conformance kit are current. Until they are, and
-until a release of Gezel that reads 0.9 is out, publish no catalog with fields.
+Both versions have a draft specification in bendyline/gezk (`spec/gezk-0.8.md`
+and `spec/gezk-0.9.md`), and the Python reference reader there reads them. The
+local JSON Schemas (`packages/gezk/schemas/`) and conformance kit are the same
+as the ones there. Until a release of Gezel that reads 0.9 is out, publish no
+catalog with fields.
 
 The shared TOC reference contract (0.7) is documented in
 [gezk-shared-toc.md](gezk-shared-toc.md) and the 0.7 draft in bendyline/gezk,

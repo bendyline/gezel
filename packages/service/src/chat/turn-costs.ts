@@ -7,6 +7,11 @@ import type { TurnUsage } from '@bendyline/gezel/local-loop';
  */
 const DOLLAR_COSTS: ReadonlySet<ProviderName> = new Set<ProviderName>(['openrouter']);
 
+/** What `usage` cost in dollars, or undefined when it cost nothing or the provider counts otherwise. */
+export function dollarCost(provider: ProviderName, usage: TurnUsage): number | undefined {
+  return DOLLAR_COSTS.has(provider) && usage.cost ? usage.cost : undefined;
+}
+
 /**
  * What the reply being written has cost so far, held until its message is
  * saved. A session reports usage just before it hands the reply back, or as it
@@ -16,8 +21,9 @@ export class TurnCosts {
   private readonly bySession = new Map<string, number>();
 
   add(sessionId: string, provider: ProviderName, usage: TurnUsage): void {
-    if (!DOLLAR_COSTS.has(provider) || !usage.cost) return;
-    this.bySession.set(sessionId, (this.bySession.get(sessionId) ?? 0) + usage.cost);
+    const cost = dollarCost(provider, usage);
+    if (cost === undefined) return;
+    this.bySession.set(sessionId, (this.bySession.get(sessionId) ?? 0) + cost);
   }
 
   /** The total as a message field, and start over. */

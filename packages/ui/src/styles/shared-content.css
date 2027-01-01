@@ -1485,7 +1485,10 @@
   --compose-frame-bg: var(--chat-compose-header-bg);
   --compose-frame-border: color-mix(in srgb, var(--wash-tint) 62%, var(--border));
   --compose-toolbar-bg: var(--chat-compose-header-bg);
+  --compose-corner: calc(var(--radius-md) - 1px);
   margin: 0 0.75rem 0.25rem;
+  padding-top: 0;
+  padding-inline: 0;
   border: 1px solid var(--compose-frame-border);
   border-radius: var(--radius-md);
   background: var(--compose-frame-bg);
@@ -1519,6 +1522,63 @@
 .chat-composer {
   --chat-composer-action-inset: 0.6rem;
   padding: 0.5rem 0.25rem 0.25rem;
+}
+
+/* The bands reach the frame's inner edge, and children paint over their
+   parent's border, so a square band would cover the rounded corner: the first
+   and last take the frame's own curve. */
+:is(
+    .home-workshop-conversation,
+    .gezel-chat-tab,
+    .task-detail-chat:not(.document-chat-body),
+    .project-chat-compose-main
+  )
+  .chat-composer-to {
+  border-radius: var(--compose-corner) var(--compose-corner) 0 0;
+}
+
+:is(
+    .home-workshop-conversation,
+    .gezel-chat-tab,
+    .task-detail-chat:not(.document-chat-body),
+    .project-chat-compose-main
+  )
+  .squisq-editor-shell[data-toolbar-position="bottom"]
+  .squisq-toolbar {
+  border-radius: 0 0 var(--compose-corner) var(--compose-corner);
+}
+
+/* With no To line the top band is whatever the page kept, and a folded
+   first-run draft is a lone key: 4px clears the curve for either. */
+:is(.home-workshop-conversation, .gezel-chat-tab, .task-detail-chat:not(.document-chat-body))
+  .chat-composer:not(:has(.chat-composer-to)) {
+  padding-top: 0.25rem;
+}
+
+:is(.home-workshop-conversation, .gezel-chat-tab, .task-detail-chat:not(.document-chat-body))
+  .chat-composer[data-setup-collapsed] {
+  padding: 0.25rem;
+}
+
+/* A strip with a border of its own keeps a gap, so it never doubles the
+   frame's line. */
+:is(
+    .home-workshop-conversation,
+    .gezel-chat-tab,
+    .task-detail-chat:not(.document-chat-body),
+    .project-chat-compose-main
+  )
+  .chat-composer-body
+  > :is(
+    .chat-composer-disabled-banner,
+    .chat-composer-wedged,
+    .chat-composer-error,
+    .chat-composer-connector-strip,
+    .chat-composer-task-bar,
+    .chat-composer-image-bar
+  ) {
+  margin-top: 0.25rem;
+  margin-inline: 0.25rem;
 }
 
 /* An address in the draft with no saved copy: one line and a small tray, on
@@ -1696,20 +1756,6 @@ button.msg-inclusion:hover {
   min-width: 0;
 }
 
-/* The composer's folded "Conversation history" key. */
-.chat-thread-history > summary {
-  cursor: pointer;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  padding: 4px 8px;
-}
-@media (any-pointer: coarse) {
-  .chat-thread-history > summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
-  }
-}
 .chat-composer-to-thread > .gezel-chat-session-header {
   padding: 0.15rem 0;
   border-bottom: 0;
@@ -1956,10 +2002,8 @@ button.msg-inclusion:hover {
 .chat-composer-recipient-trigger {
   width: 1.65rem;
   height: 1.65rem;
-  margin-left: auto;
   padding: 0;
   font-size: var(--text-lg);
-  transform: translateY(-2px);
 }
 
 .chat-composer-recipient-remove {
@@ -2204,15 +2248,13 @@ button.msg-inclusion:hover {
   min-height: 0;
 }
 
-/* Icon key for the expand toggle. It rides the To line after the recipient
-   picker and immediately before the compose-mode tabs, so the size control
-   sits with the other frame-level keys without displacing the tabs from the
-   right edge they share with terminal mode. */
+/* Icon key for the expand toggle. It rides the right end of the To line,
+   immediately before the compose-mode tabs, so the size control never
+   displaces the tabs from the right edge they share with terminal mode. */
 .chat-composer-expand-btn {
   width: 1.65rem;
   height: 1.65rem;
   padding: 0;
-  transform: translateY(-2px);
 }
 
 .chat-composer-expand-btn > svg {
@@ -2227,12 +2269,10 @@ button.msg-inclusion:hover {
   background: color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
-/* The recipient picker's `margin-left: auto` normally opens the gap that
-   pushes the tail of the To line right, and the tabs and this key ride it.
-   With neither present there is nothing to do that, so the key claims the
-   free space itself. */
-.chat-composer-to:not(:has(.chat-composer-recipient-trigger)):not(:has(.compose-mode-tabs))
-  .chat-composer-expand-btn {
+/* Who it goes to sits at the left, so this key opens the gap that holds the
+   tail of the line at the right. A thread picker on the line fills that gap
+   first. */
+.chat-composer-to .chat-composer-expand-btn {
   margin-left: auto;
 }
 

@@ -44,6 +44,7 @@ function setup(preferences: OpenRouterConfig = {}, version = '1.2.3') {
     readPreferences: async () => preferences,
     baseFetch: fake.fetch,
     version,
+    chargeWaitsMs: [0, 0, 0],
   });
   const provider = new OpenRouterProvider(connection);
   const usage: TurnUsage[] = [];
@@ -155,6 +156,78 @@ describe('a tool turn through OpenRouter', () => {
   });
 });
 
+describe('a reply that is stopped', () => {
+  const stoppedBy = ({ signal }: AbortController) => ({
+    queue: { lane: 'interactive' as const, signal },
+  });
+  const stopOnceWriting = async (session: LLMSession, prompt: string) => {
+    const stop = new AbortController();
+    session.onDelta((text) => {
+      if (text.includes('Once')) stop.abort();
+    });
+    await expect(session.sendAndWait(prompt, stoppedBy(stop))).rejects.toThrow();
+  };
+
+  it('is reported with what it cost as soon as OpenRouter lists it', async () => {
+    const { fake, open, usage } = setup();
+    fake.reply({
+      deltas: [{ content: 'Once upon' }],
+      neverEnds: true,
+      cost: 0.004,
+      promptTokens: 1_200,
+      completionTokens: 90,
+      cachedTokens: 700,
+    });
+    await stopOnceWriting(await open(CLAUDE), 'Tell me a long story.');
+    await vi.waitFor(() => expect(usage).toHaveLength(1));
+    expect(usage[0]).toMatchObject({
+      model: CLAUDE,
+      cost: 0.004,
+      inputTokens: 1_200,
+      outputTokens: 90,
+      cachedInputTokens: 700,
+      lateFor: expect.any(String),
+    });
+  });
+
+  it('counts its finished steps too, though stopping closes the session first', async () => {
+    const { fake, open, usage } = setup();
+    fake.reply(readsTheFile(REASONING.claude, { cost: 0.02 }), {
+      deltas: [{ content: 'Once upon' }],
+      neverEnds: true,
+      cost: 0.03,
+    });
+    const session = await open(CLAUDE);
+    const stop = new AbortController();
+    session.onDelta((text) => {
+      if (!text.includes('Once')) return;
+      stop.abort();
+      void session.disconnect();
+    });
+    await expect(session.sendAndWait('Go.', stoppedBy(stop))).rejects.toThrow();
+    await vi.waitFor(() => expect(usage).toHaveLength(2));
+    expect(usage.map(({ cost, lateFor }) => [cost, lateFor !== undefined])).toEqual([
+      [0.02, false],
+      [0.03, true],
+    ]);
+  });
+
+  it('stays without a cost when OpenRouter never lists one', async () => {
+    const { fake, open, usage } = setup();
+    fake.chargeLag = 99;
+    fake.reply({ deltas: [{ content: 'Once upon' }], neverEnds: true });
+    await stopOnceWriting(await open(CLAUDE), 'Tell me a long story.');
+    await vi.waitFor(() => expect(fake.http.requests('GET', `${API}/generation`)).toHaveLength(3));
+    expect(usage).toEqual([]);
+  });
+
+  it('asks for no cost when every reply finished', async () => {
+    const { fake, open } = setup();
+    await (await open(CLAUDE)).sendAndWait('Hello.');
+    expect(fake.http.requests('GET', `${API}/generation`)).toEqual([]);
+  });
+});
+
 describe('what a request says', () => {
   it('asks only for what the model takes, and then insists on it', async () => {
     const { fake, open } = setup();
@@ -172,6 +245,31 @@ describe('what a request says', () => {
     // Only Claude has to be asked to cache.
     expect(fake.chats.map((chat) => 'cache_control' in chat)).toEqual([true, false, false]);
     expect(new Set(fake.chats.map((chat) => chat.session_id)).size).toBe(3);
+  });
+
+  it('marks Claude’s system prompt, so a new conversation reuses it', async () => {
+    const { fake, open } = setup();
+    const claude = await open(CLAUDE);
+    await claude.sendAndWait('Hello.');
+    await claude.sendAndWait('And again.');
+    await (await open(GPT)).sendAndWait('Hello.');
+    const marks = (chat: (typeof fake.chats)[number]) =>
+      JSON.stringify(chat.messages).split('"cache_control"').length - 1;
+    expect(fake.chats.map(marks)).toEqual([1, 1, 0]);
+    const [first, second] = fake.chats.map((chat) => chat.messages[0]!);
+    expect(first).toEqual({
+      role: 'system',
+      content: [
+        {
+          type: 'text',
+          text: expect.stringContaining('You are careful.'),
+          cache_control: { type: 'ephemeral' },
+        },
+      ],
+    });
+    // One changed character would miss the cache.
+    expect(second).toEqual(first);
+    expect(typeof fake.chats[2]!.messages[0]!.content).toBe('string');
   });
 
   it('sends the reasoning effort the person picked, in OpenRouter’s field', async () => {
@@ -267,6 +365,13 @@ describe('failures', () => {
       true,
     ],
     [404, { message: 'No endpoints found that support tool use.' }, 'not_supported', true],
+    [
+      404,
+      { message: 'No endpoints found that can handle the requested parameters.' },
+      'not_supported',
+      true,
+    ],
+    [400, { message: 'anthropic/claude-nope is not a valid model ID' }, 'not_supported', true],
     [408, { message: 'x' }, 'unavailable', false],
     [429, { message: 'Rate limit exceeded: free-models-per-day' }, 'free_limit', true],
     [429, { message: 'Rate limit exceeded: free-models-per-min' }, 'busy', false],
@@ -281,6 +386,31 @@ describe('failures', () => {
     // Every message is a sentence for a person, never a status or a body.
     expect(failure.message).toMatch(/^[A-Z"].*\.$/);
     expect(failure.message).not.toMatch(/\b[45]\d\d\b|\{|undefined/);
+  });
+
+  it('names a model OpenRouter does not have', async () => {
+    const { open } = setup();
+    await expect((await open('anthropic/claude-nope')).sendAndWait('Hello.')).rejects.toMatchObject(
+      {
+        kind: 'not_supported',
+        message: expect.stringMatching(/no model called .*claude-nope/i),
+      },
+    );
+  });
+
+  it('shortens a request that is over the window and asks again', async () => {
+    const { fake, open } = setup();
+    fake.reply(readsTheFile(REASONING.claude), {
+      overflows: { window: 8_000, asked: 21_000 },
+      deltas: [],
+    });
+    const session = await open(CLAUDE);
+    const { bridges } = (session as unknown as { deps: { bridges: { callTool: unknown } } }).deps;
+    bridges.callTool = async () => 'Buy milk, and then some more milk.\n'.repeat(2_400);
+    expect(await session.sendAndWait('What is in notes.md?')).toBe('Done.');
+    const sizes = fake.chats.map((chat) => JSON.stringify(chat.messages).length);
+    expect(sizes).toHaveLength(3);
+    expect(sizes[2]).toBeLessThan(sizes[1]! / 2);
   });
 
   it('says when the free requests start over', () => {
@@ -405,7 +535,9 @@ describe('the model list', () => {
     expect(defaultOpenRouterModel('credits', new Map())).toBe(RECOMMENDED_PAID_MODELS[0]);
     expect(defaultOpenRouterModel('free', new Map())).toBe(OPENROUTER_FREE_ROUTER);
     const offered = new Map([[RECOMMENDED_FREE_MODELS[1]!, {} as never]]);
-    expect(defaultOpenRouterModel('free', offered)).toBe(RECOMMENDED_FREE_MODELS[1]);
+    expect(defaultOpenRouterModel('free', offered, true)).toBe(RECOMMENDED_FREE_MODELS[1]);
+    // Its companies all train, so it refuses a person who has not allowed that.
+    expect(defaultOpenRouterModel('free', offered)).toBe(OPENROUTER_FREE_ROUTER);
   });
 
   it('gives each model its own window over one connection', async () => {

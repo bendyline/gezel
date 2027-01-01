@@ -672,7 +672,7 @@ import { buildToolEvidenceReplay, toolEvidenceBudgetChars } from './tool-evidenc
 import type { AvailableToolInfo } from './tools-block.js';
 import { TrajectoryRecorder } from './trajectory-recorder.js';
 import { markTurnCancelled, turnCancelReasonOf } from './turn-cancel-marker.js';
-import { TurnCosts } from './turn-costs.js';
+import { TurnCosts, dollarCost } from './turn-costs.js';
 import { describeTurnError } from './turn-error.js';
 import {
   falseCapabilityDenialCorrection,
@@ -2945,8 +2945,44 @@ export class ChatManager extends LocalEngineRuntime {
 
   private recordSessionUsage(record: ChatSession, usage: TurnUsage): void {
     this.usageTracker.recordTurn(record.providerName, usage);
-    this.turnCosts.add(record.id, record.providerName, usage);
     this.accountTaskBudget(record, usage);
+    if (usage.lateFor === undefined) {
+      this.turnCosts.add(record.id, record.providerName, usage);
+      return;
+    }
+    const cost = dollarCost(record.providerName, usage);
+    if (cost === undefined) return;
+    void this.addLateCost(record, usage.lateFor, cost).catch((err: unknown) => {
+      log.warn(`[chat] could not save the cost of a stopped reply: ${String(err)}`);
+    });
+  }
+
+  /** A stopped reply is saved before its cost is known. Add it to that reply. */
+  private async addLateCost(
+    owner: Pick<ChatSession, 'id' | 'gezelId' | 'projectId'>,
+    turnEndedAt: string,
+    cost: number,
+  ): Promise<void> {
+    const addTo = (record: ChatSession): boolean => {
+      const reply = record.messages.find(
+        (message) => message.role === 'assistant' && message.at >= turnEndedAt,
+      );
+      if (!reply) return false;
+      reply.costUsd = (reply.costUsd ?? 0) + cost;
+      return true;
+    };
+    const live = this.states.get(owner.id)?.record;
+    if (live) {
+      if (!addTo(live)) return;
+      await this.store.writeSession(live);
+    } else if (!(await this.store.mutateSession(owner.gezelId, owner.id, addTo))) return;
+    // An open timeline reads the thread again on `done`. During a turn it would
+    // take the running reply off the screen, and that turn ends with its own.
+    if (this.inflight.has(owner.id)) return;
+    this.events.publishToTimelines(
+      { sessionId: owner.id, gezelId: owner.gezelId, projectId: owner.projectId },
+      { type: 'done' },
+    );
   }
 
   /**
