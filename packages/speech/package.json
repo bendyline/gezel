@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/gezel-speech",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Kokoro text to speech for desktop apps: a supervised ONNX Runtime utility process, pronunciation dictionaries, and a build step that stages the pinned model and voices to ship inside an app.",
   "license": "MIT",
   "keywords": ["gezel", "kokoro", "tts", "text-to-speech", "electron", "onnx", "local-first"],
