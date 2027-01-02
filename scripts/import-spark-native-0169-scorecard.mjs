@@ -31,15 +31,19 @@ const dirs = (path) =>
 const judgeReports = Object.fromEntries(
   ROUNDS.map((round) => [round, read(`${roundRoot(round)}/judge-report.json`)]),
 );
+// PLAN.md became the operator's running log (53 KB of process ids, backup
+// paths and notes to self), so it stays in the archive and only its hash is
+// published. The README says how the round was set up and what was corrected.
+const LOG_POINTER = `; the plan and the running log of
+the round, including every failure investigated, are in [PLAN.md](PLAN.md).`;
+const readout = bytes(`${studyRoot}/REPORT.md`).toString();
+assert(readout.includes(LOG_POINTER), 'REPORT.md no longer ends with its pointer to PLAN.md');
+bytes(`${studyRoot}/PLAN.md`);
 // Published under the names the readouts use for one another.
-const studyFiles = {
-  'report.md': `${studyRoot}/REPORT.md`,
-  'PLAN.md': `${studyRoot}/PLAN.md`,
-  'results.md': `${studyRoot}/results.md`,
+const study = {
+  'report.md': readout.replace(LOG_POINTER, '.'),
+  'results.md': bytes(`${studyRoot}/results.md`).toString(),
 };
-const study = Object.fromEntries(
-  Object.entries(studyFiles).map(([name, path]) => [name, bytes(path).toString()]),
-);
 const studyResults = read(`${studyRoot}/results.json`);
 const driverLog = bytes(`${studyRoot}/driver-all.log`).toString();
 bytes(`${studyRoot}/analyze.mjs`);
@@ -1519,7 +1523,7 @@ const details = {
   reports: study,
   evidence: {
     availability:
-      'Structured outcomes, score-trial facts (without the miscEvents, continuity and retrieval event lists), metrics, judge reports, work-record reviews with their records, the regrade ledger, the study plan and readout, and the driver log’s per-cell provenance are included. Generated artifacts, session transcripts and process logs remain in the local archive; their hashes are listed here.',
+      'Structured outcomes, score-trial facts (without the miscEvents, continuity and retrieval event lists), metrics, judge reports, work-record reviews with their records, the regrade ledger, the study’s readout and tables, and the driver log’s per-cell provenance are included. Generated artifacts, session transcripts, process logs and the study’s working notes remain in the local archive; their hashes are listed here.',
     pathConvention:
       'Repository-relative archive references, not download URLs. Home paths and the hostname are redacted; hashes identify the original files.',
     sourceFiles: sourceHashes,

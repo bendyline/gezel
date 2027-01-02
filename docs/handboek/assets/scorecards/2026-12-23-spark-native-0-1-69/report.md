@@ -153,5 +153,4 @@ date, and one where the setup created two gezels of one name.
   the GPU's share of the GB10's shared memory. The machine figures above include everything
   running.
 
-The full tables, per scenario, are in [results.md](results.md); the plan and the running log of
-the round, including every failure investigated, are in [PLAN.md](PLAN.md).
+The full tables, per scenario, are in [results.md](results.md).

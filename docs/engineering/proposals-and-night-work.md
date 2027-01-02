@@ -96,6 +96,47 @@ the Overview's "Work on this folder overnight"): off stands the nightly sweep,
 fix planning and the folder's night hosts down, and on resumes only the hosts
 the switch paused.
 
+**New night work that can spend asks `NightShiftQuotaGate` first**
+([tasks/night-quota-gate.ts](../../packages/service/src/tasks/night-quota-gate.ts)).
+Night tasks ask it at admission. The index sweep asks it in `buildEnrichDeps`
+(`nightSpendHold`) and again between batches. It used to ask nothing, so a
+paid Night Shift model or a Librarian pinned to one read whole folders while
+the tasks behind it waited for a spending limit. A held sweep moves to the
+daytime target; when that is held too, the deps come back `held` and the AI
+tiers leave the files alone, because enriching through a no-op summarizer
+marks a file done without a summary. Background one-shots (memory extraction,
+summaries) run day and night and do not ask it.
+
+**An OpenAI or Anthropic API key waits for the person's OK**
+(`nightShift.allowApiKeys`, rule `needs-permission`). Neither company reports
+a quota or a limit Gezel can read, so no reserve could stop a night that runs
+away. The setting is off until the person turns it on in Settings → Night
+Shift, and only the app's own credential can write it. If the settings can't
+be read the gate holds, unlike every other rule here, which allows when it does
+not know. `permissionHoldFor` is the part of the verdict that asks no service,
+so `NightShiftManager` also asks it by day: a task queued at noon says what it
+is missing (`needsKeyPermission`) before the night it was meant for. The
+morning card says it once (`api-key-held`), even after a night that ran,
+because indexing on this computer turns the shift on by itself. Not covered: a
+Claude or Codex CLI signed in with an API key, which Gezel can't tell from a
+subscription, pictures a night task makes through the OpenAI image service, and
+model servers the person added.
+
+**The night shift keeps itself out of a new person's way.** For
+`QUIET_NIGHT_GRACE_MS` (three days) after `firstUseAt`, a morning card needs a
+finished task, a report other than the Meester's own review, or a proposal
+([night-review-card.ts](../../packages/service/src/tasks/night-review-card.ts));
+the night is still recorded in History. That rule covered only cards, so the
+Meester's status line went around it: on a first evening it announced "your
+night-shift oversight review is ready" and drafted a task about it. It had read the
+review's own creation event. `collectProjectContexts`
+([collect.ts](../../packages/service/src/meester/collect.ts)) now leaves the
+runtime's night work out of everything the model sees, at any age: tasks, the
+events about them (`TaskManager` writes `details.ref`, everything else
+`details.taskRef`), and their chats. An install with nothing of the person's in it
+gets no automatic status line. Anything else that shows night activity to the
+person has to apply both rules.
+
 Each project's drained night work also writes a **model-free report** by kind,
 read from the index so it runs on any machine and costs nothing: a photo
 folder gets `reports/photos-<date>.md` (recent outings, on this day, byte-for-byte

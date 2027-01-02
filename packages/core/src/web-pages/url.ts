@@ -299,21 +299,60 @@ const TRAILING = /[.,;:!?'"’”)\]}>]+$/;
  * address pattern swallowed the brackets and produced `https://x](https://x)`.
  */
 const MARKDOWN_LINK =
-  /(!?)\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?\s*(?:"[^"\n]*"\s*|'[^'\n]*'\s*)?\)/g;
+  /(!?)\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?\s*(?:"[^"\n]*"\s*|'[^'\n]*'\s*)?\)/g;
+
+/**
+ * File endings that are also web endings, where a bare `name.ext` in a message
+ * is nearly always a file. Endings people write real sites with stay out:
+ * `allegro.pl`, `claude.ai`, `web.app`.
+ */
+const FILE_NAME_ENDINGS = new Set(
+  'md rs py sh zip mov java properties pub map data cab mobi ps pm mk tf mm gd'.split(' '),
+);
+
+/** `abc.com.py` is a site in Paraguay, not a Python file. */
+const COUNTRY_SITE = /\.(?:com|org|net|gov|edu|co|ac)\.[a-z]+$/i;
+
+/**
+ * Whether a markdown link is only a file name the composer's editor turned
+ * into an address. It links any bare word that could be a site, so
+ * `tea-notes.md` arrives as `[tea-notes.md](http://tea-notes.md)`, and taking
+ * that for an address fetched a stranger's site the person never named. An
+ * address with a scheme, `www.` or a path is one they did write.
+ */
+function isLinkedFileName(label: string, target: string): boolean {
+  const name = label.replace(/\\([^\w\s]|_)/g, '$1').replace(/^[*_~`]+|[*_~`]+$/g, '');
+  if (target.replace(/^https?:\/\//i, '').toLowerCase() !== name.toLowerCase()) return false;
+  const host = name.replace(/#.*$/, '');
+  if (/[/?:@]/.test(host) || /^www\./i.test(host) || COUNTRY_SITE.test(host)) return false;
+  return FILE_NAME_ENDINGS.has(host.slice(host.lastIndexOf('.') + 1).toLowerCase());
+}
+
+/**
+ * A message as the person typed it: a file name the editor linked is a plain
+ * word again, so neither the chat nor the model is handed a web address for it.
+ */
+export function unlinkFileNames(text: string): string {
+  if (!text.includes('](')) return text;
+  return text.replace(MARKDOWN_LINK, (match, image: string, label: string, target: string) =>
+    !image && isLinkedFileName(label, target) ? label : match,
+  );
+}
 
 /** The text with each markdown link replaced by its target and each image dropped. */
 function withMarkdownLinkTargets(text: string): string {
   if (!text.includes('](')) return text;
-  return text.replace(MARKDOWN_LINK, (_match, image: string, target: string) =>
-    image ? ' ' : ` ${target} `,
+  return unlinkFileNames(text).replace(
+    MARKDOWN_LINK,
+    (_match, image: string, _label: string, target: string) => (image ? ' ' : ` ${target} `),
   );
 }
 
 /**
  * Web addresses written in a message: `https://…`, `http://…` and `www.…`.
  * Trailing punctuation is trimmed, a closing parenthesis is kept when the
- * address opened one, and duplicates are dropped. Returned normalized, in the
- * order they appear.
+ * address opened one, and duplicates are dropped. A file name the editor
+ * linked is not an address. Returned normalized, in the order they appear.
  */
 export function findUrlsInText(text: string, max = 10): string[] {
   const out: string[] = [];

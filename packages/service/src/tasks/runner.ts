@@ -346,6 +346,12 @@ export interface TaskRunnerOptions {
    * gate here. Defaults to always-allow.
    */
   nightQuotaHold?: (provider: ProviderName) => Promise<QuotaReserveHold | null>;
+  /**
+   * Whether a task parked for tonight is also waiting for the person to let
+   * night work use an API key. Answers from the night shift's last look, so
+   * asking costs nothing. Defaults to no.
+   */
+  nightNeedsKeyPermission?: (taskRef: string) => boolean;
 }
 
 export class TaskRunner {
@@ -361,6 +367,7 @@ export class TaskRunner {
   private readonly isNightShiftPending: (task: Task) => boolean;
   private readonly isIndexCatchUpActive: () => boolean;
   private readonly nightQuotaHold: (provider: ProviderName) => Promise<QuotaReserveHold | null>;
+  private readonly nightNeedsKeyPermission: (taskRef: string) => boolean;
   private readonly pending: PendingHandoff[] = [];
   private readonly activeDispatches = new Map<
     string,
@@ -404,6 +411,7 @@ export class TaskRunner {
     this.isNightShiftPending = opts.isNightShiftPending ?? (() => true);
     this.isIndexCatchUpActive = opts.isIndexCatchUpActive ?? (() => false);
     this.nightQuotaHold = opts.nightQuotaHold ?? (async () => null);
+    this.nightNeedsKeyPermission = opts.nightNeedsKeyPermission ?? (() => false);
   }
 
   start(): void {
@@ -621,7 +629,13 @@ export class TaskRunner {
       // Per-item `heldFor` is recomputed each tick and is the precise
       // answer; the runner-wide `holdReason` only explains the
       // dispatchable bucket, so it may not be applied to parked work.
-      const reason: TaskWaitReason = handoff.heldFor ?? this.holdReason ?? 'queued';
+      const held: TaskWaitReason = handoff.heldFor ?? this.holdReason ?? 'queued';
+      // "Starts tonight" would be untrue of work the night will not run.
+      const needsKeyPermission =
+        held === 'night-quota'
+          ? handoff.quotaRule === 'needs-permission'
+          : held === 'night-shift' && this.nightNeedsKeyPermission(handoff.taskRef);
+      const reason: TaskWaitReason = needsKeyPermission ? 'night-quota' : held;
       byRef.set(handoff.taskRef, {
         ref: handoff.taskRef,
         reason,
@@ -631,6 +645,7 @@ export class TaskRunner {
         ...(reason === 'night-quota' && handoff.quotaRule === 'no-limit'
           ? { needsSpendingLimit: true }
           : {}),
+        ...(needsKeyPermission ? { needsKeyPermission: true } : {}),
       });
     }
     for (const dispatch of this.activeDispatches.values()) {

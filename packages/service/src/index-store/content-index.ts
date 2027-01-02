@@ -1724,6 +1724,9 @@ export class ContentIndex {
       const reviewDeps = await withPriorVerdicts(deps, this.store, projectId);
       for (const rubric of resolved.values()) {
         if ((!drain && files >= limit) || wedged) break;
+        // Each rubric fills its own queue, so a stop has to hold between them
+        // too, not only at a refill.
+        if (await drain?.shouldStop?.()) break;
         // Same in-flight/retry guard as enrich: a file is only marked after
         // its review completes, so drain refills must not re-select it.
         const seen = new Set<string>();

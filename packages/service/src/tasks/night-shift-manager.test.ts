@@ -382,6 +382,7 @@ describe('NightShiftManager — quota reserve holds', () => {
 
   function makeQuotaManager(opts: {
     holdFor: (provider: ProviderName) => Promise<QuotaReserveHold | null>;
+    permissionHoldFor?: (provider: ProviderName) => Promise<QuotaReserveHold | null>;
     resolve?: (gezelId: string) => Promise<ProviderName>;
   }): NightShiftManager {
     return new NightShiftManager({
@@ -389,7 +390,10 @@ describe('NightShiftManager — quota reserve holds', () => {
       manager: tasks,
       events,
       now: () => new Date(clock),
-      quotaGate: { holdFor: opts.holdFor },
+      quotaGate: {
+        holdFor: opts.holdFor,
+        ...(opts.permissionHoldFor ? { permissionHoldFor: opts.permissionHoldFor } : {}),
+      },
       resolveProviderName: opts.resolve ?? (async () => 'copilot'),
     });
   }
@@ -450,6 +454,83 @@ describe('NightShiftManager — quota reserve holds', () => {
     expect(m.isActive()).toBe(true);
     expect(m.quotaHoldStatus()).toEqual({ heldTaskCount: 1, reasons: [HOLD] });
     expect([...m.quotaHeldTaskRefs()]).toEqual([heldRef]);
+  });
+
+  describe('waiting to be allowed an API key', () => {
+    const NEEDS_OK: QuotaReserveHold = {
+      provider: 'openai',
+      bucket: 'api_key',
+      remainingPercent: 100,
+      floorPercent: 100,
+      rule: 'needs-permission',
+    };
+
+    it('says so by day, without asking any service for its quota', async () => {
+      await store.createGezel({ name: 'Bea' });
+      await store.createGezel({ name: 'Cas' });
+      const heldRef = await addGezelNightTask('bea');
+      const otherRef = await addGezelNightTask('cas');
+      clock = localMs(2026, 6, 20, 12, 0);
+
+      const probed: ProviderName[] = [];
+      let allowed = false;
+      const m = makeQuotaManager({
+        holdFor: async (provider) => {
+          probed.push(provider);
+          return HOLD;
+        },
+        permissionHoldFor: async (provider) =>
+          provider === 'openai' && !allowed ? NEEDS_OK : null,
+        resolve: async (gezelId) => (gezelId === 'bea' ? 'openai' : 'copilot'),
+      });
+      await m.tick();
+      expect(m.isActive()).toBe(false);
+      expect(probed).toEqual([]);
+      expect(m.waitsForKeyPermission(heldRef)).toBe(true);
+      expect(m.waitsForKeyPermission(otherRef)).toBe(false);
+      expect(m.quotaHoldStatus()).toEqual({ heldTaskCount: 1, reasons: [NEEDS_OK] });
+
+      allowed = true;
+      await m.tick();
+      expect(m.waitsForKeyPermission(heldRef)).toBe(false);
+      expect(m.quotaHoldStatus()).toBeNull();
+    });
+
+    it('settles the night as waiting for an OK, and runs the next one that has it', async () => {
+      await store.createGezel({ name: 'Bea' });
+      await addGezelNightTask('bea');
+      clock = localMs(2026, 6, 20, 23, 0);
+      let allowed = false;
+      const verdict = async () => (allowed ? null : NEEDS_OK);
+      const m = makeQuotaManager({
+        holdFor: verdict,
+        permissionHoldFor: verdict,
+        resolve: async () => 'openai',
+      });
+      await m.tick();
+      expect(m.isActive()).toBe(false);
+      expect(m.windowOutcome('2026-06-20')).toMatchObject({
+        ran: false,
+        reason: 'api-key-held',
+        keyPermissionHeld: true,
+      });
+
+      allowed = true;
+      await m.tick();
+      expect(m.isActive()).toBe(true);
+    });
+
+    it('remembers the wait on a night that ran for other work', async () => {
+      await store.createGezel({ name: 'Cas' });
+      await addGezelNightTask('cas');
+      clock = localMs(2026, 6, 20, 23, 0);
+      const m = makeQuotaManager({ holdFor: async () => null, resolve: async () => 'llama-cpp' });
+      await m.tick();
+      expect(m.windowOutcome('2026-06-20').keyPermissionHeld).toBeUndefined();
+      // The index sweep found its own model waiting.
+      m.noteKeyPermissionHold();
+      expect(m.windowOutcome('2026-06-20')).toMatchObject({ ran: true, keyPermissionHeld: true });
+    });
   });
 
   it('releases keep-awake while fully quota-held despite the config flag', async () => {

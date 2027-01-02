@@ -54,6 +54,12 @@ describe('findPromptConnectorCandidates', () => {
     ).toMatchObject({ subject: 'https://gezel.com/platform?ref=a', label: 'gezel.com/platform?…' });
   });
 
+  it('offers nothing for a file name the composer linked', () => {
+    expect(
+      findPromptConnectorCandidates('Add oolong to [tea-notes.md](http://tea-notes.md), please.'),
+    ).toEqual([]);
+  });
+
   it('finds nothing in a draft with no address', () => {
     expect(findPromptConnectorCandidates('What should we have for dinner?')).toEqual([]);
   });

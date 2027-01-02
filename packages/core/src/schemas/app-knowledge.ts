@@ -18,7 +18,8 @@ const catalogs = z.array(KnowledgeIdSchema).max(64);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 /**
  * A catalog a `filter` left out, and the fields it lacks: undeclared, or of
- * another type than the filter asks for. An app that shows "nothing found" has
+ * another type than the filter asks for. An empty list means the catalog could
+ * not be opened at all (released SDKs refuse a key of its own for that). An app that shows "nothing found" has
  * to say this too, since these articles were not looked at.
  */
 export const AppKnowledgeNotSearchedSchema = z

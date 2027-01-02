@@ -44,6 +44,9 @@ describe('fields as text', () => {
     expect(notSearchedText([plants])).toBe(
       'Not searched: plants (no manuals.product to filter by).',
     );
+    expect(notSearchedText([plants, { ...plants, catalogId: 'kilns', fields: [] }])).toBe(
+      'Not searched: plants (no manuals.product to filter by); kilns (could not be opened).',
+    );
     expect(notSearchedText([])).toBe('');
     expect(notSearchedText(undefined)).toBe('');
   });

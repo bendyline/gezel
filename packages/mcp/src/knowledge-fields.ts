@@ -56,8 +56,10 @@ export function readKnowledgeFilter(
 /** Said beside every filtered answer, so that an absence there is not taken for "none match". */
 export function notSearchedText(notSearched: readonly KnowledgeNotSearched[] | undefined): string {
   if (!notSearched?.length) return '';
-  const catalogs = notSearched.map(
-    ({ catalogId, fields }) => `${catalogId} (no ${fields.join(', ')} to filter by)`,
+  const catalogs = notSearched.map(({ catalogId, fields }) =>
+    fields.length
+      ? `${catalogId} (no ${fields.join(', ')} to filter by)`
+      : `${catalogId} (could not be opened)`,
   );
   return `Not searched: ${catalogs.join('; ')}.`;
 }

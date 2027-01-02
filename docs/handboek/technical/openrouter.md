@@ -50,7 +50,7 @@ Gezel sends at most about 256,000 tokens at a time, even to a model that takes a
 
 - **The limit is on the key, and OpenRouter enforces it.** When it is used up, a task pauses and tells you why. Raise the limit on OpenRouter's page, or pick another model, and continue the task.
 - **Each reply shows what it cost,** including every tool step it took. OpenRouter also charges for a reply you stop partway, and its cost usually appears within about 15 seconds. **Settings → OpenRouter** shows today's and this month's spending, and what is left of the limit.
-- **Night work waits for a limit.** If your key has no spending limit, Gezel doesn't run paid work on it overnight unless you allow that in **Settings → OpenRouter**. The [Night Shift](../conceptual/night-shift.md) also stops while part of the limit is left, so there is some for the next day.
+- **Night work waits for a limit.** If your key has no spending limit, Gezel doesn't run tasks, or write summaries and reviews of your folders, on a paid model overnight unless you allow that in **Settings → OpenRouter**. Short upkeep, such as saving memories from finished conversations, still runs. The [Night Shift](../conceptual/night-shift.md) also stops while part of the limit is left, so there is some for the next day.
 - **On free models, Gezel makes fewer requests of its own.** Work such as saving memories waits until there are several messages to go through at once.
 
 OpenRouter's [activity page](https://openrouter.ai/activity) lists every request with its price.

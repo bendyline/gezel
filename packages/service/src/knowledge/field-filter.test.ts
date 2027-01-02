@@ -8,12 +8,13 @@
  *   notes    no fields: a catalog older than format 0.9
  */
 
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KnowledgeField, KnowledgeFieldFilter } from '@bendyline/gezel';
 import { createInProcessCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/catalog-host';
 import { KnowledgeManager } from '@bendyline/gezel-inference/internal/knowledge/manager';
+import { knowledgeCatalogVersionDir } from '@bendyline/gezel/paths';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type TestManual, buildTestCatalog } from './test-catalog-fixture.js';
 
@@ -300,6 +301,59 @@ describe('counting a field', () => {
     await expect(manager.counts({ field: PRODUCT, topicId: 'joinery' })).rejects.toThrow(
       'one catalog',
     );
+  });
+});
+
+// Nothing said that such a catalog was not searched, so its silence read as
+// "no such article".
+describe('a catalog that cannot be opened', () => {
+  const filter: KnowledgeFieldFilter = [{ field: PRODUCT, in: ['k2'] }];
+  const named = async (extra: Record<string, unknown> = {}) =>
+    (await manager.notSearched(filter, extra)).filter((entry) => entry.catalogId === 'presses');
+
+  it('is named in every filtered answer, and one the person turned off is not', async () => {
+    const ref = manager.registry.find('gezel-tests', 'presses')?.ref;
+    const router = join(
+      knowledgeCatalogVersionDir(
+        join(dir, 'home'),
+        'gezel-tests',
+        'presses',
+        ref?.version ?? '',
+        ref?.contentDigest ?? '',
+      ),
+      'index',
+      'router.db',
+    );
+    await manager.setEnabled('presses', false);
+    expect(await named()).toEqual([]);
+
+    const original = await readFile(router);
+    const broken = Buffer.from(original);
+    broken[broken.length >> 1]! ^= 0xff;
+    await writeFile(router, broken);
+    try {
+      await manager.setEnabled('presses', true);
+      const unopened = [missing('presses')];
+      expect(ids(await search(filter))).not.toContain('press-2');
+      expect(await named()).toEqual(unopened);
+      expect(await named({ catalogs: ['presses'] })).toEqual(unopened);
+      expect(await named({ catalogs: ['kilns'] })).toEqual([]);
+      expect(await named({ projectId: 'kilns-only' })).toEqual([]);
+      const last = <T>(list: T[] | undefined) => list?.at(-1);
+      expect(last((await manager.nearby({ spatial: SPATIAL, filter })).notSearched)).toEqual(
+        unopened[0],
+      );
+      expect(last((await manager.counts({ field: PRODUCT })).notSearched)).toEqual(unopened[0]);
+      const places = await manager.places(
+        { spatial: SPATIAL, limit: 5, filter },
+        Object.keys(CATALOGS),
+      );
+      expect(last(places.notSearched)).toEqual({ catalogId: 'presses', fields: [] });
+    } finally {
+      await writeFile(router, original);
+      await manager.setEnabled('presses', true);
+    }
+    expect(await named()).toEqual([]);
   });
 });
 

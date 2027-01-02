@@ -18,8 +18,10 @@ import {
   beginOpenRouterSignIn,
   canReturnFromBrowser,
   cancelOpenRouterSignIn,
+  finishOpenRouterSignIn,
   openRouterSignInUnderWay,
   useOpenRouterSignIn,
+  useOpenRouterSignInFailure,
 } from '../components/openrouter-sign-in.js';
 import { onRadioKeyDown } from '../primitives/radio-keyboard.js';
 import { ProviderUsagePanel } from './ProviderUsagePanel.js';
@@ -91,6 +93,7 @@ export function OpenRouterSettings({
 }) {
   const [status, setStatus] = useState<OpenRouterStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const signInFailure = useOpenRouterSignInFailure();
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -143,11 +146,12 @@ export function OpenRouterSettings({
       );
     });
 
+  const shownProblem = problem ?? (status?.connected ? null : signInFailure);
   const messages = (
     <>
-      {problem && (
+      {shownProblem && (
         <p className="provider-connection-state" data-tone="danger" role="alert">
-          {problem}
+          {shownProblem}
         </p>
       )}
       {notice && <output className="gz-setting-hint">{notice}</output>}
@@ -411,17 +415,16 @@ function SignIn({
   const [apiKey, setApiKey] = useState('');
 
   // A sign-in outlasts many renders, and its end is reported once.
-  const latest = useRef({ onSignedIn, onProblem });
+  const latest = useRef(onSignedIn);
   useEffect(() => {
-    latest.current = { onSignedIn, onProblem };
-  }, [onSignedIn, onProblem]);
+    latest.current = onSignedIn;
+  }, [onSignedIn]);
   // Not `run`: a key can still be pasted while the browser is open.
   const follow = useCallback((signIn: Promise<OpenRouterStatus>) => {
     signIn.then(
-      (status) => latest.current.onSignedIn(status),
-      (err) => {
-        if (!(err instanceof OAuthCancelledError)) latest.current.onProblem(apiErrorMessage(err));
-      },
+      (status) => latest.current(status),
+      // Kept by `useOpenRouterSignInFailure`, which this screen shows.
+      () => {},
     );
   }, []);
   // The person left this screen during a sign-in and came back to it.
@@ -461,12 +464,7 @@ function SignIn({
                 onSubmit={(event) => {
                   event.preventDefault();
                   void run(async () =>
-                    onSignedIn(
-                      await api.completeOpenRouterSignIn({
-                        signInId: codeStep.signInId,
-                        code: code.trim(),
-                      }),
-                    ),
+                    onSignedIn(await finishOpenRouterSignIn(codeStep.signInId, code.trim())),
                   );
                 }}
               >
@@ -488,6 +486,7 @@ function SignIn({
                   onClick={() => {
                     setCodeStep(null);
                     setCode('');
+                    cancelOpenRouterSignIn();
                     onProblem(null);
                   }}
                 >

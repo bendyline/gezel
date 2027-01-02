@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { NIGHT_SHIFT_QUIET_REASONS } from '../night-shift.js';
 import type { ChatEvent, ChatEventEnvelope } from '../schemas/gezel.js';
 import type { ProjectReminder } from '../schemas/notifications.js';
 import type { NightShiftReviewIntent, Question } from '../schemas/question.js';
@@ -155,7 +156,7 @@ describe('earned notifications', () => {
   });
 
   it('never interrupts anyone about a quiet night', () => {
-    for (const reason of ['asleep', 'on-battery', 'quota-held', 'no-work', 'stopped'] as const) {
+    for (const reason of NIGHT_SHIFT_QUIET_REASONS) {
       const quiet = morningCard(
         { quiet: { reason } },
         'Gezel waited last night because the computer was running on battery.',

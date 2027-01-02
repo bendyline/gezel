@@ -61,7 +61,7 @@ function loopbackRedirect(raw: string): URL {
 }
 
 export interface OpenRouterSignInOptions {
-  account: Pick<OpenRouterAccount, 'saveKey'>;
+  account: Pick<OpenRouterAccount, 'assertAllowed' | 'keepIssuedKey'>;
   baseFetch?: typeof fetch;
   now?: () => number;
 }
@@ -112,9 +112,11 @@ export class OpenRouterSignIn {
         'The answer did not match this sign-in, so Gezel ignored it. Start it again.',
       );
     }
+    // Before the exchange: a key made after this was refused would be orphaned.
+    await this.opts.account.assertAllowed();
     const key = await this.exchange(request.code.trim(), pending.verifier);
     this.pending.delete(request.signInId);
-    await this.opts.account.saveKey(key);
+    await this.opts.account.keepIssuedKey(key);
   }
 
   private async exchange(code: string, verifier: string): Promise<string> {

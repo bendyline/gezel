@@ -83,7 +83,7 @@ import { embedKnowledgeQuery, sharesDaemonEmbedder } from '../memory/embeddings.
 import { ChatModelInstallRegistry } from '../models/install-registry.js';
 import { beginPerfWork } from '../perf/responsiveness.js';
 import { HF_CACHE_DIR_ENV, transformersCacheDir } from '../transformers-cache.js';
-import { findPlaces } from './app-articles.js';
+import { appNotSearched, findPlaces } from './app-articles.js';
 import { answeringCatalogs, countFieldValues, declaredFields } from './catalog-fields.js';
 import type { GlobalSearchResponse, KnowledgeCatalogHost, KnowledgeChunk } from './catalog-host.js';
 import { resolveKnowledgeCatalogSource } from './catalog-source.js';
@@ -1548,7 +1548,14 @@ export class KnowledgeManager {
       documents,
       total: ordered.length,
       ...(next < ordered.length ? { nextCursor: encodeNearbyCursor(snapshot, next) } : {}),
-      ...(body.filter ? { notSearched } : {}),
+      ...(body.filter
+        ? {
+            notSearched: [
+              ...notSearched,
+              ...(await this.unopenedCatalogs({ projectId, catalogs: body.catalogs })),
+            ],
+          }
+        : {}),
     };
   }
 
@@ -1558,14 +1565,56 @@ export class KnowledgeManager {
   }
 
   /**
-   * The catalogs in scope a filter cannot be asked of, for a caller to name
-   * beside the results of `searchUnified`, which leaves them out.
+   * The catalogs in scope a filter cannot be asked of, and those that could not
+   * be opened, for a caller to name beside the results of `searchUnified`,
+   * which leaves them out.
    */
   async notSearched(
     filter: KnowledgeFieldFilter,
     scope: CatalogScope = {},
   ): Promise<KnowledgeNotSearched[]> {
-    return answeringCatalogs(await this.activeCatalogs(scope, true), filter).notSearched;
+    return [
+      ...answeringCatalogs(await this.activeCatalogs(scope, true), filter).notSearched,
+      ...(await this.unopenedCatalogs(scope)),
+    ];
+  }
+
+  /**
+   * The catalogs in scope that should be searched and are not open: one that
+   * failed its checks (which also turns it off), or is still being checked. One
+   * the person turned off is not missed by anybody.
+   */
+  private async unopenedCatalogs({
+    projectId,
+    catalogs,
+  }: CatalogScope): Promise<KnowledgeNotSearched[]> {
+    let entries: KnowledgeRegistryEntry[];
+    try {
+      entries = this.registry.read().catalogs;
+    } catch (err) {
+      log.debug(`no catalog can be named as unopened: ${errorMessage(err)}`);
+      return [];
+    }
+    const unopened = entries.filter(
+      ({ ref, enabled, disabledReason }) =>
+        (enabled || disabledReason !== undefined) &&
+        !this.mountedByKey.has(this.keyFor(ref)) &&
+        (!catalogs || catalogs.includes(ref.catalogId)),
+    );
+    const allowed = new Set(
+      await this.allowedKeys(
+        unopened.map(({ ref }) => this.keyFor(ref)),
+        projectId,
+        true,
+      ),
+    );
+    return unopened
+      .filter(({ ref }) => allowed.has(this.keyFor(ref)))
+      .map(({ ref }) => ({
+        publisherId: ref.publisherId,
+        catalogId: ref.catalogId,
+        fields: [],
+      }));
   }
 
   /** How many documents have each value of a field, over the catalogs in scope. */
@@ -1574,11 +1623,14 @@ export class KnowledgeManager {
     projectId?: string,
   ): Promise<KnowledgeCountsResponse> {
     const { catalogs, ...body } = KnowledgeCountsRequestSchema.parse(request);
-    return countFieldValues(
+    const scope = { projectId, catalogs };
+    const counts = await countFieldValues(
       this.opts.host,
-      await this.activeCatalogs({ projectId, catalogs }, true),
+      await this.activeCatalogs(scope, true),
       body,
     );
+    const unopened = await this.unopenedCatalogs(scope);
+    return { ...counts, notSearched: [...counts.notSearched, ...unopened] };
   }
 
   /**
@@ -1589,7 +1641,14 @@ export class KnowledgeManager {
     query: AppKnowledgePlacesQuery,
     catalogs: readonly string[],
   ): Promise<AppKnowledgePlaces> {
-    return findPlaces(this.opts.host, await this.activeCatalogs({ catalogs }, true), query);
+    const found = await findPlaces(
+      this.opts.host,
+      await this.activeCatalogs({ catalogs }, true),
+      query,
+    );
+    if (!found.notSearched) return found;
+    const unopened = appNotSearched(await this.unopenedCatalogs({ catalogs }));
+    return { ...found, notSearched: [...found.notSearched, ...unopened] };
   }
 
   /**
@@ -1696,16 +1755,24 @@ export class KnowledgeManager {
   }
 
   /** Enabled+mounted catalogs, intersected with the project policy. */
-  private async activeCatalogKeys(projectId?: string, failClosed = false): Promise<string[]> {
-    const mounted = [...this.mountedByKey.values()];
-    if (!projectId || !this.opts.projectPolicy) return mounted.map((m) => m.key);
+  private activeCatalogKeys(projectId?: string, failClosed = false): Promise<string[]> {
+    return this.allowedKeys([...this.mountedByKey.keys()], projectId, failClosed);
+  }
+
+  /** Those of `keys` the project's knowledge policy lets it read. */
+  private async allowedKeys(
+    keys: string[],
+    projectId: string | undefined,
+    failClosed: boolean,
+  ): Promise<string[]> {
+    if (!projectId || !this.opts.projectPolicy) return keys;
     const policy = await this.opts
       .projectPolicy(projectId)
       .catch(() => (failClosed ? { mode: 'off' as const } : null));
-    if (!policy || policy.mode === 'inherit') return mounted.map((m) => m.key);
+    if (!policy || policy.mode === 'inherit') return keys;
     if (policy.mode === 'off') return [];
     const selected = new Set((policy.refs ?? []).map((r) => `${r.publisherId}/${r.catalogId}`));
-    return mounted.filter((m) => selected.has(m.key)).map((m) => m.key);
+    return keys.filter((key) => selected.has(key));
   }
 }
 

@@ -209,7 +209,7 @@ we never quietly merge it into a newer table to make the list look fuller.
 
 **Quality scores are an opinion, not a measurement.** Alongside the pass/fail
 checks we ask a large AI model to rate qualities like clarity, grounding and
-candour, and we publish that as a Quality column. Read it with two caveats.
+candor, and we publish that as a Quality column. Read it with two caveats.
 
 First, it only covers work that got *produced*. A model that gives up early
 is graded on the few pieces it did finish, so a high quality score over a

@@ -164,6 +164,7 @@ describe('night-shift task status', () => {
         listPendingTasks: async () => [task('p1/2', 'Waiting on quota')],
         quotaHeldTaskRefs: () => new Set(['p1/2']),
         waitsForSpendingLimit: (ref: string) => ref === 'p1/2',
+        waitsForKeyPermission: () => false,
       },
       chat: { activeTaskRefs: () => new Set<string>() },
       taskRunner: {
@@ -179,6 +180,7 @@ describe('night-shift task status', () => {
     expect(response.status).toBe(200);
     const { upcoming } = (await response.json()) as NightShiftTasksResponse;
     expect(upcoming[0]).toMatchObject({ quotaHeld: true, needsSpendingLimit: true });
+    expect(upcoming[0]).not.toHaveProperty('needsKeyPermission');
   });
 });
 

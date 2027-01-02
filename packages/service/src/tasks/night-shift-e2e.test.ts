@@ -11,7 +11,11 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { DEFAULT_NIGHT_SHIFT_WINDOW, nightShiftWindowKey } from '@bendyline/gezel';
+import {
+  DEFAULT_NIGHT_SHIFT_WINDOW,
+  type NightShiftStatusResponse,
+  nightShiftWindowKey,
+} from '@bendyline/gezel';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { isGitInstalled, runGit } from '../git/git.js';
@@ -194,5 +198,51 @@ describe('a night in the life', () => {
 
     expect(await snapshot(pictures)).toEqual(before.pictures);
     expect(await snapshot(code)).toEqual(before.code);
+  }, 120_000);
+
+  it('keeps the crew off an OpenAI key until the person allows it in Settings', async () => {
+    const ctx = svc.context;
+    const headers = {
+      Authorization: `Bearer ${ctx.token}`,
+      'Content-Type': 'application/json',
+    };
+    const saveConfig = async (body: unknown) => {
+      const res = await httpFetch(`${baseUrl}/api/config`, {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    };
+    const heldFor = async () => {
+      const res = await httpFetch(`${baseUrl}/api/night-shift/status`, { headers });
+      const { quotaHold } = (await res.json()) as NightShiftStatusResponse;
+      return quotaHold?.reasons.map((r) => `${r.provider}:${r.rule}`);
+    };
+    const oversight = (await findNightShiftOversightTask(ctx.store))!;
+    await saveConfig({ provider: 'openai' });
+    await ctx.tasks.setStatus('default', oversight.num, 'active');
+
+    // Said at noon, while there is still time to allow it before tonight.
+    clock = at(1, 12);
+    await ctx.nightShift.tick();
+    expect(await heldFor()).toEqual(['openai:needs-permission']);
+
+    clock = at(1, 23);
+    await ctx.nightShift.tick();
+    await until(() => !ctx.indexEnrichment.isNightWorkRunning());
+    await ctx.taskRunner.tick();
+    expect(ctx.taskRunner.waitingStates().find((w) => w.ref === oversight.ref)).toMatchObject({
+      reason: 'night-quota',
+      needsKeyPermission: true,
+    });
+    expect(ctx.taskRunner.workSnapshot().dispatchedTaskRefs).toEqual([]);
+
+    await saveConfig({ nightShift: { allowApiKeys: true } });
+    expect(await heldFor()).toBeUndefined();
+    await until(async () => {
+      await ctx.taskRunner.tick();
+      return !ctx.taskRunner.waitingStates().some((w) => w.needsKeyPermission);
+    });
   }, 120_000);
 });

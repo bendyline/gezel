@@ -20,6 +20,7 @@ import {
   plainRoleTitle,
   planDisplayName,
   rewritePromptDraftFileRefs,
+  unlinkFileNames,
 } from '@bendyline/gezel';
 import { streamChatEvents } from '@bendyline/gezel-client';
 import {
@@ -1450,7 +1451,7 @@ export function ChatComposer({
     if (attachedLaunch && !taskLaunch.readiness.ready) return;
     const draftSnapshot = beginDraftSubmission({ allowEmpty: attachedLaunch !== null });
     if (!draftSnapshot) return;
-    const userText = draftSnapshot.source.trim();
+    const userText = unlinkFileNames(draftSnapshot.source.trim());
     setError(null);
     // Whether the person asked for a new thread, read before this send files
     // its draft. A draft filed with no session yet also reads as a fresh
@@ -1870,7 +1871,7 @@ export function ChatComposer({
     if (!runtimeCapabilities().queuedChat || !gezelId || !sid || engagementOff) return;
     const draftSnapshot = beginDraftSubmission();
     if (!draftSnapshot) return;
-    const userText = draftSnapshot.source.trim();
+    const userText = unlinkFileNames(draftSnapshot.source.trim());
     setError(null);
     await connectorStripRef.current?.beforeSend(userText);
     let sentDraftId: string | undefined;
@@ -1915,7 +1916,7 @@ export function ChatComposer({
     if (!runtimeCapabilities().queuedChat || !gezelId || !sid || engagementOff) return;
     const draftSnapshot = beginDraftSubmission();
     if (!draftSnapshot) return;
-    const userText = draftSnapshot.source.trim();
+    const userText = unlinkFileNames(draftSnapshot.source.trim());
     setError(null);
     await connectorStripRef.current?.beforeSend(userText);
     setServerInflight(true);

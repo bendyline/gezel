@@ -713,7 +713,7 @@ export function NewTaskDialog({
         {
           id: 'for-you',
           title: 'For you',
-          tagline: 'From what you said you use gezel for',
+          tagline: 'From what you said you use Gezel for',
           books: forYouBooks,
         },
       ];

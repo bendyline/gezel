@@ -188,6 +188,19 @@ export class OpenRouterAccount {
     await this.opts.onKeyChange?.();
   }
 
+  /**
+   * Keep a key OpenRouter has just issued. Its sign-in code is spent and
+   * OpenRouter shows a key only once, so it is stored before anything that can
+   * fail: checking it first lost the key to a dropped connection and left it
+   * live on the person's account. A check that fails shows in `status` beside
+   * the saved key.
+   */
+  async keepIssuedKey(apiKey: string): Promise<void> {
+    await this.opts.secrets.set(OPENROUTER_KEY, apiKey);
+    await this.read(apiKey, true);
+    await this.opts.onKeyChange?.();
+  }
+
   async removeKey(): Promise<void> {
     await this.opts.secrets.delete(OPENROUTER_KEY);
     this.reading = null;

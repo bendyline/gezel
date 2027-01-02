@@ -1,5 +1,6 @@
 import type { OpenRouterStatus } from '@bendyline/gezel';
 import { useSyncExternalStore } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { OAuthCancelledError } from './connector-link.js';
 
@@ -95,27 +96,64 @@ interface Running {
  * looked elsewhere would leave OpenRouter's open page with nowhere to return.
  */
 let running: Running | null = null;
+/**
+ * Why the last sign-in failed, until another begins or a key is saved. The
+ * browser takes minutes, so the person is often on another screen by then, and
+ * a failure told only to the Settings page was never seen.
+ */
+let failure: string | null = null;
 const watchers = new Set<() => void>();
 const changed = () => {
   for (const watcher of watchers) watcher();
+};
+const failed = (err: unknown) => {
+  if (!(err instanceof OAuthCancelledError)) failure = apiErrorMessage(err);
 };
 
 /** Start signing in, or join the sign-in already under way. */
 export function beginOpenRouterSignIn(): Promise<OpenRouterStatus> {
   if (running) return running.done;
   const controller = new AbortController();
+  const ended = (err?: unknown) => {
+    if (running?.controller !== controller) return;
+    running = null;
+    if (err !== undefined) failed(err);
+    changed();
+  };
   const done = signInWithOpenRouter(controller.signal, (attempt) => {
     if (running?.controller !== controller) return;
     running = { ...running, attempt };
     changed();
-  }).finally(() => {
-    if (running?.controller !== controller) return;
-    running = null;
-    changed();
-  });
+  }).then(
+    (status) => {
+      ended();
+      return status;
+    },
+    (err) => {
+      ended(err);
+      throw err;
+    },
+  );
+  failure = null;
   running = { attempt: {}, controller, done };
   changed();
   return done;
+}
+
+/** Finish with the code the person pasted, where nothing can listen for it. */
+export async function finishOpenRouterSignIn(
+  signInId: string,
+  code: string,
+): Promise<OpenRouterStatus> {
+  failure = null;
+  changed();
+  try {
+    return await api.completeOpenRouterSignIn({ signInId, code });
+  } catch (err) {
+    failed(err);
+    changed();
+    throw err;
+  }
 }
 
 /** The sign-in under way, for a screen opened after it began. */
@@ -125,16 +163,21 @@ export const openRouterSignInUnderWay = (): Promise<OpenRouterStatus> | undefine
 export function cancelOpenRouterSignIn(): void {
   const ending = running;
   running = null;
+  failure = null;
   ending?.controller.abort();
   changed();
 }
 
+const watch = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+};
+
 export function useOpenRouterSignIn(): SignInAttempt | null {
-  return useSyncExternalStore(
-    (watcher) => {
-      watchers.add(watcher);
-      return () => watchers.delete(watcher);
-    },
-    () => running?.attempt ?? null,
-  );
+  return useSyncExternalStore(watch, () => running?.attempt ?? null);
+}
+
+/** Why the last sign-in failed, whichever screen was open when it did. */
+export function useOpenRouterSignInFailure(): string | null {
+  return useSyncExternalStore(watch, () => failure);
 }

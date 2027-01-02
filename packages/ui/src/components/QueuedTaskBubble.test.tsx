@@ -67,6 +67,17 @@ describe('QueuedTaskBubble', () => {
     expect(screen.getByText(/Night Shift/)).toBeInTheDocument();
   });
 
+  it('sends the person to the switch when night work waits for their OK', () => {
+    render(
+      <QueuedTaskBubble
+        task={TASK}
+        wait={waitState({ reason: 'night-quota', needsKeyPermission: true })}
+        gezel={KORAY}
+      />,
+    );
+    expect(screen.getByText(/Allow it in Settings → Night Shift/)).toBeInTheDocument();
+  });
+
   it('reads as on hold when the user turned engagement off', () => {
     render(
       <QueuedTaskBubble task={TASK} wait={waitState({ reason: 'engagement-off' })} gezel={KORAY} />,

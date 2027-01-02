@@ -1278,6 +1278,12 @@ export const TaskWaitStateSchema = z.object({
    * person's OpenRouter key, which only they can set.
    */
   needsSpendingLimit: z.boolean().optional(),
+  /**
+   * With `'night-quota'`: what it waits for is the person letting night work
+   * use their OpenAI or Anthropic API key. Known by day too, so they hear it
+   * before the night the work was meant for.
+   */
+  needsKeyPermission: z.boolean().optional(),
 });
 export type TaskWaitState = z.infer<typeof TaskWaitStateSchema>;
 

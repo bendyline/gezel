@@ -2041,7 +2041,7 @@ jobs:
             | --- | --- |
             | Windows with an Intel or AMD processor | `Gezel-${{ needs.release-preflight.outputs.version }}-windows-x64.exe` |
             | Windows on ARM, such as Snapdragon X or NVIDIA RTX Spark | `Gezel-${{ needs.release-preflight.outputs.version }}-windows-arm64.exe` |
-            | Mac with Apple silicon | `Gezel-${{ needs.release-preflight.outputs.version }}-mac-arm64.pkg` |
+            | Mac with Apple silicon, macOS 15 or newer | `Gezel-${{ needs.release-preflight.outputs.version }}-mac-arm64.pkg` |
             | Ubuntu or Debian | `Gezel-${{ needs.release-preflight.outputs.version }}-linux-amd64.deb`, or `-linux-arm64.deb` on ARM |
             | Fedora and other RPM-based Linux | `Gezel-${{ needs.release-preflight.outputs.version }}-linux-x86_64.rpm`, or `-linux-aarch64.rpm` on ARM |
 

@@ -82,7 +82,30 @@ export interface EnrichDeps {
    * review prompt. Absent when the project has none.
    */
   priorVerdicts?: (file: FileRecord) => readonly PriorVerdict[];
+  /**
+   * Every model this pass could use is held for the night. Callers leave the
+   * files alone: summarizing them through these deps would mark them done
+   * without a summary.
+   */
+  held?: true;
+  /**
+   * Whether the model these deps use has come to be held since they were
+   * built. Asked between batches, so a sweep stops when the night reaches the
+   * part of a limit kept for the person. Absent outside the night shift.
+   */
+  spendHeld?: () => Promise<boolean>;
 }
+
+export interface EnrichTarget {
+  providerName: ProviderName;
+  model: string;
+}
+
+/**
+ * The Night Shift's verdict on spending with a target unattended: null allows
+ * it. Backed by `NightShiftQuotaGate`, the gate night tasks wait on.
+ */
+export type NightSpendHold = (target: EnrichTarget) => Promise<object | null>;
 
 /**
  * One LLM completion plus the identity that actually produced it. Hand-built
@@ -240,7 +263,7 @@ export interface EnrichTargetOptions {
 export async function resolveEnrichTarget(
   store: Store,
   opts: EnrichTargetOptions = {},
-): Promise<{ providerName: ProviderName; model: string } | null> {
+): Promise<EnrichTarget | null> {
   const cfg = await store.readConfig().catch(() => null);
   let providerName: ProviderName | undefined;
   let model: string | undefined;
@@ -282,13 +305,30 @@ export async function resolveEnrichTarget(
 }
 
 /**
+ * The target a pass may use now. A night sweep spends with nobody watching,
+ * the same as a night task, so a target the Night Shift holds gives way to the
+ * one indexing uses by day, and when that is held too the pass waits.
+ */
+async function resolveSpendableTarget(
+  store: Store,
+  opts: EnrichTargetOptions & { nightSpendHold?: NightSpendHold },
+): Promise<{ target: EnrichTarget | null; held: boolean }> {
+  const { nightSpendHold, ...targetOpts } = opts;
+  const target = await resolveEnrichTarget(store, targetOpts);
+  if (!target || !opts.nightShift || !nightSpendHold) return { target, held: false };
+  if (!(await nightSpendHold(target))) return { target, held: false };
+  const day = await resolveEnrichTarget(store, { ...targetOpts, nightShift: false });
+  const sameTarget = day?.providerName === target.providerName && day.model === target.model;
+  if (day && !sameTarget && !(await nightSpendHold(day))) return { target: day, held: false };
+  return { target: null, held: true };
+}
+
+/**
  * The first configured local engine — the blocked-content fallback target
  * when a cloud enricher refuses a file on policy grounds. Same resolution as
  * resolveEnrichTarget's local-first branch, install default first.
  */
-async function resolveLocalFallbackTarget(
-  store: Store,
-): Promise<{ providerName: ProviderName; model: string } | null> {
+async function resolveLocalFallbackTarget(store: Store): Promise<EnrichTarget | null> {
   const cfg = await store.readConfig().catch(() => null);
   for (const name of enrichLocalProviderOrder(cfg?.provider)) {
     const model = cfg?.defaultModel?.[name];
@@ -324,7 +364,8 @@ function isAbortError(err: unknown): err is Error {
  * Night Shift an enabled provider/model override wins; then a Boekwachter
  * frontmatter pin (provider + model, cloud allowed — see
  * `resolveEnrichTarget`); otherwise the first configured local provider's
- * default model.
+ * default model. With `nightSpendHold`, a target the Night Shift may not spend
+ * on is passed over (see `resolveSpendableTarget`).
  *
  * `GEZEL_ENRICH_MODEL` (with optional `GEZEL_ENRICH_PROVIDER`) decouples the
  * enricher from the chat default: enrichment is a bulk background chore where
@@ -339,6 +380,8 @@ export async function buildEnrichDeps(
   chat: ChatManager,
   opts: {
     nightShift?: boolean;
+    /** Consulted only with `nightShift`; absent = never hold. */
+    nightSpendHold?: NightSpendHold;
     /**
      * Mark the enrichment one-shots as ambient housekeeping — held by
      * local-engine admission control until the user has been quiet.
@@ -364,7 +407,12 @@ export async function buildEnrichDeps(
   const { embedBatch } = await import('@bendyline/gezel-inference/internal/memory/embeddings');
   const embed = (texts: string[]) => embedBatch(texts);
 
-  const target = await resolveEnrichTarget(store, opts);
+  const { target, held } = await resolveSpendableTarget(store, opts);
+  const actor: IndexProvenance = {
+    ...(opts.boekwachter ? { gezelId: opts.boekwachter.id, gezelName: opts.boekwachter.name } : {}),
+    appVersion: GEZEL_VERSION,
+  };
+  if (held) return { summarize: async () => '', embed, held: true, provenance: actor };
   if (!target) {
     // No local LLM configured — embeddings only (still makes code searchable).
     return { summarize: async () => '', embed };
@@ -372,8 +420,7 @@ export async function buildEnrichDeps(
   const { providerName, model } = target;
   const provenanceFor = (actualProvider: ProviderName): IndexProvenance => ({
     provider: actualProvider,
-    ...(opts.boekwachter ? { gezelId: opts.boekwachter.id, gezelName: opts.boekwachter.name } : {}),
-    appVersion: GEZEL_VERSION,
+    ...actor,
   });
   const provenance = provenanceFor(providerName);
   // Give both local and cloud/CLI targets room to finish. Local engines can
@@ -387,7 +434,7 @@ export async function buildEnrichDeps(
   // ranges from a 2.6B local model to a 284B MoE.
   const cfg = await store.readConfig().catch(() => null);
   const throughputCache = new Map<string, ReturnType<typeof resolveEnrichThroughput>>();
-  const throughputFor = (target: { providerName: ProviderName; model: string }) => {
+  const throughputFor = (target: EnrichTarget) => {
     const key = `${target.providerName}:${target.model}`;
     let hit = throughputCache.get(key);
     if (!hit) {
@@ -401,11 +448,7 @@ export async function buildEnrichDeps(
     ? { gezelId: opts.boekwachter.id, useGezelPersona: true, actorLabel: opts.boekwachter.name }
     : { actorLabel: 'Librarian' };
   const oneShot =
-    (
-      target: { providerName: ProviderName; model: string },
-      budget: EnrichBudget,
-      jobLabel: string,
-    ) =>
+    (target: EnrichTarget, budget: EnrichBudget, jobLabel: string) =>
     async (prompt: string, activity?: string): Promise<EnrichCompletion> => {
       const queue = new QueueWatch();
       try {
@@ -520,7 +563,20 @@ export async function buildEnrichDeps(
     typeof chat.oneShotQueueWidth === 'function'
       ? () => chat.oneShotQueueWidth(providerName)
       : undefined;
-  return { summarize, embed, model, review, provenance, ...(oneShotWidth ? { oneShotWidth } : {}) };
+  const { nightSpendHold } = opts;
+  const spendHeld =
+    opts.nightShift && nightSpendHold
+      ? async () => (await nightSpendHold(target)) !== null
+      : undefined;
+  return {
+    summarize,
+    embed,
+    model,
+    review,
+    provenance,
+    ...(oneShotWidth ? { oneShotWidth } : {}),
+    ...(spendHeld ? { spendHeld } : {}),
+  };
 }
 
 /**

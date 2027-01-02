@@ -135,6 +135,18 @@ describe('list_tasks for a worker', () => {
     expect(warned).toEqual([expect.stringContaining('/api/config')]);
   });
 
+  it.each([false, true])(
+    'refuses a gezel that would let night work spend on an API key (coordinator: %s)',
+    async (team) => {
+      const res = await stack(team).request('/api/config', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ nightShift: { allowApiKeys: true } }),
+      });
+      expect(res.status).toBe(403);
+    },
+  );
+
   it('the own-project listing the tool falls back to is open to a worker', async () => {
     const app = stack(false);
     expect((await app.request(`/api/projects/${PROJECT}/tasks?status=active`)).status).toBe(200);

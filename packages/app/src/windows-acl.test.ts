@@ -81,7 +81,8 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        `$v = (Get-Item -LiteralPath '${helper}').VersionInfo; "$($v.FileVersion)|$($v.ProductVersion)|$($v.ProductName)|$($v.CompanyName)|$($v.LegalCopyright)"`,
+        // Windows PowerShell otherwise writes the console code page, which has no ©.
+        `[Console]::OutputEncoding = [Text.Encoding]::UTF8; $v = (Get-Item -LiteralPath '${helper}').VersionInfo; "$($v.FileVersion)|$($v.ProductVersion)|$($v.ProductName)|$($v.CompanyName)|$($v.LegalCopyright)"`,
       ],
       { encoding: 'utf8', timeout: 60_000, windowsHide: true },
     );
@@ -93,7 +94,7 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
     expect(productVersion).toBe(appVersion);
     expect(product).toBe('Gezel');
     expect(company).toBe('Bendyline LLC');
-    expect(copyright).toMatch(/^Copyright .+ Bendyline LLC$/);
+    expect(copyright).toBe(`Copyright © ${new Date().getFullYear()} Bendyline LLC`);
   });
 
   describe('command line', () => {

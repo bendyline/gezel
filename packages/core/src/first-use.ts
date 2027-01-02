@@ -16,9 +16,10 @@
 export const FIRST_USE_INDEXING_GRACE_MS = 30 * 60_000;
 
 /**
- * A night that produced nothing is not reported until the install is this
- * old. On day one, "your crew couldn't work last night" describes a night
- * before the crew existed. The one grace that also reaches an established
+ * A night that produced nothing for the person is not reported until the
+ * install is this old. On day one, "your crew couldn't work last night"
+ * describes a night before the crew existed, and a night that only indexed
+ * files and wrote the Meester's own review is news about the app. The one grace that also reaches an established
  * install: the morning card measures it from the first night the install
  * recorded, so an upgrade does not open on a run of quiet-night cards.
  */

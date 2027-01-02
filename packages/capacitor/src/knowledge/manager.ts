@@ -416,12 +416,22 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   const searchable = (named?: readonly string[]) =>
     [...mounted.values()].filter((info) => !named || named.includes(info.id));
 
+  /** The catalogs a query should have read and could not open. */
+  const unopened = (named?: readonly string[]) =>
+    [...mountErrors.keys()]
+      .filter((id) => enabled(id) && (!named || named.includes(id)))
+      .map((catalogId) => ({ catalogId, fields: [] }));
+
   /** What an answer to a filter says of the catalogs it could not be asked of. */
-  const leftOut = (
-    catalogs: readonly UnifiedSearchCatalog[],
-    filter: KnowledgeFieldFilter | undefined,
-  ) =>
-    filter ? { notSearched: appNotSearched(answeringCatalogs(catalogs, filter).notSearched) } : {};
+  const leftOut = (filter: KnowledgeFieldFilter | undefined, named?: readonly string[]) =>
+    filter
+      ? {
+          notSearched: [
+            ...appNotSearched(answeringCatalogs(searchable(named), filter).notSearched),
+            ...unopened(named),
+          ],
+        }
+      : {};
 
   /** The daemon's catalog search over this device's catalogs. */
   const search = (
@@ -463,7 +473,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     await sync();
     opts.signal?.throwIfAborted();
     const catalogs = searchable(query.catalogs);
-    const notSearched = leftOut(catalogs, query.filter);
+    const notSearched = leftOut(query.filter, query.catalogs);
     if (!catalogs.length) return { articles: [], ...notSearched };
     const hits = await search(catalogs, query.query, articleSearchOptions(query));
     opts.signal?.throwIfAborted();
@@ -513,7 +523,8 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   ): ReturnType<KnowledgeClient['places']> {
     await sync();
     opts.signal?.throwIfAborted();
-    return findPlaces(host, searchable(query.catalogs), query);
+    const found = await findPlaces(host, searchable(query.catalogs), query);
+    return { ...found, ...leftOut(query.filter, query.catalogs) };
   }
 
   async function fields(
@@ -531,7 +542,8 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   ): ReturnType<KnowledgeClient['counts']> {
     await sync();
     opts.signal?.throwIfAborted();
-    return appCounts(await countFieldValues(host, searchable(catalogs), query));
+    const counts = appCounts(await countFieldValues(host, searchable(catalogs), query));
+    return { ...counts, notSearched: [...counts.notSearched, ...unopened(catalogs)] };
   }
 
   async function retrieve(
@@ -544,7 +556,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     await sync();
     opts.signal?.throwIfAborted();
     const catalogs = searchable(query.catalogs);
-    const notSearched = leftOut(catalogs, query.filter);
+    const notSearched = leftOut(query.filter, query.catalogs);
     if (catalogs.length === 0 && !candidates.length)
       return { reranked: true, passages: [], ...notSearched };
     if (query.rerank === 'required')

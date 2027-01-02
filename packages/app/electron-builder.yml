@@ -1,6 +1,9 @@
 appId: com.bendyline.gezel
 productName: Gezel
-copyright: Copyright © 2026 Bendyline LLC
+# No `copyright` line on purpose: electron-builder then writes the year of the
+# build and the author in package.json. A year written here goes stale every
+# January (v1.27002.121 was built in 2027 and said 2026).
+# scripts/build-installer-security.cjs writes the same line.
 
 # Override the default artifact-name template (which uses the package
 # name verbatim). Our package.json name is `@bendyline/gezel-app` —

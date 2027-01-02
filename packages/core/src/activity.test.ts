@@ -93,6 +93,21 @@ describe('Activity reflects execution rather than task lifecycle', () => {
     });
     expect(result.items[0]?.detail).toContain('Settings → OpenRouter');
   });
+  it('says whose OK is missing when night work waits to use an API key', () => {
+    const result = resolve({
+      waiting: [
+        {
+          ref: 'shop/1',
+          gezelId: 'maya',
+          reason: 'night-quota',
+          since: at,
+          needsKeyPermission: true,
+        },
+      ],
+    });
+    expect(result.items[0]?.detail).toContain('Settings → Night Shift');
+    expect(result.items[0]?.detail).not.toContain('quota');
+  });
   it('counts a task, its handoff, live turn and provider slot once', () => {
     const queue = queues();
     queue.providers.openai = {

@@ -33,14 +33,16 @@ import { buildNightShiftTally, nightShiftTallyPeriod } from './night-tally.js';
 const log = createLogger('service');
 
 /**
- * Quiet nights the person can do something about: plug the computer in, or
- * loosen the cloud plan's quota reserve. The others are ordinary (the
+ * Quiet nights the person can do something about: plug the computer in,
+ * loosen the cloud plan's quota reserve, or let night work use their API key.
+ * The others are ordinary (the
  * computer slept, gezel wasn't running, the person stopped the shift, nothing
  * was owed), and a card about them every morning was noise.
  */
 const ACTIONABLE_QUIET_REASONS: ReadonlySet<NightShiftQuietReason> = new Set([
   'on-battery',
   'quota-held',
+  'api-key-held',
 ]);
 
 export interface NightShiftReviewCardDeps {
@@ -69,6 +71,8 @@ interface RecordedNight {
   windowKey: string;
   at: string;
   ran: boolean;
+  /** Work waited for permission to use an API key, whether or not the shift ran. */
+  keyPermissionHeld: boolean;
 }
 
 /**
@@ -78,6 +82,8 @@ interface RecordedNight {
  * is recorded for the weekly recap. A morning card is posted only when the
  * night made something, or when it sat idle for a reason the person can fix
  * and has not been told about yet; a new card retires the ones it repeats.
+ * During a new install's first days, only work on the person's own things
+ * counts as something.
  */
 export async function postNightShiftReviewCard(
   deps: NightShiftReviewCardDeps,
@@ -128,12 +134,19 @@ export async function postNightShiftReviewCard(
   const made = await whatTheNightMade(deps, review);
   const worked =
     review.tasksCompleted.length > 0 || made.reports > 0 || made.proposals > 0 || swept;
+  // In the first days the review and the index are the app getting to know the
+  // place, and a person who has yet to meet the night shift asked for neither.
+  const worthACard = isWithinFirstUse(config.firstUseAt, settledAt.getTime(), QUIET_NIGHT_GRACE_MS)
+    ? review.tasksCompleted.length > 0 || made.reports > made.reviews || made.proposals > 0
+    : worked;
   const listsAnything =
     review.tasksCompleted.length > 0 ||
     review.reports.length > 0 ||
     review.diffpacks.length > 0 ||
     swept;
-  const reason = outcome.reason ?? 'no-work';
+  // Indexing on this computer turns the shift on by itself, so a night can
+  // have run and still have left the person's work waiting for their OK.
+  const reason = outcome.reason ?? (outcome.keyPermissionHeld ? 'api-key-held' : 'no-work');
   // The quiet sentence is the whole card, so a card with anything to list (a
   // proposal still waiting, say) never carries one.
   const quiet =
@@ -142,7 +155,7 @@ export async function postNightShiftReviewCard(
       ? { reason }
       : undefined;
 
-  if (worked || quiet) {
+  if (worthACard || quiet) {
     const weeklyRecap = await writeWeeklyRecap({ store, history }, settledAt).catch(
       (err: unknown) => {
         log.warn(`[night-shift] weekly recap failed: ${String(err)}`);
@@ -200,7 +213,7 @@ export async function postNightShiftReviewCard(
     chatEvents.publishProjectEvent('default', { type: 'question_asked', question: card });
     await retireEarlierCards(deps, cards, { quiet: quiet !== undefined });
   } else {
-    log.debug(`[night-shift] ${windowKey}: nothing new overnight (${reason}); no card`);
+    log.debug(`[night-shift] ${windowKey}: nothing to tell the person (${reason}); no card`);
   }
 
   // A new home's first boot settles the night before it existed; that night
@@ -219,6 +232,7 @@ export async function postNightShiftReviewCard(
         windowKey,
         ran: outcome.ran,
         ...(outcome.reason ? { reason: outcome.reason } : {}),
+        ...(outcome.keyPermissionHeld ? { keyPermissionHeld: true } : {}),
         ...(outcome.startedAt ? { startedAt: outcome.startedAt } : {}),
         ...(outcome.endedAt ? { endedAt: outcome.endedAt } : {}),
         // What this night made, so the weekly recap counts a proposal
@@ -270,12 +284,18 @@ async function countNewIssues(
 async function whatTheNightMade(
   deps: Pick<NightShiftReviewCardDeps, 'store' | 'diffpacks'>,
   review: NightShiftReviewResponse,
-): Promise<{ reports: number; proposals: number }> {
+): Promise<{ reports: number; reviews: number; proposals: number }> {
   let reports = review.reports.length;
-  // The review of no projects writes a note saying so; that is not a report.
+  // The Meester's nightly review: at most one of `reports`.
+  let reviews = 0;
   if (review.reports.some((r) => isNightShiftOversightReport(r.projectId, r.path))) {
+    reviews = 1;
+    // The review of no projects writes a note saying so; that is not a report.
     const projects = await deps.store.listProjects().catch(() => null);
-    if (projects && nightShiftReviewScope(projects).length === 0) reports--;
+    if (projects && nightShiftReviewScope(projects).length === 0) {
+      reports--;
+      reviews = 0;
+    }
   }
   let proposals = 0;
   if (review.diffpacks.length > 0) {
@@ -290,7 +310,7 @@ async function whatTheNightMade(
       }
     }
   }
-  return { reports, proposals };
+  return { reports, reviews, proposals };
 }
 
 /**
@@ -334,6 +354,16 @@ async function quietNightWorthACard(
     (best, q) => (!best || q.intent.windowKey > best.intent.windowKey ? q : best),
     null,
   );
+  if (reason === 'api-key-held') {
+    // Nights go on running around this hold, so only one that had nothing
+    // waiting shows the person dealt with it and would want to hear again.
+    const toldAt = cards.reduce(
+      (at, q) =>
+        q.intent.quiet?.reason === reason && q.intent.windowKey > at ? q.intent.windowKey : at,
+      '',
+    );
+    return !toldAt || nights.some((n) => n.windowKey > toldAt && n.ran && !n.keyPermissionHeld);
+  }
   if (latest?.intent.quiet?.reason === reason) {
     const toldAt = latest.intent.windowKey;
     if (!nights.some((n) => n.windowKey > toldAt && n.ran)) return false;
@@ -349,9 +379,16 @@ async function recordedNights(
     .catch(() => []);
   const nights: RecordedNight[] = [];
   for (const event of events) {
-    const details = event.details as { windowKey?: unknown; ran?: unknown } | undefined;
+    const details = event.details as
+      | { windowKey?: unknown; ran?: unknown; keyPermissionHeld?: unknown }
+      | undefined;
     if (typeof details?.windowKey !== 'string') continue;
-    nights.push({ windowKey: details.windowKey, at: event.at, ran: details.ran === true });
+    nights.push({
+      windowKey: details.windowKey,
+      at: event.at,
+      ran: details.ran === true,
+      keyPermissionHeld: details.keyPermissionHeld === true,
+    });
   }
   return nights;
 }

@@ -26,6 +26,24 @@ export function searchRows(rows: readonly SearchableRow[], query: string): Searc
 }
 
 /**
+ * Whether the typed text should be offered as the answer itself. Besides when
+ * nothing matches, that is when it reads as an ID no row has: an ID is often
+ * the start of a longer one, so a match says nothing about what was meant
+ * (`anthropic/claude-sonnet-5` beside a listed `anthropic/claude-sonnet-5.5`).
+ * A plain word, such as "claude", is a search.
+ */
+export function offersTypedText(
+  rows: readonly SearchableRow[],
+  matches: readonly SearchableRow[],
+  typed: string,
+): boolean {
+  if (!typed) return false;
+  if (matches.length === 0) return true;
+  const wanted = typed.toLowerCase();
+  return /^(?=.*[\d/:._-])\S+$/.test(wanted) && !rows.some((r) => r.value.toLowerCase() === wanted);
+}
+
+/**
  * A dropdown with a search box, for lists too long to scan. The search box
  * keeps focus while the arrow keys move through the rows below it.
  */
@@ -48,7 +66,7 @@ export function SearchablePicker({
   /** The closed control's text when `value` is not in the list. */
   placeholder: string;
   searchPlaceholder: string;
-  /** Offers what was typed as the answer when nothing matches it. */
+  /** Takes what was typed as the answer; see `offersTypedText`. */
   onUseTyped?: (text: string) => void;
   typedLabel?: (text: string) => string;
   /** One line under the list, for what the facts mean. */
@@ -63,7 +81,7 @@ export function SearchablePicker({
   const matches = useMemo(() => (open ? searchRows(rows, query) : []), [open, rows, query]);
   const chosen = rows.find((row) => row.value === value);
   const typed = query.trim();
-  const offersTyped = matches.length === 0 && typed !== '' && onUseTyped !== undefined;
+  const offersTyped = onUseTyped !== undefined && offersTypedText(rows, matches, typed);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `active` picks which row the ref points at.
   useEffect(() => {

@@ -1476,7 +1476,11 @@ function NightShiftTaskRow({
   active?: boolean;
 }) {
   const base = task.stepName ? `${task.projectName} · ${task.stepName}` : task.projectName;
-  const wait = task.needsSpendingLimit ? 'waiting for a spending limit' : 'waiting for quota';
+  const wait = task.needsKeyPermission
+    ? 'waiting for your OK'
+    : task.needsSpendingLimit
+      ? 'waiting for a spending limit'
+      : 'waiting for quota';
   const meta = task.quotaHeld ? `${base} · ${wait}` : base;
   const report = task.latestReport;
   return (
@@ -1719,6 +1723,12 @@ function quotaHoldLine(hold: NonNullable<NightShiftStatusResponse['quotaHold']>)
   const reason = hold.reasons[0];
   if (reason?.rule === 'no-limit') {
     return `Holding ${tasks} until your OpenRouter key has a spending limit. Set one, or allow night work without it, in Settings → OpenRouter.`;
+  }
+  if (reason?.rule === 'needs-permission') {
+    const keys = hold.reasons
+      .filter((r) => r.rule === 'needs-permission')
+      .map((r) => (r.provider === 'anthropic' ? 'Anthropic' : 'OpenAI'));
+    return `Holding ${tasks} until you let night work use your ${keys.join(' and ')} API key${keys.length === 1 ? '' : 's'}, in Settings → Night Shift.`;
   }
   const head = `Holding ${tasks} to protect your quota`;
   if (!reason) return `${head}.`;

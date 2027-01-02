@@ -21,7 +21,7 @@ import type { SystemIdleState } from '../system/idle-state.js';
 import type { AiShadowProducers } from './ai-shadow.js';
 import type { ContentIndex } from './content-index.js';
 import { EnrichTimeoutBreaker } from './enrich-breaker.js';
-import { type EnrichDeps, buildEnrichDeps } from './enrich.js';
+import { type EnrichDeps, type NightSpendHold, buildEnrichDeps } from './enrich.js';
 import { type ResolvedRubric, resolveRubrics } from './rubrics.js';
 import { summarizeWebPages } from './web-page-summaries.js';
 
@@ -38,6 +38,9 @@ import { summarizeWebPages } from './web-page-summaries.js';
  */
 
 const log = createLogger('enrich');
+
+const NIGHT_HELD =
+  'summaries and reviews wait — the service they would use tonight is held for its quota, its spending limit or your permission';
 
 const STARTUP_DELAY_MS = 20_000;
 const TICK_INTERVAL_MS = 120_000;
@@ -93,6 +96,13 @@ export interface IndexEnrichmentManagerOptions {
    * Defaults to always-off.
    */
   isNightShiftActive?: () => boolean;
+  /**
+   * Whether tonight's sweep must leave a model alone: its service is down to
+   * the quota or spending limit kept for the person, has no limit at all, or
+   * bills an API key the person has not let night work use.
+   * Defaults to never.
+   */
+  nightSpendHold?: NightSpendHold;
   /**
    * The indexing job's pause switch — wired to the system "nachtwacht" task's
    * status so pausing that task in the Tasks UI genuinely stops this loop.
@@ -204,6 +214,7 @@ export class IndexEnrichmentManager {
   private readonly contentIndex: ContentIndex;
   private readonly idle: SystemIdleState;
   private readonly isNightShiftActive: () => boolean;
+  private readonly nightSpendHold: NightSpendHold | undefined;
   private readonly isPaused: () => Promise<boolean> | boolean;
   private readonly isBackgroundHeld: () => Promise<boolean> | boolean;
   private readonly events: Pick<ChatEventBus, 'publishGlobalEvent'> | undefined;
@@ -268,6 +279,7 @@ export class IndexEnrichmentManager {
     this.contentIndex = opts.contentIndex;
     this.idle = opts.idle;
     this.isNightShiftActive = opts.isNightShiftActive ?? (() => false);
+    this.nightSpendHold = opts.nightSpendHold;
     this.isPaused = opts.isPaused ?? (() => false);
     this.isBackgroundHeld = opts.isBackgroundHeld ?? (() => false);
     this.events = opts.events;
@@ -867,6 +879,7 @@ export class IndexEnrichmentManager {
       const buildDeps = (nightShift: boolean) =>
         buildEnrichDeps(this.store, this.chat, {
           nightShift,
+          ...(this.nightSpendHold ? { nightSpendHold: this.nightSpendHold } : {}),
           // Full-bore competes like interactive work; background stays ambient
           // so the local engine holds it behind live chat.
           ambient: !full,
@@ -878,30 +891,43 @@ export class IndexEnrichmentManager {
         });
       let night = this.isNightShiftActive();
       let deps = await buildDeps(night);
+      if (deps.held) log.info(`[enrich] ${projectId}: ${NIGHT_HELD}`);
       // The night flag picks the target model (`config.nightShift.modelOverride`),
       // and a drive over a large project outlives the window: sampled once at
       // the head, a drive that started at 05:50 was still routing files to the
       // night model at 06:40. Re-sampled between batches instead, so the
       // moment the shift ends the remaining files go to the day target — this
       // is what protects on-demand drives, which the sweep's abort deliberately
-      // leaves running.
+      // leaves running. The same check catches a model that came to be held
+      // partway: the sweep itself is what uses up a subscription's quota.
+      const retargetDue = async (): Promise<boolean> =>
+        this.isNightShiftActive() !== night || (await deps.spendHeld?.()) === true;
       const syncDeps = async (): Promise<void> => {
+        if (!(await retargetDue())) return;
         const now = this.isNightShiftActive();
-        if (now === night) return;
+        const shiftChanged = now !== night;
         night = now;
         const next = await buildDeps(now);
+        if (next.held) {
+          deps = next;
+          log.info(`[enrich] ${projectId}: ${NIGHT_HELD}`);
+          return;
+        }
         // No day-side target (no local model configured, no Boekwachter pin)
         // means the night override was the ONLY thing making this drive
         // possible. Stop rather than grind the remaining files through the
         // no-op summarizer and burn their attempt caps on empty output.
-        if (deps.model && !next.model) {
+        if ((deps.model || deps.held) && !next.model) {
           standDown = true;
           log.info(`[enrich] ${projectId}: night shift ended and no day target — stopping drive`);
           return;
         }
         deps = next;
+        const why = shiftChanged
+          ? `night shift ${now ? 'started' : 'ended'} mid-drive`
+          : 'the night model is held for its quota, its spending limit or your permission';
         log.info(
-          `[enrich] ${projectId}: night shift ${now ? 'started' : 'ended'} mid-drive — ` +
+          `[enrich] ${projectId}: ${why} — ` +
             `enriching with ${deps.model ?? 'the default target'} from here`,
         );
       };
@@ -924,7 +950,7 @@ export class IndexEnrichmentManager {
           ? {
               ...drivePool,
               drain: {
-                shouldStop: () => halt(),
+                shouldStop: async () => (await halt()) || (await retargetDue()),
                 onProgress: ({ files }: { files: number }) =>
                   this.events?.publishGlobalEvent({
                     type: 'index_progress',
@@ -968,9 +994,11 @@ export class IndexEnrichmentManager {
           });
         }
       }
+      // Describing media above runs on this computer whatever is held; from
+      // here on every step is a call to the summarizer.
       for (;;) {
         await syncDeps();
-        if (await halt()) return;
+        if (deps.held || (await halt())) return;
         const r = await this.contentIndex
           .enrich(projectId, deps, batch, driveOpts('enrich'))
           .catch(() => null);
@@ -984,14 +1012,15 @@ export class IndexEnrichmentManager {
           ...gezel,
         });
       }
-      if (await halt()) return;
+      await syncDeps();
+      if (deps.held || (await halt())) return;
       await this.contentIndex.enrichAreas(projectId, deps).catch(() => null);
       if (await halt()) return;
       if (rubrics.size > 0) {
         let stored = 0;
         for (;;) {
           await syncDeps();
-          if (await halt()) return;
+          if (deps.held || (await halt())) return;
           const r = await this.contentIndex
             .review(projectId, deps, batch, rubrics, driveOpts('review'))
             .catch(() => null);
@@ -1175,10 +1204,15 @@ export class IndexEnrichmentManager {
             });
           }
         }
+        if (deps.held) {
+          log.debug(`[enrich] ${p.id}: ${NIGHT_HELD}`);
+          continue;
+        }
         let drained = false;
         for (;;) {
           if (this.stopping) return;
           if (this.chat.isAnyActive()) return; // yield to live work immediately
+          if (await deps.spendHeld?.()) return; // the next tick picks another model or waits
           const r = await this.contentIndex.enrich(p.id, deps, batch).catch(() => null);
           const files = r?.files ?? 0;
           if (files > 0) {
@@ -1256,6 +1290,7 @@ export class IndexEnrichmentManager {
             for (;;) {
               if (this.stopping) return;
               if (this.chat.isAnyActive()) return; // yield to live work immediately
+              if (await deps.spendHeld?.()) return;
               const r = await this.contentIndex
                 .review(p.id, deps, batch, rubrics)
                 .catch(() => null);
@@ -1317,6 +1352,7 @@ export class IndexEnrichmentManager {
   ): Promise<EnrichDeps> {
     return buildEnrichDeps(this.store, this.chat, {
       nightShift,
+      ...(this.nightSpendHold ? { nightSpendHold: this.nightSpendHold } : {}),
       ambient: true,
       boekwachter,
       projectId,

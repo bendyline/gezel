@@ -191,6 +191,29 @@ describe('ChatComposer keyboard hints', () => {
       vi.mocked(api.getChatSession).mockResolvedValue({ providerName: 'android-mlkit' } as never);
     }
   });
+  // The editor links any bare word that could be a site, so a file name came
+  // out as a web address in the chat and in what the model read.
+  it('sends a file name the editor linked as the word that was typed', async () => {
+    vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
+    render(
+      <ChatComposer gezelId="tomas" gezelName="Tomas" projectId="default" sessionId="session-1" />,
+    );
+    fireEvent.change(screen.getByLabelText('Message'), {
+      target: {
+        value:
+          'Merge [tea-notes.md](http://tea-notes.md) with [the site](https://tea.example/list)',
+      },
+    });
+    pressSendShortcut();
+    await waitFor(() => expect(api.sendToChatSession).toHaveBeenCalledTimes(1));
+    expect(api.sendToChatSession).toHaveBeenCalledWith(
+      'session-1',
+      expect.objectContaining({
+        message: 'Merge tea-notes.md with [the site](https://tea.example/list)',
+      }),
+    );
+  });
+
   it('sends on Enter and leaves Shift+Enter to the editor', async () => {
     vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
     render(

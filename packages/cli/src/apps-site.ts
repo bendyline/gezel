@@ -230,7 +230,7 @@ function masthead(): string {
 
 function footer(ctx: PageContext): string {
   return `<footer>
-<p>© 2026 Bendyline · Free and open source under the MIT license</p>
+<p>© ${new Date().getFullYear()} Bendyline · Free and open source under the MIT license</p>
 <p><a href="https://github.com/bendyline/gezel">Star on GitHub</a><span class="sep" aria-hidden="true">·</span><a href="/platform/">Platform</a><span class="sep" aria-hidden="true">·</span><a href="${esc(ctx.docsBase)}craftbooks-index/">Craftbooks</a><span class="sep" aria-hidden="true">·</span><a href="https://github.com/bendyline/gilde">Contribute an app</a></p>
 </footer>`;
 }

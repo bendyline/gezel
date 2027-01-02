@@ -195,6 +195,8 @@ function joinList(items: string[]): string {
  *    it, or gezel wasn't running.
  *  - `stopped` — the person stopped the shift.
  *  - `quota-held` — everything owed was waiting on a cloud plan's quota reserve.
+ *  - `api-key-held` — work waited for the person to let night work use their
+ *    OpenAI or Anthropic API key.
  *  - `on-battery` — the shift waited because the computer ran on battery.
  *  - `no-work` — it ran, and nothing it touched needed doing.
  */
@@ -202,6 +204,7 @@ export const NIGHT_SHIFT_QUIET_REASONS = [
   'asleep',
   'stopped',
   'quota-held',
+  'api-key-held',
   'on-battery',
   'no-work',
 ] as const;
@@ -216,6 +219,8 @@ export function describeQuietNight(reason: NightShiftQuietReason): string {
       return 'The night shift was stopped last night, so nothing ran.';
     case 'quota-held':
       return "Last night's work waited because your cloud plan's quota reserve was reached.";
+    case 'api-key-held':
+      return "Last night's work waited for your OK to spend on an OpenAI or Anthropic API key.";
     case 'on-battery':
       return 'Gezel waited last night because the computer was running on battery.';
     case 'no-work':

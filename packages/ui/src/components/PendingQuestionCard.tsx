@@ -618,7 +618,8 @@ function NightShiftReviewCard({
 /**
  * The one thing that would have let a quiet night run. Asleep: keep gezel
  * running at login, plugged in and awake. Nothing to do: give the crew a
- * folder. Quota held: the reserve lives in Settings. Battery and a deliberate
+ * folder. Held for a quota or for permission to use an API key: both live in
+ * Settings, where the person reads what they allow. Battery and a deliberate
  * stop need no fix.
  *
  * A fix that resolves to a string is a settings change the card cannot show
@@ -650,7 +651,7 @@ function useQuietNightFix(
   }, [reason]);
 
   if (reason === 'no-work') return { label: 'Add a folder', run: () => openAddFolder() };
-  if (reason === 'quota-held') {
+  if (reason === 'quota-held' || reason === 'api-key-held') {
     return {
       label: 'Night Shift settings',
       run: () => openSettingsSection('nightShift'),
@@ -658,10 +659,10 @@ function useQuietNightFix(
   }
   if (reason === 'asleep' && keepRunningOffered) {
     return {
-      label: 'Keep gezel running at night',
+      label: 'Keep Gezel running at night',
       run: async () => {
         const login = await window.__GEZEL__?.startAtLogin?.set(true);
-        if (!login?.enabled) throw new Error("Couldn't set gezel to start when you sign in.");
+        if (!login?.enabled) throw new Error("Couldn't set Gezel to start when you sign in.");
         const config = await api.getConfig();
         await api.updateConfig({
           nightShift: { ...(config.nightShift ?? {}), keepAwakeWhileRunning: true },

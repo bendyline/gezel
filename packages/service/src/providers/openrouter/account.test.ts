@@ -75,6 +75,45 @@ describe('signing in to OpenRouter', () => {
     expect(await secrets.get(OPENROUTER_KEY)).toBe(FAKE_KEY);
   });
 
+  // OpenRouter shows a key once and the code is spent: a dropped connection
+  // right after the exchange lost the key and left it live on the account.
+  it('keeps the key it was given when checking it fails, and says so', async () => {
+    for (const fail of [
+      () => {
+        throw new TypeError('fetch failed');
+      },
+      () => status(503, { error: { message: 'down' } }),
+    ]) {
+      const { fake, signIn, secrets, account, onKeyChange } = setup();
+      const started = signIn.start({});
+      const { code } = fake.approve(started.authorizeUrl);
+      fake.http.failNext({ url: `${API}/key` }, fail, 10);
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      const done = signIn.complete({ signInId: started.signInId, code });
+      await vi.runAllTimersAsync();
+      await done;
+      vi.useRealTimers();
+      expect(await secrets.get(OPENROUTER_KEY)).toBe(FAKE_KEY);
+      expect(onKeyChange).toHaveBeenCalledTimes(1);
+      const now = await account.status();
+      expect(now).toMatchObject({ connected: true, needsStart: true });
+      expect(now.error?.message).toBeTruthy();
+      expect(now.key).toBeUndefined();
+    }
+  });
+
+  it('asks for no key at Super Lockdown, and lets the code be used once that changes', async () => {
+    const { fake, signIn, secrets, config } = setup();
+    const started = signIn.start({});
+    const { code } = fake.approve(started.authorizeUrl);
+    config.securityPolicy = SUPER_LOCKDOWN;
+    await expect(signIn.complete({ signInId: started.signInId, code })).rejects.toThrow();
+    expect(fake.http.calls).toEqual([]);
+    config.securityPolicy = undefined;
+    await signIn.complete({ signInId: started.signInId, code });
+    expect(await secrets.get(OPENROUTER_KEY)).toBe(FAKE_KEY);
+  });
+
   it('ignores an answer it did not ask for', async () => {
     const { fake, signIn, secrets } = setup();
     for (const wrong of ['someone-elses', undefined]) {
