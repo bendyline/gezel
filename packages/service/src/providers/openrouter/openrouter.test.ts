@@ -1,4 +1,4 @@
-import type { OpenRouterConfig } from '@bendyline/gezel';
+import { GEZEL_VERSION, type OpenRouterConfig } from '@bendyline/gezel';
 import type { LLMSession, TurnUsage } from '@bendyline/gezel-inference/internal/providers/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { status } from '../../connectors/testing/fake-http.js';
@@ -329,8 +329,12 @@ describe('crediting Gezel', () => {
     }
   });
 
-  it('sends no headers from this checkout', () => {
-    expect(openRouterAttribution()).toEqual({});
+  // Release CI stamps GEZEL_VERSION in core before running this suite, so the
+  // default is checked against the stamp rather than assumed to be a dev build.
+  it('goes by the version of the running build unless told otherwise', () => {
+    expect(openRouterAttribution('0.0.0')).toEqual({});
+    expect(openRouterAttribution('1.2.3')).not.toEqual({});
+    expect(openRouterAttribution()).toEqual(openRouterAttribution(GEZEL_VERSION));
   });
 });
 
