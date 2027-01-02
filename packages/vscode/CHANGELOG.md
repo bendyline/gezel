@@ -1,3 +1,13 @@
+## @bendyline/gezel-vscode [1.1.17](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-vscode%401.1.16...%40bendyline%2Fgezel-vscode%401.1.17) (2027-01-02)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.4.1
+* **@bendyline/gezel-app-sdk:** upgraded to 1.2.18
+* **@bendyline/gezel-client:** upgraded to 1.4.1
+* **@bendyline/gezel-service:** upgraded to 1.4.1
+
 ## @bendyline/gezel-vscode [1.1.16](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-vscode%401.1.15...%40bendyline%2Fgezel-vscode%401.1.16) (2027-01-01)
 
 
