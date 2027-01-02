@@ -1,3 +1,11 @@
+## @bendyline/gezel-script-runtime [1.1.1](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-script-runtime%401.1.0...%40bendyline%2Fgezel-script-runtime%401.1.1) (2027-01-02)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.4.1
+* **@bendyline/gezel-sdk:** upgraded to 1.1.31
+
 ## @bendyline/gezel-script-runtime [1.1.0](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-script-runtime%401.0.29...%40bendyline%2Fgezel-script-runtime%401.1.0) (2027-01-01)
 
 
