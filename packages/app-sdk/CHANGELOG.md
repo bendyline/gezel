@@ -1,3 +1,12 @@
+## @bendyline/gezel-app-sdk [1.2.18](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-app-sdk%401.2.17...%40bendyline%2Fgezel-app-sdk%401.2.18) (2027-01-02)
+
+
+### Dependencies
+
+* **@bendyline/gezel-client:** upgraded to 1.4.1
+* **@bendyline/gezel-service:** upgraded to 1.4.1
+* **@bendyline/gezel-inference:** upgraded to 1.2.1
+
 ## @bendyline/gezel-app-sdk [1.2.17](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-app-sdk%401.2.16...%40bendyline%2Fgezel-app-sdk%401.2.17) (2027-01-01)
 
 
