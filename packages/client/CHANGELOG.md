@@ -1,3 +1,10 @@
+## @bendyline/gezel-client [1.4.1](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-client%401.4.0...%40bendyline%2Fgezel-client%401.4.1) (2027-01-02)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.4.1
+
 ## @bendyline/gezel-client [1.4.0](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-client%401.3.14...%40bendyline%2Fgezel-client%401.4.0) (2027-01-01)
 
 
