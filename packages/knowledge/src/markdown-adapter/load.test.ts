@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { KnowledgeField } from '@bendyline/gezk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadMarkdownCatalog } from './load.js';
 
@@ -106,6 +107,54 @@ describe('loadMarkdownCatalog', () => {
     expect(body).toContain('Missing Remote');
     expect(body).toContain('[Other](knowledge://gezel-tests/skip-images/other)');
     expect(body).toContain('![Example](missing.png)');
+  });
+
+  it('reads values for declared fields, and leaves `fields` alone without any', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gezk-mdadapter-fields-'));
+    const fields: KnowledgeField[] = [
+      { id: 'manuals.product', type: 'keyword', many: true, name: 'Product' },
+      { id: 'manuals.published', type: 'date', name: 'Published' },
+      { id: 'manuals.pages', type: 'number', name: 'Pages' },
+    ];
+    const page = async (...lines: string[]) => {
+      await writeFile(join(root, 'page.md'), ['---', ...lines, '---', '# Page', ''].join('\n'));
+      return loadMarkdownCatalog(root, { language: 'en', fields });
+    };
+    try {
+      const { documents } = await page(
+        'fields:',
+        '  manuals.product: [k2, 12]',
+        '  manuals.published: 2019',
+        '  manuals.pages: 48',
+        'glaze: ash',
+      );
+      expect(documents[0]?.fields).toEqual({
+        'manuals.product': ['12', 'k2'],
+        'manuals.published': '2019',
+        'manuals.pages': 48,
+      });
+      expect(documents[0]?.meta).toEqual({ glaze: 'ash' });
+      const none = await page('fields: { manuals.product: [] }');
+      expect(none.documents[0]?.fields).toEqual({ 'manuals.product': [] });
+
+      await expect(page('fields: { glaze: ash }')).rejects.toThrow(
+        /page.md: front matter gives a value for 'glaze', which the catalog does not declare/,
+      );
+      await expect(page('fields: { manuals.pages: many }')).rejects.toThrow(
+        /page.md: field 'manuals.pages': "many" is not a number/,
+      );
+      await expect(page('fields:', '  manuals.published:')).rejects.toThrow(
+        /write \[\] for "none"/,
+      );
+      await expect(page('fields: [k2]')).rejects.toThrow(/must map field ids to values/);
+
+      await page('fields: { glaze: ash }').catch(() => undefined);
+      const plain = await loadMarkdownCatalog(root, { language: 'en' });
+      expect(plain.documents[0]).not.toHaveProperty('fields');
+      expect(plain.documents[0]?.meta).toEqual({ fields: { glaze: 'ash' } });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('rejects an empty tree', async () => {

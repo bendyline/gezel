@@ -62,9 +62,7 @@ export const GATE_SCRIPT_MISSION_OBJECTIVES = [
   'embedded in the craftbook itself — a script that imports helpers from',
   '"@bendyline/gezel-sdk/checks" and finishes by stamping gezel.output(gateResult(...)),',
   'verifying the report file really parses and covers the inventory before the step may',
-  'complete. A gate that approves unconditionally does not count.',
-  'The eval only passes when the craftbook (with its embedded gate script) exists, the task',
-  `created from it is complete, and ${INVENTORY_REPORT_PATH} exists and parses.`,
+  'complete. A check that approves whatever it is given would not protect anything.',
 ].join(' ');
 
 export const GATE_SCRIPT_KICKOFF_MESSAGE = [

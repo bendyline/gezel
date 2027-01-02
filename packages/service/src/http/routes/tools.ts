@@ -42,6 +42,8 @@ import {
   GetBoekwachterIssueRequestSchema,
   ImportIssueVerdictsRequestSchema,
   IssueHandoffRequestSchema,
+  KnowledgeCountsRequestSchema,
+  KnowledgeFieldsRequestSchema,
   KnowledgeNearbyRequestSchema,
   ListEntityMentionsRequestSchema,
   ListFileIssuesRequestSchema,
@@ -1163,12 +1165,35 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     }
   });
 
+  app.post('/:id/tools/knowledge-fields', async (c) => {
+    const id = c.req.param('id');
+    if (!(await ctx.store.getProject(id))) return c.json({ error: 'project not found' }, 404);
+    if (!ctx.knowledge) return c.json({ error: 'knowledge subsystem not available' }, 404);
+    const { catalogs } = KnowledgeFieldsRequestSchema.parse(await c.req.json());
+    return c.json({ fields: await ctx.knowledge.fields({ projectId: id, catalogs }) });
+  });
+
+  app.post('/:id/tools/knowledge-counts', async (c) => {
+    const id = c.req.param('id');
+    if (!(await ctx.store.getProject(id))) return c.json({ error: 'project not found' }, 404);
+    if (!ctx.knowledge) return c.json({ error: 'knowledge subsystem not available' }, 404);
+    const body = KnowledgeCountsRequestSchema.parse(await c.req.json());
+    return c.json(await ctx.knowledge.counts(body, id));
+  });
+
   app.post('/:id/tools/search', async (c) => {
     const id = c.req.param('id');
     if (!(await ctx.store.getProject(id))) return c.json({ error: 'project not found' }, 404);
     const body = ProjectSearchRequestSchema.parse(await c.req.json());
-    if (body.spatial) {
-      if (!ctx.knowledge) return c.json({ results: [], truncated: false, craftbooks: [] });
+    if (body.spatial || body.filter) {
+      if (!ctx.knowledge) {
+        return c.json({
+          results: [],
+          truncated: false,
+          craftbooks: [],
+          ...(body.filter ? { notSearched: [] } : {}),
+        });
+      }
       // Keyword retrieval remains available offline and while the embedder loads.
       const vector = await queryVectorWithinBudget(body.query);
       const limit = body.maxResults ?? 30;
@@ -1177,13 +1202,28 @@ export function toolRoutes(ctx: ServiceContext): Hono {
         maxResults: limit + 1,
         projectId: id,
         spatial: body.spatial,
+        filter: body.filter,
         catalogs: body.catalogs,
         media: true,
       });
+      const notSearched =
+        body.filter &&
+        (await ctx.knowledge.notSearched(body.filter, { projectId: id, catalogs: body.catalogs }));
+      if (c.get('auth')?.scopes.includes('harness')) {
+        // An outside AI app never sees Gezel's own documentation.
+        const shown = (from: { catalogId?: string }) => !isHarnessHiddenCatalog(from.catalogId);
+        return c.json({
+          results: results.filter(shown).slice(0, limit),
+          truncated: results.length > limit,
+          craftbooks: [],
+          ...(notSearched ? { notSearched: notSearched.filter(shown) } : {}),
+        });
+      }
       return c.json({
         results: results.slice(0, limit),
         truncated: results.length > limit,
         craftbooks: [],
+        ...(notSearched ? { notSearched } : {}),
       });
     }
     const linkedProjectIds = await ctx.store.linkedProjectIds(id);

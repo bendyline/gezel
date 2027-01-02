@@ -316,12 +316,22 @@ function walkTopLevelReturns(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
 
 const SDK_MODULE = /^@bendyline\/gezel-sdk(?:\/|$)/;
 
+function hasOkProperty(literal: ts.ObjectLiteralExpression): boolean {
+  return literal.properties.some(
+    (property) =>
+      (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) &&
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === 'ok',
+  );
+}
+
 /**
  * `gateResult(passed, message)` from the SDK, called with an object instead
  * (`gateResult({ pass: false, message })`). It parses, and saving runs no
  * type checker, so it saved; then every run answered "gateResult expects a
  * boolean first argument", which the gate counts as a rejection of the work:
- * each try burns an attempt on a check that cannot pass.
+ * each try burns an attempt on a check that cannot pass. An object with an
+ * `ok` field is a check result, which `gateResult` takes.
  */
 function walkGateResultObjectCalls(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
   const direct = new Set<string>();
@@ -349,12 +359,12 @@ function walkGateResultObjectCalls(sf: ts.SourceFile, out: ScriptDiagnostic[]): 
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && callsGateResult(node.expression)) {
       const first = node.arguments[0] && unwrapExpression(node.arguments[0]);
-      if (first && ts.isObjectLiteralExpression(first)) {
+      if (first && ts.isObjectLiteralExpression(first) && !hasOkProperty(first)) {
         out.push({
           severity: 'error',
           source: 'runtime-compat',
           message:
-            'gateResult takes (passed: boolean, message: string), not an object: write `gezel.output(gateResult(passed, \'what is missing\'))`. Called with an object it answers "gateResult expects a boolean first argument" and rejects every attempt.',
+            'gateResult takes (passed: boolean, message: string), or check results with a boolean `ok`, not this object: write `gezel.output(gateResult(passed, \'what is missing\'))`. Called with it, it answers "gateResult expects a boolean first argument" and rejects every attempt.',
           ...positionOf(sf, first.getStart(sf)),
         });
       }

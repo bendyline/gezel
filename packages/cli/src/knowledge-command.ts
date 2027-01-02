@@ -11,8 +11,14 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import type { CatalogDocument, KnowledgeCatalogManifest } from '@bendyline/gezel';
+import type {
+  CatalogDocument,
+  KnowledgeCatalogManifest,
+  KnowledgeField,
+  KnowledgeFieldCount,
+} from '@bendyline/gezel';
 import {
+  KnowledgeFieldsSchema,
   KnowledgeIdSchema,
   type KnowledgeRadius,
   KnowledgeRadiusSchema,
@@ -43,6 +49,7 @@ import {
   validateExtractedCatalog,
 } from '@bendyline/gezel-knowledge';
 import { CliError } from './connection.js';
+import { parseKnowledgeFilter } from './knowledge-filter.js';
 
 const CATALOG_JSON = 'catalog.json';
 const CONTENT_DIR = 'content';
@@ -70,6 +77,11 @@ interface CatalogConfig {
    * the media row.
    */
   assets?: Record<string, Record<string, string>>;
+  /**
+   * Typed fields that readers can filter and count on, such as the product a
+   * manual is for. A page gives its values under `fields` in its front matter.
+   */
+  fields?: KnowledgeField[];
 }
 
 /** Test seam: build/search accept an injected embedder factory. */
@@ -295,12 +307,14 @@ export async function runKnowledgeBuild(
     language: config.language,
     uri: { publisherId: config.publisher.id, catalogId: config.id },
     ...(config.ignore ? { ignore: config.ignore } : {}),
+    ...(config.fields ? { fields: config.fields } : {}),
     toc,
     skipImages: opts.skipImages ?? false,
     onWarning: (message) => console.warn(`warning: ${message}`),
   });
   console.log(`Content: ${displayPath(root, contentRoot)}`);
   console.log(`Table of contents: ${describeToc(source.toc, root)}`);
+  if (config.fields?.length) console.log(`Fields: ${config.fields.map(describeField).join(', ')}`);
   const profileId = config.profile ?? 'bge-small-en-v1.5@1';
   const profile = knowledgeEmbeddingProfile(profileId);
   if (!profile) {
@@ -344,6 +358,7 @@ export async function runKnowledgeBuild(
       countTokens: (text) => embedder.countTokens(text),
       workDir,
       assets: withAssetAttribution(source.assets, config.assets),
+      ...(config.fields ? { fields: config.fields } : {}),
       ...(media ? { embedMedia: media.embedMedia } : {}),
       invalidAssets: 'warn',
       onWarning: (message) => console.warn(`warning: ${message}`),
@@ -384,7 +399,22 @@ async function readCatalogConfig(root: string): Promise<CatalogConfig> {
   for (const field of ['id', 'version', 'name', 'language', 'publisher', 'license'] as const) {
     if (!parsed[field]) throw new CliError(`${CATALOG_JSON} is missing '${field}'`);
   }
+  if (parsed.fields !== undefined) {
+    const fields = KnowledgeFieldsSchema.safeParse(parsed.fields);
+    if (!fields.success) {
+      const [issue] = fields.error.issues;
+      throw new CliError(
+        `${CATALOG_JSON} declares fields that are not valid: ${issue?.message} (fields.${issue?.path.join('.')})`,
+      );
+    }
+    parsed.fields = fields.data;
+  }
   return parsed;
+}
+
+/** `manuals.product (keyword, several)` */
+function describeField(field: Pick<KnowledgeField, 'id' | 'type' | 'many'>): string {
+  return `${field.id} (${field.type}${field.many ? ', several' : ''})`;
 }
 
 // ── validate ────────────────────────────────────────────────────────────────
@@ -431,6 +461,9 @@ export async function runKnowledgeInspect(path: string): Promise<void> {
     ],
   ];
   if (manifest.description) rows.splice(1, 0, ['description', manifest.description]);
+  if (manifest.fields?.length) {
+    rows.push(['fields', manifest.fields.map(describeField).join(', ')]);
+  }
   const width = Math.max(...rows.map(([k]) => k.length));
   for (const [key, value] of rows) console.log(`${key.padEnd(width)}  ${value}`);
 }
@@ -446,6 +479,7 @@ export async function runKnowledgeSearch(
     latitude?: number;
     longitude?: number;
     radiusMeters?: number;
+    filter?: string[];
   },
   deps: KnowledgeCommandDeps = {},
 ): Promise<void> {
@@ -469,7 +503,8 @@ export async function runKnowledgeSearch(
     ) as KnowledgeCatalogManifest;
     const handle = CatalogHandle.open(rootDir);
     try {
-      const allowed = spatial ? new Set(handle.spatialMatches(spatial).keys()) : undefined;
+      const filter = parseKnowledgeFilter(opts.filter, handle.fields, manifest.id);
+      const allowed = handle.selectDocuments({ spatial, filter })?.eligible;
       const docHits = handle.searchDocumentsFts(query, limit, allowed);
       if (docHits.length > 0) {
         console.log('Documents:');
@@ -667,7 +702,7 @@ export async function runKnowledgeExportParquet(
 export async function runKnowledgeNearby(
   path: string,
   radius: KnowledgeRadius,
-  opts: { limit?: number; json?: boolean } = {},
+  opts: { limit?: number; json?: boolean; filter?: string[] } = {},
 ): Promise<void> {
   const spatial = KnowledgeRadiusSchema.parse(radius);
   const { rootDir, cleanup } = await materializeCatalog(path);
@@ -677,7 +712,8 @@ export async function runKnowledgeNearby(
     ) as KnowledgeCatalogManifest;
     const handle = CatalogHandle.open(rootDir);
     try {
-      const result = handle.nearbyDocuments(spatial, { limit: opts.limit });
+      const filter = parseKnowledgeFilter(opts.filter, handle.fields, manifest.id);
+      const result = handle.nearbyDocuments(spatial, { limit: opts.limit, filter });
       if (opts.json) console.log(JSON.stringify(result, null, 2));
       else {
         console.log(
@@ -688,6 +724,76 @@ export async function runKnowledgeNearby(
             `  ${(doc.distanceMeters / 1000).toFixed(2)} km  ${doc.title}  ${formatKnowledgeUri({ publisherId: manifest.publisher.id, catalogId: manifest.id, documentId: doc.id })}`,
           );
       }
+    } finally {
+      handle.close();
+    }
+  } finally {
+    await cleanup();
+  }
+}
+
+// ── fields ──────────────────────────────────────────────────────────────────
+
+/**
+ * The typed fields of a catalog, or how many documents have each value of one.
+ * Exact, and under `--filter` counted over the documents that pass.
+ */
+export async function runKnowledgeFields(
+  path: string,
+  fieldId: string | undefined,
+  opts: { filter?: string[]; period?: string; limit?: number; json?: boolean } = {},
+): Promise<void> {
+  const { period } = opts;
+  if (period !== undefined && period !== 'year' && period !== 'month')
+    throw new CliError('--period is year or month.');
+  const limit = Math.max(1, opts.limit ?? 50);
+  const { rootDir, cleanup } = await materializeCatalog(path);
+  try {
+    const handle = CatalogHandle.open(rootDir);
+    try {
+      const { fields } = handle;
+      const filter = parseKnowledgeFilter(opts.filter, fields, basename(path));
+      const print = (value: unknown) => console.log(JSON.stringify(value, null, 2));
+      const count = (field: string) => {
+        const counts = handle.fieldCounts({ field, filter, ...(period ? { period } : {}) });
+        if (!counts) throw new CliError(`${field} is not a date field, so it has no ${period}s.`);
+        return counts;
+      };
+      if (fieldId === undefined) {
+        if (period) throw new CliError('Name the date field to count by --period.');
+        const listed = fields.map((field) => {
+          const { documents, answered, none, values } = count(field.id);
+          return { ...field, documents, answered, none, distinctValues: values.length };
+        });
+        if (opts.json) return print(listed);
+        if (!listed.length) return console.log(`${basename(path)} declares no fields.`);
+        const width = Math.max(...listed.map((field) => field.id.length));
+        for (const field of listed) {
+          console.log(
+            `${field.id.padEnd(width)}  ${field.type.padEnd(7)}  ${field.name}: ${field.answered} of ${field.documents} documents, ${field.distinctValues} ${field.distinctValues === 1 ? 'value' : 'values'}${field.many ? ', several per document' : ''}`,
+          );
+        }
+        return;
+      }
+      if (!fields.some((field) => field.id === fieldId)) {
+        const known = fields.map((field) => field.id).join(', ');
+        throw new CliError(
+          `${basename(path)} has no field '${fieldId}'. ${known ? `It has: ${known}.` : 'It declares no fields.'}`,
+        );
+      }
+      const counts = count(fieldId);
+      const shown = counts.values.slice(0, limit);
+      const more = counts.values.length - shown.length;
+      if (opts.json) return print({ field: fieldId, ...counts, values: shown, more: more > 0 });
+      const label = ({ value, name }: KnowledgeFieldCount) => `${value}${name ? `  ${name}` : ''}`;
+      const width = String(shown[0]?.documents ?? 0).length;
+      for (const entry of shown)
+        console.log(`${String(entry.documents).padStart(width)}  ${label(entry)}`);
+      if (more > 0) console.log(`${more} more values. Show them with --limit.`);
+      const silent = counts.documents - counts.answered - counts.none;
+      console.log(
+        `${counts.answered} of ${counts.documents} documents have a value, ${counts.none} say none, ${silent} say nothing.`,
+      );
     } finally {
       handle.close();
     }

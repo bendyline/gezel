@@ -1,10 +1,18 @@
-import { type UnifiedSearchResult, parseKnowledgeUri } from '@bendyline/gezel';
+import {
+  type KnowledgeFieldFilter,
+  type UnifiedSearchResult,
+  parseKnowledgeUri,
+} from '@bendyline/gezel';
 import {
   AppKnowledgeActionSchema,
   AppKnowledgeArticleListSchema,
   AppKnowledgeArticleQuerySchema,
   AppKnowledgeArticleReadSchema,
   AppKnowledgeArticleSchema,
+  AppKnowledgeCountsQuerySchema,
+  AppKnowledgeCountsSchema,
+  AppKnowledgeFieldsQuerySchema,
+  AppKnowledgeFieldsSchema,
   AppKnowledgePlacesQuerySchema,
   AppKnowledgePlacesSchema,
   AppKnowledgeQuerySchema,
@@ -17,6 +25,9 @@ import { type Context, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { admitsUnjudgedKnowledge } from '../../knowledge/admission.js';
 import {
+  appCounts,
+  appFields,
+  appNotSearched,
   articleDetails,
   articleSearchOptions,
   articleUri,
@@ -79,6 +90,11 @@ const MAX_BODY_BYTES = 192_000;
 /** Public app surface: registered catalogs and reference passages only. */
 export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relevance'>): Hono {
   const app = new Hono();
+  /** What an answer to a filter says of the catalogs it could not be asked of. */
+  const leftOut = async (filter: KnowledgeFieldFilter | undefined, catalogs: readonly string[]) =>
+    filter
+      ? { notSearched: appNotSearched(await ctx.knowledge!.notSearched(filter, { catalogs })) }
+      : {};
   let active = 0;
   app.use('*', bodyLimit({ maxSize: MAX_BODY_BYTES }));
   app.use('*', async (c, next) => {
@@ -299,8 +315,10 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     const installed = await manager.list();
     const enabled = installed.filter(searchable(query.catalogs));
     if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    const catalogs = enabled.map((entry) => entry.ref.catalogId);
+    const notSearched = await leftOut(query.filter, catalogs);
     if (enabled.length === 0 && own.length === 0)
-      return c.json({ reranked: true as const, passages: [] });
+      return c.json({ reranked: true as const, passages: [], ...notSearched });
     const activeModel = await ctx.relevance.forSurface('search', {
       enabled: true,
     });
@@ -322,8 +340,9 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
           localModelsOnly: true,
           maxResults: 24,
           queryEmbedBudgetMs: 5000,
-          catalogs: enabled.map((entry) => entry.ref.catalogId),
+          catalogs,
           ...(query.spatial ? { spatial: query.spatial } : {}),
+          ...(query.filter ? { filter: query.filter } : {}),
           // Let the reranker choose among an article's sections: one passage per
           // article, picked by embedding similarity, sent an infobox in place of
           // the history the person asked about.
@@ -375,12 +394,13 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
               own,
             ),
           ),
+          ...notSearched,
         }),
       );
     if (!activeModel) return unjudged();
     // One judgement over catalog and app passages, held to the same bar.
     const pool = [...candidates.map(({ passage }) => passage), ...own];
-    if (!pool.length) return c.json({ reranked: true as const, passages: [] });
+    if (!pool.length) return c.json({ reranked: true as const, passages: [], ...notSearched });
     const result = await ctx.relevance.scorer.score({
       model: activeModel.model,
       query: query.query,
@@ -413,6 +433,7 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
       AppKnowledgeRetrievalSchema.parse({
         reranked: true,
         passages: fit(ordered.map(({ passage }) => passage)),
+        ...notSearched,
       }),
     );
   });
@@ -421,17 +442,20 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     const manager = ctx.knowledge!;
     const enabled = (await manager.list()).filter(searchable(query.catalogs));
     if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
-    if (enabled.length === 0) return c.json(AppKnowledgeArticleListSchema.parse({ articles: [] }));
+    const catalogs = enabled.map((entry) => entry.ref.catalogId);
+    const notSearched = await leftOut(query.filter, catalogs);
+    if (enabled.length === 0)
+      return c.json(AppKnowledgeArticleListSchema.parse({ articles: [], ...notSearched }));
     c.req.raw.signal.throwIfAborted();
     const hits = await manager.searchUnified(query.query, {
       ...articleSearchOptions(query),
-      catalogs: enabled.map((entry) => entry.ref.catalogId),
+      catalogs,
     });
     c.req.raw.signal.throwIfAborted();
     const articles = await listArticles(hits, query, (catalogId, documentId) =>
       manager.getDocument(catalogId, documentId),
     );
-    return c.json(AppKnowledgeArticleListSchema.parse({ articles }));
+    return c.json(AppKnowledgeArticleListSchema.parse({ articles, ...notSearched }));
   });
   app.post('/places', async (c) => {
     const query = AppKnowledgePlacesQuerySchema.parse(await c.req.json());
@@ -446,6 +470,25 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
         ),
       ),
     );
+  });
+  app.post('/fields', async (c) => {
+    const query = AppKnowledgeFieldsQuerySchema.parse(await c.req.json());
+    const manager = ctx.knowledge!;
+    const enabled = (await manager.list()).filter(searchable(query.catalogs));
+    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    const fields = await manager.fields({ catalogs: enabled.map((entry) => entry.ref.catalogId) });
+    return c.json(AppKnowledgeFieldsSchema.parse(appFields(fields)));
+  });
+  app.post('/counts', async (c) => {
+    const query = AppKnowledgeCountsQuerySchema.parse(await c.req.json());
+    const manager = ctx.knowledge!;
+    const enabled = (await manager.list()).filter(searchable(query.catalogs));
+    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    const counts = await manager.counts({
+      ...query,
+      catalogs: enabled.map((entry) => entry.ref.catalogId),
+    });
+    return c.json(AppKnowledgeCountsSchema.parse(appCounts(counts)));
   });
   app.post('/article', async (c) => {
     const request = AppKnowledgeArticleReadSchema.parse(await c.req.json());
@@ -470,9 +513,10 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     if (!entry?.enabled || !entry.mounted || !appCatalog(entry)) return notFound();
     const citation = await manager.resolveCitation(uri);
     if (!citation.ok || citation.markdown === undefined) return notFound();
-    const document = request.details
-      ? await manager.getDocument(parsed.catalogId, parsed.documentId)
-      : null;
+    const document =
+      request.details || request.fields
+        ? await manager.getDocument(parsed.catalogId, parsed.documentId)
+        : null;
     return c.json(
       AppKnowledgeArticleSchema.parse(
         readArticle(
@@ -481,9 +525,10 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
             catalogId: parsed.catalogId,
             title: citation.title,
             markdown: citation.markdown,
+            fields: document?.fields,
           },
           request,
-          document
+          document && request.details
             ? articleDetails(document, manager.mountedCatalog(parsed.catalogId)?.license)
             : undefined,
         ),

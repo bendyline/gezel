@@ -48,4 +48,15 @@ describe('interleaving candidates', () => {
     );
     expect(merged).toEqual({ reranked: true, passages: [catalog(1)] });
   });
+
+  it('still says which catalogs a filter left out', () => {
+    const notSearched = [{ catalogId: 'plants', fields: ['stoneware.cone'] }];
+    const merged = interleaveKnowledgeCandidates(
+      { reranked: false, passages: [], notSearched },
+      [candidate(1)],
+      { maxResults: 2, maxCharacters: 1_000 },
+    );
+    expect(merged.notSearched).toEqual(notSearched);
+    expect(merged.passages).toHaveLength(1);
+  });
 });

@@ -270,6 +270,19 @@ describe('parseCraftbookDoc — unknown keys on the authoring path', () => {
     expect(res.errors[0]?.fix).toContain('top-level `spawn` block');
   });
 
+  it('points a spawn-shaped misspelling at the spawn block instead of telling the author to remove it', () => {
+    const res = parseCraftbookDoc(
+      withKeys({ doc: { spawnsSteps: [{ id: 'item', name: 'Item' }] } }),
+      'json',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors[0]?.message).toBe('unknown field(s): spawnsSteps.');
+    expect(res.errors[0]?.fix).toContain('top-level `spawn` block');
+    expect(res.errors[0]?.fix).not.toContain('remove');
+  });
+
   it('refuses an unknown step key, naming the step, and suggests a near spelling', () => {
     const res = parseCraftbookDoc(
       withKeys({ step: { fanout: true, advanceWhn: { file: 'prices.csv' } } }),

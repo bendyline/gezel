@@ -713,7 +713,12 @@ export type GateScriptRef = z.infer<typeof GateScriptRefSchema>;
 export const GateScriptResultSchema = z
   .object({
     decision: z.enum(['approve', 'reject']),
-    message: z.string().optional(),
+    // A list of failure lines is joined, one per line: Qwen 4's gate passed
+    // its problems array to `gateResult`, and every run faulted as an invalid
+    // result and paused the task, with nothing left to fix (2026-12-29).
+    message: z
+      .union([z.string(), z.array(z.string()).transform((lines) => lines.join('\n'))])
+      .optional(),
     goto: z.string().optional(),
     handoff: z
       .object({

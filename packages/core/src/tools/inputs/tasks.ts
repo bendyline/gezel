@@ -10,9 +10,15 @@ export const ReadTaskNotesInputSchema = z
   })
   .strict();
 
+// `stepId` is declared before the body because llama.cpp's grammar takes
+// optional arguments only in declared order: Mistral 5 Nano writes
+// `ref, stepId, text`, and with `stepId` last it lost the body on eleven saves
+// in a row, which held the step's advance until the task paused (codemod-sweep,
+// 2026-12-24).
 export const WriteTaskNoteInputSchema = z
   .object({
     ref: z.string(),
+    stepId: z.string().optional(),
     text: z
       .string()
       .min(1)
@@ -30,7 +36,6 @@ export const WriteTaskNoteInputSchema = z
     // as `ask_user_question`'s `prompt` / `description` aliases.
     note: z.string().min(1).optional().describe('Alias for `text`.'),
     content: z.string().min(1).optional().describe('Alias for `text`.'),
-    stepId: z.string().optional(),
   })
   .strict();
 

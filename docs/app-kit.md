@@ -234,7 +234,8 @@ choose such a model by itself. The Electron bridge does not carry this yet.
 ([0041](decisions/0041-catalog-viewer-in-app-kit.md)). It needs no
 `<AiProvider>`. The app supplies a `KnowledgeCatalogSource`, draws the article
 and holds the open document. Document ids can come from a link in an article,
-so a source must check them. The viewer follows `knowledge:` links and leaves
+so a source must check them. A source with `fields` has the viewer show what an
+article says of those [typed fields](knowledge-fields.md). The viewer follows `knowledge:` links and leaves
 every other link to the app's renderer.
 
 `EnginePill` shows what the app's own models do and the memory they hold

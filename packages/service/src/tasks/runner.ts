@@ -435,7 +435,21 @@ export class TaskRunner {
     },
   ): void {
     const key = handoffKey(handoff);
-    if (this.pending.some((existing) => handoffKey(existing) === key)) {
+    const existing = this.pending.find((candidate) => handoffKey(candidate) === key);
+    if (existing) {
+      // Retrying a paused task reactivates it, and that status change
+      // reconciles the project first, queuing a restart-resume for the same
+      // activation. Suppressing the retry behind it ran the step under the
+      // restart seed ("The service restarted…") instead of "read your notes,
+      // take a different approach" (Nemotron Cascade author-fanout,
+      // 2026-12-31). The retry also decides whether its thread resumes.
+      if (handoff.kind === 'retry' && existing.kind !== 'retry') {
+        existing.kind = 'retry';
+        if (handoff.resumeExisting) existing.resumeExisting = true;
+        else delete existing.resumeExisting;
+        log.debug(`[task-runner] pending handoff became the retry that duplicated it: ${key}`);
+        return;
+      }
       log.debug(`[task-runner] duplicate pending handoff suppressed: ${key}`);
       return;
     }

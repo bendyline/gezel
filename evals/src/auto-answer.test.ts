@@ -6,6 +6,7 @@ import {
   pickAutoAnswerChoice,
   projectContextAutoAnswerText,
   repoSourceAutoAnswerText,
+  supersedingTaskRef,
   taskPausedAutoChoice,
   toolPermissionAutoChoice,
   workspaceFixtureAutoAnswerText,
@@ -214,6 +215,45 @@ describe('pickAutoAnswerChoice', () => {
       { package: 'csv-parse', version: 'latest', decision: 'decline' },
       { package: 'left-pad', version: 'latest', decision: 'decline' },
     ]);
+  });
+});
+
+describe('supersedingTaskRef', () => {
+  const task = (
+    num: number,
+    status: 'active' | 'paused' | 'complete' | 'canceled',
+    craftbookId: string,
+    source?: string,
+  ) =>
+    ({
+      num,
+      ref: `inventory/${num}`,
+      status,
+      craftbook: { id: craftbookId },
+      ...(source ? { sourceCraftbookIds: [{ role: 'main', catalogId: source }] } : {}),
+    }) as unknown as Parameters<typeof supersedingTaskRef>[1][number];
+
+  it('names the newest later run of the same recipe', () => {
+    const paused = task(1, 'paused', 'inventory-health-check');
+    expect(
+      supersedingTaskRef(paused, [
+        paused,
+        task(2, 'active', 'inventory-health-check'),
+        task(3, 'active', 'copy', 'inventory-health-check'),
+      ]),
+    ).toBe('inventory/3');
+  });
+
+  it('ignores earlier, canceled and other-recipe tasks', () => {
+    const paused = task(2, 'paused', 'inventory-health-check');
+    expect(
+      supersedingTaskRef(paused, [
+        task(1, 'active', 'inventory-health-check'),
+        paused,
+        task(3, 'canceled', 'inventory-health-check'),
+        task(4, 'active', 'store-health-sweep'),
+      ]),
+    ).toBeNull();
   });
 });
 

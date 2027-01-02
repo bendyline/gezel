@@ -110,7 +110,7 @@ describe('/api/openrouter', () => {
     });
   });
 
-  it('starts free on a free model, and lets only free models’ companies train', async () => {
+  it('starts free on a free model, and never lets companies train because of it', async () => {
     const { call, config, evictProvider } = setup(
       { provider: 'llama-cpp' },
       { localModels: ['x'] },
@@ -123,7 +123,7 @@ describe('/api/openrouter', () => {
       model: 'z-ai/glm-5.3:free',
       madeDefault: false,
     });
-    expect(config().openrouter).toMatchObject({ start: 'free', allowTrainingOnFreeModels: true });
+    expect(config().openrouter).toEqual({ start: 'free' });
     // The working on-device model stays the default.
     expect(config().provider).toBe('llama-cpp');
     expect(evictProvider).toHaveBeenCalledWith('openrouter');

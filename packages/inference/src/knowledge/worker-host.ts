@@ -147,9 +147,15 @@ export function createWorkerCatalogHost(): KnowledgeCatalogHost {
     validate: async (rootDir, deep) =>
       // biome-ignore lint/suspicious/noExplicitAny: worker returns the structured report verbatim
       (await call('validate', [rootDir, deep])) as any,
-    topics: async (key) =>
+    fields: async (key) =>
+      (await call('fields', [key])) as Awaited<ReturnType<KnowledgeCatalogHost['fields']>>,
+    fieldCounts: async (keys, request) =>
+      (await call('fieldCounts', [keys, request])) as Awaited<
+        ReturnType<KnowledgeCatalogHost['fieldCounts']>
+      >,
+    topics: async (key, scope) =>
       // biome-ignore lint/suspicious/noExplicitAny: structured-clone round trip preserves the shape
-      (await call('topics', [key])) as any,
+      (await call('topics', [key, scope])) as any,
     documentsPage: async (key, opts) =>
       // biome-ignore lint/suspicious/noExplicitAny: structured-clone round trip preserves the shape
       (await call('documentsPage', [key, opts])) as any,

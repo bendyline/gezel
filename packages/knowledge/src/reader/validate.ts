@@ -10,6 +10,7 @@
 import { createHash } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
 import type { KnowledgeCatalogManifest } from '@bendyline/gezk';
 import {
   KnowledgeCatalogManifestSchema,
@@ -57,7 +58,8 @@ export interface ValidateCatalogOptions {
 /**
  * Which deep checks a passing report stands for. Raise it whenever deep mode
  * gains or tightens a check, so catalogs that passed the older ones are
- * looked at again (`deepVerificationStamp`).
+ * looked at again (`deepVerificationStamp`). A check for a format that earlier
+ * readers refused needs no raise: no catalog of it can have passed them.
  */
 export const DEEP_VALIDATION_REVISION = 1;
 
@@ -174,6 +176,13 @@ export async function validateExtractedCatalog(
         );
       }
     }
+    if (formatAtLeast(manifest.formatVersion, '0.9')) {
+      check(
+        'fields-echo',
+        canonicalizeJson(handle.fields) === canonicalizeJson(manifest.fields),
+        'the router and the manifest must declare the same fields, in the same order',
+      );
+    }
     const topics = handle.topics();
     check('toc-present', topics.length >= 1, `${topics.length} topics`);
     check('topics-tree', ...topicTreeProblem(topics));
@@ -263,6 +272,10 @@ export async function validateExtractedCatalog(
         bodies.maxCompressedBytes <= MAX_KNOWLEDGE_DOCUMENT_BYTES + 1024,
         `largest compressed body is ${bodies.maxCompressedBytes} bytes`,
       );
+      if (handle.schemaVersion >= 6) {
+        const problems = handle.fieldProblems();
+        check('document-fields', problems.length === 0, problems.join('; ') || undefined);
+      }
       const mediaRowCounts = { image: 0, video: 0, audio: 0 };
       for (const shard of handle.shards) {
         // A dedicated read-only connection per shard (immutable files share
@@ -346,6 +359,10 @@ export async function validateExtractedCatalog(
               `media rows naming an undeclared or mismatched asset: ${wrong.join(', ')}`,
             );
             for (const r of rows) mediaRowCounts[r.modality] += 1;
+          }
+          if (handle.schemaVersion >= 6) {
+            const problem = chunkRangeProblem(handle.chunkRanges(shard.id), db);
+            check(`chunk-ranges:${shard.path}`, problem === null, problem ?? undefined);
           }
           const span = db.prepare('SELECT MIN(id) AS lo, MAX(id) AS hi FROM chunks').get() as {
             lo: number | bigint | null;
@@ -436,6 +453,38 @@ export async function validateExtractedCatalog(
   }
 
   return report(manifest);
+}
+
+/**
+ * A filter goes from documents to chunks by the range the router gives each
+ * document (index schema 6), so the shard must hold exactly those chunks there.
+ */
+function chunkRangeProblem(
+  ranges: Iterable<{ id: string; first: number; count: number }>,
+  db: DatabaseSync,
+): string | null {
+  const stored = new Map(
+    db
+      .prepare(
+        'SELECT document_id, MIN(id) AS first, MAX(id) AS last, COUNT(*) AS c FROM chunks GROUP BY document_id',
+      )
+      .all()
+      .map((row) => [String(row.document_id), row]),
+  );
+  for (const { id, first, count } of ranges) {
+    const row = stored.get(id);
+    if (
+      !row ||
+      Number(row.first) !== first ||
+      Number(row.c) !== count ||
+      Number(row.last) !== first + count - 1
+    ) {
+      return `document ${id} should have chunks ${first} to ${first + count - 1}`;
+    }
+    stored.delete(id);
+  }
+  const [extra] = stored.keys();
+  return extra === undefined ? null : `the router gives no chunks to document ${extra}`;
 }
 
 /** `[…](assets/…)` and `![…](assets/…)` targets in a body, deduplicated. */

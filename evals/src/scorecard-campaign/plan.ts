@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CHAT_PROVIDERS, categorizeProvider } from '../providers.ts';
+import { DEFAULT_REPAIR_POLICY } from '../repair-policy.ts';
 import { suiteScenarios } from '../suites.ts';
 
 const identifier = z.string().regex(/^[a-z0-9][a-z0-9._-]*$/);
@@ -46,7 +47,7 @@ export function comparisonDefinition(value: unknown, sourceHome: string) {
       suite,
       id: s.id,
       timeoutMs: s.timeoutMs ?? null,
-      repairPolicy: s.repairPolicy ?? 'harness',
+      repairPolicy: s.repairPolicy ?? DEFAULT_REPAIR_POLICY,
       requires: s.requires ?? [],
       imageModel: s.defaultImageModelId ?? null,
       judge: s.judge ?? null,

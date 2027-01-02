@@ -66,7 +66,7 @@ Suite (the standard path) or ad-hoc matrix (cross-scenario × N):
 pnpm eval:all --count <N> --suite <core|smoke|extended-*|headroom>
 pnpm eval:all --count <N> --scenarios <comma,list>   # ad-hoc; mutually exclusive with --suite
 pnpm eval:all --generalist on|off|auto ...            # force the generalist-mode arm (docs/generalist-mode.md); A/B via pnpm eval:ab-generalist
-pnpm eval:all --repair-policy runtime ...              # craftbook scenarios only: no harness repair turns, the runtime's own gates decide (eval:ab-generalist's default)
+pnpm eval:all --repair-policy review|runtime|harness ...  # default review: feedback only on what a reviewer without the answers could see; runtime: none; harness: the grader's own findings, diagnostic only (docs/eval-strategy.md "What the harness may tell the model")
 ```
 
 `--llm-judge` opt-in: after the trial, sends the final HTML artifact +

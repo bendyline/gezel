@@ -1,5 +1,5 @@
 /**
- * `.gezk` compiler (gezk 0.7; spec in bendyline/gezk). One owner of normalization, chunk
+ * `.gezk` compiler (gezk 0.7 to 0.9; spec in bendyline/gezk). One owner of normalization, chunk
  * ids, embedding-profile conformance, SQLite schema, shard assignment,
  * centroid routing, and deterministic archive layout — the CLI's Markdown
  * adapter and Qualla's Wikipedia adapter both feed this API.
@@ -36,18 +36,24 @@ import type {
   KnowledgeCatalogManifest,
   KnowledgeChunkingProfile,
   KnowledgeEmbeddingProfile,
+  KnowledgeField,
+  KnowledgeFieldValue,
 } from '@bendyline/gezk';
 import {
   GEZK_MANIFEST_KIND,
   KnowledgeCatalogManifestSchema,
+  KnowledgeFieldsSchema,
   KnowledgeLocationsSchema,
   KnowledgeOrdinalSchema,
   KnowledgeTocReferenceSchema,
   canonicalizeJson,
   embeddingProfileMinimumFormat,
+  fieldValueList,
+  formatAtLeast,
   isKnowledgeMediaAssetPath,
   normalizeLongitude,
   spatialManifest,
+  unknownReservedFields,
 } from '@bendyline/gezk';
 import { writeGezkArchive } from '../archive/write.js';
 import { passageEmbedInput } from '../chunking/embed-input.js';
@@ -71,7 +77,7 @@ import {
   SHARD_MAX_CHUNKS,
   SHARD_TARGET_CHUNKS,
 } from '../format/constants.js';
-import { ROUTER_DDL, shardDdlFor } from '../format/ddl.js';
+import { routerDdlFor, shardDdlFor } from '../format/ddl.js';
 import { hashFileStreaming } from '../format/file-hash.js';
 import { chunkContentHash, chunkUid, documentSlug } from '../format/ids.js';
 import { DatabaseSync } from '../format/node-sqlite.js';
@@ -81,6 +87,7 @@ import {
   quantizeBinaryForProfile,
   quantizeInt8,
 } from '../format/quantize.js';
+import { storedFieldValue } from '../reader/field-index.js';
 import { SMOKE_QUERY_TOP_N, documentSmokeQueryMisses } from '../reader/fts-query.js';
 import { KNOWLEDGE_TOOLCHAIN } from '../toolchain.js';
 import {
@@ -116,6 +123,12 @@ export interface CompileKnowledgeCatalogOptions {
   };
   /** The shipped table of contents — the compiler REJECTS an empty list. */
   topics: CompileTopic[];
+  /**
+   * The typed fields documents may give values (`CatalogDocument.fields`), for
+   * readers to filter and count on. Declaring any makes the catalog format 0.9;
+   * an undeclared field or a value of the wrong type fails the build.
+   */
+  fields?: KnowledgeField[];
   documents: AsyncIterable<CatalogDocument>;
   outputPath: string;
   embeddingProfile: KnowledgeEmbeddingProfile;
@@ -235,6 +248,8 @@ interface PreparedDocument {
   chunks: MarkdownChunk[];
   /** Media rows, written after the text chunks (0.8). */
   media: MediaRow[];
+  /** What the document says about each declared field, by its position (0.9). */
+  fields: Array<{ field: number; values: KnowledgeFieldValue[] }>;
 }
 
 export async function compileKnowledgeCatalog(
@@ -246,6 +261,7 @@ export async function compileKnowledgeCatalog(
     );
   }
   const topicById = assertTopicForest(opts.topics);
+  const fields = declaredFields(opts.fields ?? []);
   const { assets: preparedAssets, skippedPaths } = prepareAssets(
     opts.assets ?? [],
     opts.extraFiles ?? {},
@@ -301,6 +317,7 @@ export async function compileKnowledgeCatalog(
       metaJson: encodeDocumentMeta(doc),
       chunks: chunkMarkdownProfile(normalizeMarkdown(doc.markdown), chunkerOpts),
       media: [],
+      fields: documentFields(fields, doc),
     });
   }
   prepared.sort((a, b) =>
@@ -341,9 +358,11 @@ export async function compileKnowledgeCatalog(
   const totalRows = totalChunks + totalMedia;
   const rowsOf = (p: PreparedDocument): number => p.chunks.length + p.media.length;
 
-  const formatVersion = catalogFormatVersion(profile, preparedAssets, totalMedia);
+  const formatVersion = catalogFormatVersion(profile, preparedAssets, totalMedia, fields.length);
   const indexSchemaVersion = GEZK_FORMAT_GENERATIONS[formatVersion];
   const shardDdl = shardDdlFor(indexSchemaVersion);
+  /** Schema 6 numbers its documents, which is what field values hang on. */
+  const numbered = indexSchemaVersion >= 6;
 
   const shardTarget = opts.shardTargetChunks ?? SHARD_TARGET_CHUNKS;
   const embedded = totalRows <= shardTarget;
@@ -432,7 +451,7 @@ export async function compileKnowledgeCatalog(
     }
   };
   try {
-    router.exec(ROUTER_DDL);
+    router.exec(routerDdlFor(indexSchemaVersion));
     // One transaction per database for the whole build: without it every
     // insert autocommits (journal DELETE ⇒ an fsync each), which turns a
     // thousand-document build into minutes on Windows.
@@ -457,6 +476,7 @@ export async function compileKnowledgeCatalog(
       embedding_profile_json: JSON.stringify(profile),
       chunking_profile_json: JSON.stringify(opts.chunkingProfile),
       created_at: opts.catalog.createdAt,
+      ...(numbered ? { fields_json: JSON.stringify(fields) } : {}),
       ...(opts.toolchain ? { toolchain_json: JSON.stringify(opts.toolchain) } : {}),
     });
 
@@ -483,14 +503,22 @@ export async function compileKnowledgeCatalog(
       }
     }
 
-    // documents + aliases + doc-FTS
+    // documents + aliases + doc-FTS (+ numbers and field values from schema 6)
     {
       const insertDoc = router.prepare(
         `INSERT INTO documents (id, title, slug, summary, language, topic_id, ordinal, shard_id,
         chunk_count, source_url, source_revision, source_updated_at, attribution_json, meta_json,
-        body_codec, body_blob)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        body_codec, body_blob${numbered ? ', n, chunk_first' : ''})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${numbered ? ', ?, ?' : ''})`,
       );
+      const insertValue = numbered
+        ? router.prepare('INSERT INTO field_values (field, value, n) VALUES (?, ?, ?)')
+        : null;
+      const insertEmpty = numbered
+        ? router.prepare('INSERT INTO field_empty (field, n) VALUES (?, ?)')
+        : null;
+      /** Chunks the documents before this one have put in each shard. */
+      const chunksBefore = new Map<number, number>();
       const insertLocation = router.prepare(
         `INSERT INTO document_locations (document_id, location_id, latitude, longitude, role, provenance_json)
          VALUES (?, ?, ?, ?, ?, ?)`,
@@ -502,9 +530,15 @@ export async function compileKnowledgeCatalog(
         'INSERT OR IGNORE INTO aliases (alias, document_id) VALUES (?, ?)',
       );
       const insertFts = router.prepare(
-        'INSERT INTO fts_documents (title, summary, aliases, document_id) VALUES (?, ?, ?, ?)',
+        numbered
+          ? 'INSERT INTO fts_documents (title, summary, aliases, document_id, rowid) VALUES (?, ?, ?, ?, ?)'
+          : 'INSERT INTO fts_documents (title, summary, aliases, document_id) VALUES (?, ?, ?, ?)',
       );
-      for (const p of prepared) {
+      for (const [index, p] of prepared.entries()) {
+        const n = BigInt(index + 1);
+        const shardId = shardOf.get(p.doc.id) as number;
+        const before = chunksBefore.get(shardId) ?? 0;
+        chunksBefore.set(shardId, before + rowsOf(p));
         const body = Buffer.from(normalizeMarkdown(p.doc.markdown), 'utf8');
         if (body.byteLength > MAX_KNOWLEDGE_DOCUMENT_BYTES) {
           throw new Error(
@@ -528,7 +562,7 @@ export async function compileKnowledgeCatalog(
           p.doc.language,
           p.leafTopicId,
           p.doc.ordinal === undefined ? null : BigInt(p.doc.ordinal),
-          BigInt(shardOf.get(p.doc.id) as number),
+          BigInt(shardId),
           BigInt(rowsOf(p)),
           p.doc.sourceUrl ?? null,
           p.doc.sourceRevision ?? null,
@@ -537,7 +571,14 @@ export async function compileKnowledgeCatalog(
           p.metaJson,
           useBrotli ? 'br' : 'none',
           blob,
+          ...(numbered ? [n, rowsOf(p) === 0 ? null : BigInt(before + 1)] : []),
         );
+        for (const { field, values } of p.fields) {
+          if (values.length === 0) insertEmpty?.run(BigInt(field), n);
+          for (const value of values) {
+            insertValue?.run(BigInt(field), storedFieldValue(value), n);
+          }
+        }
         for (const location of p.doc.locations ?? []) {
           const provenance = location.provenance ? canonicalizeJson(location.provenance) : null;
           if (provenance !== null && Buffer.byteLength(provenance) > 16_384) {
@@ -563,7 +604,13 @@ export async function compileKnowledgeCatalog(
         }
         const aliases = [...new Set(p.doc.aliases ?? [])].sort();
         for (const alias of aliases) insertAlias.run(alias, p.doc.id);
-        insertFts.run(p.doc.title, p.doc.summary ?? '', aliases.join(' '), p.doc.id);
+        insertFts.run(
+          p.doc.title,
+          p.doc.summary ?? '',
+          aliases.join(' '),
+          p.doc.id,
+          ...(numbered ? [n] : []),
+        );
       }
     }
 
@@ -920,7 +967,7 @@ export async function compileKnowledgeCatalog(
         chunks: totalRows,
         shards: shardCount,
         assets: preparedAssets.length,
-        ...(formatVersion === '0.8' ? { media: mediaCounts } : {}),
+        ...(formatAtLeast(formatVersion, '0.8') ? { media: mediaCounts } : {}),
       },
       files: [...files].sort((a, b) => (a.path < b.path ? -1 : 1)),
       spatial: spatialManifest(
@@ -928,6 +975,7 @@ export async function compileKnowledgeCatalog(
           (p.doc.locations ?? []).map((location) => ({ documentId: p.doc.id, location })),
         ),
       ),
+      ...(numbered ? { fields } : {}),
       requires: { formatVersion, features: [] },
       ...(smokeQueries && smokeQueries.length > 0 ? { smokeQueries } : {}),
       toolchain: opts.toolchain ?? KNOWLEDGE_TOOLCHAIN,
@@ -1043,6 +1091,52 @@ function encodeDocumentMeta(doc: CatalogDocument): string | null {
   return json;
 }
 
+/** The catalog's field declarations, checked. */
+function declaredFields(input: KnowledgeField[]): KnowledgeField[] {
+  const parsed = KnowledgeFieldsSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(
+      `the catalog's fields are not valid: ${parsed.error.issues
+        .map((issue) => `${issue.message} (${issue.path.join('.')})`)
+        .join('; ')}`,
+    );
+  }
+  const unknown = unknownReservedFields(parsed.data);
+  if (unknown.length > 0) {
+    throw new Error(
+      `field ids under 'gezk.' belong to the specification, which has no ${unknown.join(', ')}`,
+    );
+  }
+  return parsed.data;
+}
+
+/** A document's values by field position, or a build failure that names the document. */
+function documentFields(
+  declared: KnowledgeField[],
+  doc: CatalogDocument,
+): PreparedDocument['fields'] {
+  const given = Object.entries(doc.fields ?? {});
+  for (const [id] of given) {
+    if (!declared.some((field) => field.id === id)) {
+      throw new Error(
+        `document ${doc.id} gives a value for '${id}', which the catalog does not declare as a field`,
+      );
+    }
+  }
+  return declared.flatMap((field, index) => {
+    const raw =
+      doc.fields && Object.hasOwn(doc.fields, field.id) ? doc.fields[field.id] : undefined;
+    if (raw === undefined) return [];
+    try {
+      return [{ field: index, values: fieldValueList(field, raw) }];
+    } catch (error) {
+      throw new Error(
+        `document ${doc.id}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  });
+}
+
 /** A body may only reference assets the archive ships. */
 function assertAssetReferencesDeclared(
   prepared: PreparedDocument[],
@@ -1062,8 +1156,9 @@ function assertAssetReferencesDeclared(
 }
 
 /**
- * The oldest generation that can express this catalog: 0.7, unless the
- * embedding profile uses 0.8 vocabulary or the catalog ships audio or video.
+ * The oldest generation that can express this catalog: 0.7, unless it declares
+ * fields (0.9), the embedding profile uses 0.8 vocabulary or the catalog ships
+ * audio or video (0.8).
  * Writing the oldest one keeps catalog updates reaching every reader that
  * can open them, instead of cutting installs off at each format bump.
  */
@@ -1071,7 +1166,9 @@ export function catalogFormatVersion(
   profile: KnowledgeEmbeddingProfile,
   assets: ReadonlyArray<{ path: string }>,
   mediaRows = 0,
-): Extract<GezkFormatVersion, '0.7' | '0.8'> {
+  fields = 0,
+): Extract<GezkFormatVersion, '0.7' | '0.8' | '0.9'> {
+  if (fields > 0) return '0.9';
   const needsMedia = mediaRows > 0 || assets.some((asset) => isKnowledgeMediaAssetPath(asset.path));
   return needsMedia || embeddingProfileMinimumFormat(profile) === '0.8' ? '0.8' : '0.7';
 }

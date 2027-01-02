@@ -39,14 +39,21 @@ import type {
   KnowledgeAvailableCatalog,
   KnowledgeCatalogRef,
   KnowledgeCatalogStatus,
+  KnowledgeCountsRequest,
+  KnowledgeCountsResponse,
   KnowledgeDocumentInitial as KnowledgeDocumentInitialWire,
   KnowledgeDocumentRead as KnowledgeDocumentReadWire,
   KnowledgeDocumentSummary as KnowledgeDocumentSummaryWire,
+  KnowledgeFieldFilter,
+  KnowledgeFieldsRequest,
+  KnowledgeFieldsResponse,
   KnowledgeInstallEvent,
   KnowledgeInstallRequest,
   KnowledgeNearbyRequest,
   KnowledgeNearbyResponse,
+  KnowledgeNotSearched,
   KnowledgePassageRead as KnowledgePassageReadWire,
+  KnowledgeRadius,
   KnowledgeSearchRequest,
   KnowledgeTopicNode as KnowledgeTopicNodeWire,
   KnowledgeUpdatesResponse,
@@ -1023,6 +1030,14 @@ export interface KnowledgeInstallJobSnapshot {
 
 export type KnowledgeTopicNode = KnowledgeTopicNodeWire;
 export type KnowledgeDocumentSummary = KnowledgeDocumentSummaryWire;
+/** What a browse request over one catalog keeps to. */
+export interface KnowledgeListing {
+  topicId?: string;
+  /** False lists only what is filed directly under the topic. */
+  descendants?: boolean;
+  filter?: KnowledgeFieldFilter;
+  spatial?: KnowledgeRadius;
+}
 export type KnowledgeDocumentInitial = KnowledgeDocumentInitialWire;
 export type KnowledgeDocumentRead = KnowledgeDocumentReadWire;
 export type KnowledgePassageRead = KnowledgePassageReadWire;
@@ -1845,16 +1860,58 @@ export class GezelClient {
     return this.request('DELETE', `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}`);
   }
 
+  /**
+   * A Gezel older than field filters ignores one and answers as if nobody had
+   * asked, so an answer to a filter that does not say which catalogs it left
+   * out (`notSearched`) is refused.
+   */
+  private async filtered<T extends { notSearched?: KnowledgeNotSearched[] }>(
+    filter: KnowledgeFieldFilter | undefined,
+    answer: Promise<T>,
+  ): Promise<T> {
+    const result = await answer;
+    if (filter?.length && !result.notSearched) {
+      throw new Error('This Gezel cannot filter knowledge by fields. Update Gezel and try again.');
+    }
+    return result;
+  }
+
   nearbyKnowledge(body: KnowledgeNearbyRequest): Promise<KnowledgeNearbyResponse> {
-    return this.request('POST', '/api/knowledge/nearby', body);
+    return this.filtered(body.filter, this.request('POST', '/api/knowledge/nearby', body));
   }
 
-  searchKnowledge(body: KnowledgeSearchRequest): Promise<{ results: UnifiedSearchResult[] }> {
-    return this.request('POST', '/api/knowledge/search', body);
+  /** With a `filter`, `notSearched` names the catalogs that lack a field it asks for. */
+  searchKnowledge(
+    body: KnowledgeSearchRequest,
+  ): Promise<{ results: UnifiedSearchResult[]; notSearched?: KnowledgeNotSearched[] }> {
+    return this.filtered(body.filter, this.request('POST', '/api/knowledge/search', body));
   }
 
-  knowledgeCatalogTopics(catalogId: string): Promise<{ topics: KnowledgeTopicNode[] }> {
-    return this.request('GET', `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/topics`);
+  /** The typed fields the enabled catalogs declare: what a `filter` can ask for. */
+  knowledgeFields(body: KnowledgeFieldsRequest = {}): Promise<KnowledgeFieldsResponse> {
+    const params = new URLSearchParams();
+    for (const catalog of body.catalogs ?? []) params.append('catalog', catalog);
+    const query = params.toString();
+    return this.request('GET', `/api/knowledge/fields${query ? `?${query}` : ''}`);
+  }
+
+  /** How many documents have each value of a field, exactly. */
+  countKnowledge(body: KnowledgeCountsRequest): Promise<KnowledgeCountsResponse> {
+    return this.request('POST', '/api/knowledge/counts', body);
+  }
+
+  /** The topic tree. With a filter or a place, its counts are of what passes. */
+  knowledgeCatalogTopics(
+    catalogId: string,
+    opts: Pick<KnowledgeListing, 'filter' | 'spatial'> = {},
+  ): Promise<{ topics: KnowledgeTopicNode[]; notSearched?: KnowledgeNotSearched[] }> {
+    return this.filtered(
+      opts.filter,
+      this.request(
+        'GET',
+        `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/topics${listingQuery(opts)}`,
+      ),
+    );
   }
 
   /**
@@ -1864,39 +1921,33 @@ export class GezelClient {
    */
   knowledgeCatalogDocuments(
     catalogId: string,
-    opts?: {
-      topicId?: string;
-      offset?: number;
-      limit?: number;
-      descendants?: boolean;
-      around?: string;
-    },
-  ): Promise<{ documents: KnowledgeDocumentSummary[]; total: number; offset?: number }> {
-    const params = new URLSearchParams();
-    if (opts?.topicId) params.set('topic', opts.topicId);
-    if (opts?.offset) params.set('offset', String(opts.offset));
-    if (opts?.limit) params.set('limit', String(opts.limit));
-    if (opts?.descendants === false) params.set('descendants', '0');
-    if (opts?.around) params.set('around', opts.around);
-    const query = params.toString();
-    return this.request(
-      'GET',
-      `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/documents${query ? `?${query}` : ''}`,
+    opts: KnowledgeListing & { offset?: number; limit?: number; around?: string } = {},
+  ): Promise<{
+    documents: KnowledgeDocumentSummary[];
+    total: number;
+    offset?: number;
+    notSearched?: KnowledgeNotSearched[];
+  }> {
+    return this.filtered(
+      opts.filter,
+      this.request(
+        'GET',
+        `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/documents${listingQuery(opts)}`,
+      ),
     );
   }
 
   /** Where each slug initial first appears in the same listing, for an A–Z index. */
   knowledgeCatalogDocumentInitials(
     catalogId: string,
-    opts?: { topicId?: string; descendants?: boolean },
-  ): Promise<{ initials: KnowledgeDocumentInitial[] }> {
-    const params = new URLSearchParams();
-    if (opts?.topicId) params.set('topic', opts.topicId);
-    if (opts?.descendants === false) params.set('descendants', '0');
-    const query = params.toString();
-    return this.request(
-      'GET',
-      `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/documents/initials${query ? `?${query}` : ''}`,
+    opts: KnowledgeListing = {},
+  ): Promise<{ initials: KnowledgeDocumentInitial[]; notSearched?: KnowledgeNotSearched[] }> {
+    return this.filtered(
+      opts.filter,
+      this.request(
+        'GET',
+        `/api/knowledge/catalogs/${encodeURIComponent(catalogId)}/documents/initials${listingQuery(opts)}`,
+      ),
     );
   }
 
@@ -7191,15 +7242,36 @@ export class GezelClient {
 
   /** Unified indexed search across project content, artifacts, memory, and shared documents. */
   toolKnowledgeNearby(id: string, body: KnowledgeNearbyRequest): Promise<KnowledgeNearbyResponse> {
+    return this.filtered(
+      body.filter,
+      this.request('POST', `/api/projects/${encodeURIComponent(id)}/tools/knowledge-nearby`, body),
+    );
+  }
+
+  toolKnowledgeFields(
+    id: string,
+    body: KnowledgeFieldsRequest = {},
+  ): Promise<KnowledgeFieldsResponse> {
     return this.request(
       'POST',
-      `/api/projects/${encodeURIComponent(id)}/tools/knowledge-nearby`,
+      `/api/projects/${encodeURIComponent(id)}/tools/knowledge-fields`,
+      body,
+    );
+  }
+
+  toolKnowledgeCounts(id: string, body: KnowledgeCountsRequest): Promise<KnowledgeCountsResponse> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/tools/knowledge-counts`,
       body,
     );
   }
 
   toolSearch(id: string, body: ProjectSearchRequest): Promise<ProjectSearchResponse> {
-    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/tools/search`, body);
+    return this.filtered(
+      body.filter,
+      this.request('POST', `/api/projects/${encodeURIComponent(id)}/tools/search`, body),
+    );
   }
 
   toolSecurityScan(id: string, body: SecurityScanRequest = {}): Promise<SecurityScanResponse> {
@@ -9447,6 +9519,21 @@ export class GezelClient {
 }
 
 /** `?a=1&b=2` from a request's defined fields; empty when it has none. */
+function listingQuery(
+  listing: KnowledgeListing & { offset?: number; limit?: number; around?: string },
+): string {
+  const params = new URLSearchParams();
+  if (listing.topicId) params.set('topic', listing.topicId);
+  if (listing.offset) params.set('offset', String(listing.offset));
+  if (listing.limit) params.set('limit', String(listing.limit));
+  if (listing.descendants === false) params.set('descendants', '0');
+  if (listing.around) params.set('around', listing.around);
+  if (listing.filter) params.set('filter', JSON.stringify(listing.filter));
+  if (listing.spatial) params.set('spatial', JSON.stringify(listing.spatial));
+  const query = params.toString();
+  return query ? `?${query}` : '';
+}
+
 function queryString(req: object): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(req)) {

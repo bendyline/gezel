@@ -27,6 +27,7 @@
  */
 
 import type { RuntimeReport } from './html-validation.ts';
+import { formatReviewNote, pageErrorObservations } from './review-feedback.ts';
 import type { EvalContext } from './types.ts';
 
 /**
@@ -117,6 +118,11 @@ export async function postRuntimeFeedback(
   // repair turn, including runtime-assertion nudges.
   if (ctx.repairPolicy === 'runtime') return;
   if (!report.ran || report.failed.length === 0) return;
+  // Under `review` only what the browser itself reports goes back; the
+  // scenario's assertions are the grader's (see review-feedback.ts).
+  const review = ctx.repairPolicy === 'review';
+  const observations = review ? pageErrorObservations(report.pageErrors) : [];
+  if (review && observations.length === 0) return;
 
   let posted = nudgeMemory.get(ctx);
   if (!posted) {
@@ -150,7 +156,9 @@ export async function postRuntimeFeedback(
     return;
   }
 
-  const text = formatNudge(filePath, report, attemptNum, fileContent, options.extraInstruction);
+  const text = review
+    ? formatReviewNote(filePath, observations)
+    : formatNudge(filePath, report, attemptNum, fileContent, options.extraInstruction);
   const expectedDeliverable =
     options.expectedDeliverable === undefined
       ? ({ kind: 'file', filePath } as const)
@@ -158,7 +166,7 @@ export async function postRuntimeFeedback(
   try {
     await ctx.client.messageGezel(target.gezelId, {
       fromGezelId: ctx.meesterId,
-      fileTurnIntent: { kind: 'repair-file', path: filePath },
+      ...(review ? {} : { fileTurnIntent: { kind: 'repair-file' as const, path: filePath } }),
       text,
       suppressReply: true,
       ...(expectedDeliverable ? { expectedDeliverable } : {}),

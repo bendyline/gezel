@@ -109,7 +109,7 @@ Media embeddings have their own storage path: content indexes keep them in a pla
 
 ## What a `.gezk` file contains
 
-A `.gezk` is a portable reference catalog containing its source documents and prepared search indexes. The open format is specified in [bendyline/gezk](https://github.com/bendyline/gezk). The current source implementation writes the [0.7 draft specification](https://github.com/bendyline/gezk/blob/main/spec/gezk-0.7.md), paired with index schema 4, and retains reads of 0.5/schema 2 and 0.6/schema 3. Published reader packages may support earlier generations: check the supported format set of the reader you deploy.
+A `.gezk` is a portable reference catalog containing its source documents and prepared search indexes. The open format is specified in [bendyline/gezk](https://github.com/bendyline/gezk). The compiler writes the oldest version that can express a catalog: the [0.7 draft specification](https://github.com/bendyline/gezk/blob/main/spec/gezk-0.7.md) (index schema 4) for most, 0.8 (schema 5) for one with searchable media, and 0.9 (schema 6) for one with typed fields. The reader opens all of these, and 0.5/schema 2 and 0.6/schema 3. Published reader packages may support earlier generations: check the supported format set of the reader you deploy.
 
 The format version, index schema version, catalog's content version, and npm package version are separate identifiers. While the format remains `0.x`, a new minor format can be incompatible. Readers accept an explicit set of generations and refuse unsupported versions with a reported reason.
 
@@ -121,7 +121,7 @@ my-reference.gezk
   LICENSES/catalog.txt             content license
   LICENSES/source-notices.json      optional source attribution
   assets/...                       optional document images
-  index/router.db                  topics, documents, bodies, locations, routing centroids
+  index/router.db                  topics, documents, bodies, locations, fields, routing centroids
   index/shards/000.db               chunks, FTS5, binary and int8 vectors
   index/shards/001.db               additional shards when needed
 ```
@@ -139,6 +139,12 @@ Catalog databases need **stock SQLite with FTS5**, without sqlite-vec. Vectors a
 In the 0.7 draft, `topic_documents` lets one document appear under several table-of-contents topics. Its body, chunks, vectors, and citation identity remain canonical. A subtree listing deduplicates documents before counting and pagination, so a shared placement does not create another search result or another copy of a passage.
 
 The draft also carries typed geographic points in `document_locations`. A `subject` location describes what an article is about; an `associated` location records a related place. Radius discovery uses subject locations and the `sphere-6371000` distance contract, not a guess based on place names in prose. A spatial search first restricts eligible documents, then searches passages in that set. Catalogs without usable subject coordinates can still be searched normally. See the companion reference for [`nearby` and radius-filtered search](knowledge-command-line.md).
+
+### Typed fields
+
+A catalog can declare fields of its own, such as the product a manual is for or the date it was published, and its documents can give values for them. The format knows four types (keyword, date, number and boolean) and not what a field means. A search, a listing, a radius query and a count can then be held to the documents that pass a filter. The reader works out which documents those are before it looks at any passage, so a filter never leaves you with fewer results than there are.
+
+The reader is careful about what it doesn't know. A document that says nothing about a field is different from one that says "none", and it never passes a filter on that field. A date that is only a year passes a range only when the whole year is inside it. When you search several catalogs, one that does not have the field is left out, and the answer names it: "not searched" is not the same as "nothing found".
 
 ### Catalog compilation
 

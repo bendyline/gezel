@@ -246,7 +246,7 @@ command says what to install.
 
 ## Knowledge catalogs
 
-See [Working with knowledge catalogs](knowledge-command-line.md) for the complete reference, including validation, signing, location search, removal, Parquet export, and a build–validate–install walkthrough. [How knowledge works in Gezel](how-knowledge-works.md) explains the embeddings and storage behind these commands.
+See [Working with knowledge catalogs](knowledge-command-line.md) for the complete reference, including validation, signing, location search, typed fields, removal, Parquet export, and a build–validate–install walkthrough. [How knowledge works in Gezel](how-knowledge-works.md) explains the embeddings and storage behind these commands.
 
 ```
 gezel knowledge init <dir>  scaffold a catalog folder

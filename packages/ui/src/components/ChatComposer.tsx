@@ -2353,15 +2353,6 @@ export function ChatComposer({
                   @{m.label}
                 </span>
               ))}
-            {/* Who and which conversation are one line of context: as a second
-              row, the thread picker made four layers of chrome before the
-              text box. It wraps to its own line only when the row is full. */}
-            {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
-              <details className="chat-composer-to-thread chat-thread-history">
-                <summary>Conversation history</summary>
-                {belowAddressLine}
-              </details>
-            )}
             {recipientGezels && onPrimaryRecipientChange && recipientGezels.length > 0 && (
               <ChatRecipientPicker
                 gezels={recipientGezels}
@@ -2384,6 +2375,12 @@ export function ChatComposer({
                 }
               />
             )}
+            {/* Who and which conversation are one line of context: as a second
+              row, the thread picker made four layers of chrome before the
+              text box. It wraps to its own line only when the row is full. */}
+            {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
+              <div className="chat-composer-to-thread">{belowAddressLine}</div>
+            )}
             {features?.expand !== false && (
               <ComposerExpandButton
                 expanded={expanded}
@@ -2395,15 +2392,7 @@ export function ChatComposer({
             {addressLineTrailing}
           </div>
         )}
-        {/* Project chat's thread row is a band of the compose frame, matched
-          by the terminal's folder row, so it stays open there. */}
-        {!threadBarInToolbar && threadBarOwnRow && belowAddressLine}
-        {!threadBarInToolbar && !threadBarOwnRow && !showAddress && belowAddressLine && (
-          <details className="chat-thread-history">
-            <summary>Conversation history</summary>
-            {belowAddressLine}
-          </details>
-        )}
+        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine}
         <div className="chat-editor-wrap">
           {openCommandQuery !== null && (
             <div className="chat-open-command-menu" role="menu" aria-label="Open targets">

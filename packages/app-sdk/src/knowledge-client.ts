@@ -9,6 +9,14 @@ import {
   type AppKnowledgeArticleRead,
   AppKnowledgeArticleReadSchema,
   AppKnowledgeArticleSchema,
+  type AppKnowledgeCounts,
+  type AppKnowledgeCountsQuery,
+  AppKnowledgeCountsQuerySchema,
+  AppKnowledgeCountsSchema,
+  type AppKnowledgeFields,
+  type AppKnowledgeFieldsQuery,
+  AppKnowledgeFieldsQuerySchema,
+  AppKnowledgeFieldsSchema,
   type AppKnowledgePlaces,
   type AppKnowledgePlacesQuery,
   AppKnowledgePlacesQuerySchema,
@@ -46,6 +54,27 @@ export interface KnowledgeState extends AppKnowledgeState {
     percent: number | null;
   } | null;
 }
+
+/** What a Gezel answers to a field it does not know: 422 from the daemon, 400 from some transports. */
+const isRefused = (error: unknown): error is GezelSdkError =>
+  error instanceof GezelSdkError && (error.status === 400 || error.status === 422);
+
+/**
+ * The query passed this SDK's own schema, so a Gezel that refuses one with a
+ * `filter` predates filters. Say that, and never search without the filter
+ * instead: the answer would look filtered and not be.
+ */
+const filtersUnsupported = (error: unknown): unknown =>
+  isRefused(error)
+    ? new GezelSdkError(
+        'This Gezel cannot filter knowledge by fields. Update Gezel and try again.',
+        {
+          code: 'unsupported',
+          ...(error.status ? { status: error.status } : {}),
+          cause: error,
+        },
+      )
+    : error;
 
 /** Narrow catalog authority. Never accepts file paths, URLs, or project IDs. */
 export class KnowledgeClient {
@@ -159,12 +188,19 @@ export class KnowledgeClient {
    * `candidates` are the app's own passages (`knowledge://local/…`), ranked
    * with the catalogs' under one judgement. A Gezel that predates them gets
    * the query without them, and they take turns with its passages here.
+   *
+   * `filter` keeps to articles whose typed fields pass; `fields` lists what
+   * there is to ask for. `notSearched` in the answer names the catalogs that
+   * lack one of the fields, which were left out. A Gezel that predates filters
+   * refuses with `unsupported`.
    */
   async retrieve(
     input: KnowledgeRetrieveInput,
     opts: RequestOptions = {},
   ): Promise<AppKnowledgeRetrieval> {
     const query = AppKnowledgeQuerySchema.parse({ ...input, rerank: input.rerank ?? 'auto' });
+    // A Gezel that knows filters knows `candidates` and `auto` too: nothing to fall back to.
+    if (query.filter) return this.filtered(query, () => this.send(query, opts));
     const { candidates, ...catalogs } = query;
     if (!candidates?.length) return this.retrieveCatalogs(catalogs, opts);
     if (!this.candidatesUnsupported) {
@@ -173,8 +209,7 @@ export class KnowledgeClient {
       } catch (error) {
         // The query passed this schema, so an older Gezel can only be
         // rejecting `candidates` (or `auto`, which is older still).
-        if (!(error instanceof GezelSdkError && (error.status === 400 || error.status === 422)))
-          throw error;
+        if (!isRefused(error)) throw error;
         this.candidatesUnsupported = true;
       }
     }
@@ -183,6 +218,27 @@ export class KnowledgeClient {
       candidates,
       query,
     );
+  }
+
+  /**
+   * Run a query that may have a `filter`, with a clear error from a Gezel that
+   * predates filters. One that ignored the filter would not say which catalogs
+   * it left out, so an answer without that is not taken for a filtered one.
+   */
+  private async filtered<Answer extends { notSearched?: unknown }>(
+    query: { filter?: unknown },
+    run: () => Promise<Answer>,
+  ): Promise<Answer> {
+    if (!query.filter) return run();
+    let answer: Answer;
+    try {
+      answer = await run();
+    } catch (error) {
+      throw filtersUnsupported(error);
+    }
+    if (!answer.notSearched)
+      throw new GezelSdkError('Knowledge was not filtered', { code: 'invalid_response' });
+    return answer;
   }
 
   private async retrieveCatalogs(
@@ -196,11 +252,7 @@ export class KnowledgeClient {
     } catch (error) {
       // The query passed this schema, so an older Gezel can only be rejecting
       // `auto` (422 from the daemon, 400 from some transports).
-      if (
-        query.rerank === 'auto' &&
-        error instanceof GezelSdkError &&
-        (error.status === 400 || error.status === 422)
-      ) {
+      if (query.rerank === 'auto' && isRefused(error)) {
         this.autoUnsupported = true;
         return this.retrieveLegacyAuto(query, opts);
       }
@@ -231,13 +283,18 @@ export class KnowledgeClient {
    * `spatial` keeps to articles about places in a circle, `catalogs` to some of
    * the enabled ones, and `passages` returns the parts that matched, for an app
    * with a bar of its own. A Gezel that predates those refuses with a 400.
+   *
+   * `filter` works as it does for `retrieve`, and `fields` adds what each
+   * article says of its typed fields.
    */
   async articles(
     input: AppKnowledgeArticleQuery,
     opts: RequestOptions = {},
   ): Promise<AppKnowledgeArticleList> {
     const query = AppKnowledgeArticleQuerySchema.parse(input);
-    const result = AppKnowledgeArticleListSchema.parse(await this.request('articles', query, opts));
+    const result = await this.filtered(query, async () =>
+      AppKnowledgeArticleListSchema.parse(await this.request('articles', query, opts)),
+    );
     if (
       result.articles.length > query.maxResults ||
       result.articles.some(
@@ -257,7 +314,7 @@ export class KnowledgeClient {
    * `nextOffset` is null on the last page. Refused with a 404
    * (`article_not_found`) for an article no enabled catalog holds. `details`
    * adds its source, credit and licence, which an app that shows the text owes
-   * its reader, and where its subject is.
+   * its reader, and where its subject is. `fields` adds its typed fields.
    */
   async article(
     input: AppKnowledgeArticleRead,
@@ -276,19 +333,54 @@ export class KnowledgeClient {
    * The articles about places in an area (a circle, or one or two rectangles),
    * the best known or the nearest first, up to `limit`. Reads no search model,
    * so it answers in a few milliseconds. A Gezel that predates it refuses with
-   * a 404.
+   * a 404. `filter` and `fields` work as they do for `articles`.
    */
   async places(
     input: AppKnowledgePlacesQuery,
     opts: RequestOptions = {},
   ): Promise<AppKnowledgePlaces> {
     const query = AppKnowledgePlacesQuerySchema.parse(input);
-    const result = AppKnowledgePlacesSchema.parse(await this.request('places', query, opts));
+    const result = await this.filtered(query, async () =>
+      AppKnowledgePlacesSchema.parse(await this.request('places', query, opts)),
+    );
     if (
       result.places.length > query.limit ||
       result.places.some((place) => !place.uri.startsWith('knowledge://'))
     )
       throw new GezelSdkError('Knowledge places exceed the request', {
+        code: 'invalid_response',
+      });
+    return result;
+  }
+
+  /**
+   * The typed fields that enabled catalogs declare: what a `filter` can ask
+   * for, with a name to show. Catalogs that declare the same id and type share
+   * one field; the same id with two types is two. A Gezel that predates it
+   * refuses with a 404.
+   */
+  async fields(
+    input: AppKnowledgeFieldsQuery = {},
+    opts: RequestOptions = {},
+  ): Promise<AppKnowledgeFields> {
+    const query = AppKnowledgeFieldsQuerySchema.parse(input);
+    return AppKnowledgeFieldsSchema.parse(await this.request('fields', query, opts));
+  }
+
+  /**
+   * How many articles have each value of a field, for a list to choose from:
+   * the most common first, up to `limit`, exact, and added up over catalogs.
+   * `period` counts a date field by year or month. A Gezel that predates it
+   * refuses with a 404.
+   */
+  async counts(
+    input: AppKnowledgeCountsQuery,
+    opts: RequestOptions = {},
+  ): Promise<AppKnowledgeCounts> {
+    const query = AppKnowledgeCountsQuerySchema.parse(input);
+    const result = AppKnowledgeCountsSchema.parse(await this.request('counts', query, opts));
+    if (result.values.length > query.limit)
+      throw new GezelSdkError('Knowledge counts exceed the request', {
         code: 'invalid_response',
       });
     return result;

@@ -44,6 +44,15 @@ so a book with nothing left to ask opens no form at all; the terminal still
 accepts every param. Never ask a person for an artifacts-drawer path — default
 it, derive it, or give it an `input` picker.
 
+`workPath` is the conventional name for the task's artifacts folder. A book
+that uses `{{workPath}}` without declaring it, or launches it blank, gets the
+task folder (`withDefaultWorkPath` in
+[core/craftbook-params.ts](../../packages/core/src/craftbook-params.ts), and the
+launch context in the task manager), the same default task-owned paths assume.
+It is interpolation context, not a persisted param. Left unresolved, the literal
+token reached a gate that can never pass and that no one inside the task can
+fix.
+
 A book launched with a subject gets a **reference list**: `TaskLauncher`
 searches knowledge catalogs and the shared library for it before dispatch.
 The subject is the main content param, else the opening of the task

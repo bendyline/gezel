@@ -64,6 +64,16 @@ export interface SniffResult {
    * the scenario cares about most" ranking.
    */
   missingRequiredSignals?: string[];
+  /**
+   * Problems a reviewer without this check's answers could state, for the
+   * `review` repair policy: compiler or test output the project itself
+   * produces, an error the page shows, a requested section that is absent
+   * when the request named it. Never a signal name, an expected value, a
+   * planted defect or decoy, or the fix. Leave it unset when the failure is
+   * only visible through the grader: under `review` the model then hears
+   * nothing, as a person's crew would. See [review-feedback.ts](./review-feedback.ts).
+   */
+  observations?: string[];
 }
 
 const MIN_GAME_HTML_BYTES = 4096;

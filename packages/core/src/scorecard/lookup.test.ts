@@ -22,8 +22,8 @@ describe('measuredResultFor', () => {
       arch: 'arm64',
       label: 'linux',
     });
-    expect(linux?.run.id).toBe('2026-12-04-spark-native-0-1-66');
-    expect(measuredClaim(linux)).toBe('100% general (NVIDIA GB10)');
+    expect(linux?.run.id).toBe('2026-12-23-spark-native-0-1-69');
+    expect(measuredClaim(linux)).toBe('21/22 general (NVIDIA GB10)');
   });
 
   it('falls back to another platform rather than saying nothing, and names it', () => {

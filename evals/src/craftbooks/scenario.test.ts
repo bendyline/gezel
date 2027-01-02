@@ -277,7 +277,7 @@ describe('craftbook generic scenario adapter', () => {
 
     expect(client.createProject).toHaveBeenCalledWith({
       name: 'Sample Project',
-      about: expect.stringContaining('Eval harness rules'),
+      about: expect.stringContaining('Project notes'),
       missionObjectives: expect.stringContaining('do not stop after creating or assigning it'),
     });
     expect(client.createGezel).toHaveBeenCalledWith({ name: 'Ada', role: 'Developer' });
@@ -376,9 +376,11 @@ describe('craftbook generic scenario adapter', () => {
       logChanged: (_key: string, line: string) => logs.push(line),
     } as unknown as EvalContext);
 
+    // The task says what a chat launch says: the person's request, never
+    // the book's objective or that the run is graded.
     expect(client.createTask).toHaveBeenCalledWith('project-1', {
       title: spec.title,
-      description: expect.stringContaining('Run this craftbook end to end'),
+      description: spec.prompt,
       craftbookId: 'sample-book',
       craftbookParams: {
         language: 'Nederlands',
@@ -831,6 +833,78 @@ describe('craftbook generic scenario adapter', () => {
     expect(client.installToolset).not.toHaveBeenCalledWith('@playwright/mcp', expect.anything());
   });
 
+  it('sends missing-file feedback to the briefed worker, never a recruited Developer', async () => {
+    // A Reviewer scored too low for a `.json` path, so the fallback recruited a
+    // Developer and handed it the work while the Reviewer was still writing
+    // it (craftbook-deep-security-review, 2026-12-30).
+    const state = new Map<string, unknown>();
+    const client = {
+      listProjects: vi
+        .fn()
+        .mockResolvedValueOnce({ projects: [] })
+        .mockResolvedValue({ projects: [{ id: 'project-1', name: 'Sample Project' }] }),
+      createProject: vi.fn().mockResolvedValue({ id: 'project-1' }),
+      createGezel: vi.fn().mockResolvedValue({ id: 'rae' }),
+      installToolset: vi.fn().mockResolvedValue({}),
+      listGezels: vi.fn().mockResolvedValue({ gezels: [{ id: 'rae', role: 'Reviewer' }] }),
+      addGezelToProject: vi.fn().mockResolvedValue({ projectId: 'project-1', added: true }),
+      sendChatMessage: vi.fn().mockResolvedValue({ accepted: true }),
+      fetchProjectWorkspaceBlob: vi.fn().mockRejectedValue(new Error('404')),
+      listProjectWorkspace: vi.fn().mockResolvedValue({ entries: [] }),
+      listArtifacts: vi.fn().mockResolvedValue({ artifacts: [] }),
+      listChatSessions: vi.fn().mockResolvedValue({
+        sessions: [
+          {
+            id: 'session-rae',
+            gezelId: 'rae',
+            projectId: 'project-1',
+            lastActivityAt: '2026-12-30T10:00:00Z',
+          },
+        ],
+      }),
+      getChatSession: vi.fn().mockResolvedValue({
+        id: 'session-rae',
+        messages: [{ role: 'user' }, { role: 'assistant' }, { role: 'user' }],
+      }),
+      listInflightTurns: vi.fn().mockResolvedValue({
+        inflight: [
+          { sessionId: 'session-rae', gezelId: 'rae', projectId: 'project-1', elapsedMs: 60_000 },
+        ],
+      }),
+      ensureGezel: vi.fn().mockResolvedValue({ gezelId: 'aidan', role: 'Developer' }),
+      messageGezel: vi.fn().mockResolvedValue({ accepted: true }),
+    };
+    const scenario = craftbookScenarioFromSpec({
+      ...directWorkerSpec(),
+      setup: { projectName: 'Sample Project', worker: { name: 'Rae', role: 'Reviewer' } },
+      success: {
+        summary: 'workspace/findings.json exists.',
+        deliverables: [{ path: 'findings.json', kind: 'generic-file', minBytes: 10 }],
+      },
+    });
+    const ctx = {
+      client,
+      meesterId: 'meester',
+      state,
+      log: vi.fn(),
+      logChanged: vi.fn(),
+      recordSniff: vi.fn(),
+    } as unknown as EvalContext;
+    await scenario.setup?.(ctx);
+    for (let poll = 0; poll < 40; poll++) await scenario.successCheck(ctx);
+
+    expect(client.ensureGezel).not.toHaveBeenCalled();
+    expect(client.messageGezel).not.toHaveBeenCalled();
+
+    client.listInflightTurns.mockResolvedValue({ inflight: [] });
+    for (let poll = 0; poll < 31; poll++) await scenario.successCheck(ctx);
+    expect(client.ensureGezel).not.toHaveBeenCalled();
+    expect(client.messageGezel).toHaveBeenCalledWith(
+      'rae',
+      expect.objectContaining({ text: expect.stringContaining('findings.json') }),
+    );
+  });
+
   it('requires seeded workspace inputs to be read before accepting a deliverable', async () => {
     const client = {
       listProjects: vi
@@ -851,6 +925,7 @@ describe('craftbook generic scenario adapter', () => {
         id: 'session-1',
         messages: [
           {
+            role: 'assistant',
             toolCalls: [{ name: 'write_file', success: true, path: 'out.md' }],
           },
         ],
@@ -2356,6 +2431,7 @@ describe('craftbook generic scenario adapter', () => {
         id: 'session-developer',
         messages: [
           {
+            role: 'assistant',
             toolCalls: [{ name: 'write_file', success: true, path: 'contract-test.mjs' }],
           },
         ],

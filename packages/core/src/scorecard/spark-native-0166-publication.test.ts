@@ -64,25 +64,29 @@ describe('published DGX Spark five-model round on native 0.1.66', () => {
     expect(note).toContain('as graded live: 111, 108, 104, 101 and 92');
   });
 
-  it('is the newest round model pages quote for these models on this machine', () => {
-    const qwen = measuredResultFor(SCORECARD, 'qwen3.8-27b-q4', spark);
-    expect(qwen?.run.id).toBe(runId);
-    expect(qwen?.result.suiteId).toBe('core');
-    // Qwen4's newer round is the December 9 sizes round; this one stays in its history.
-    expect(measuredResultFor(SCORECARD, 'qwen4-35b-a3b-q4', spark)?.run.id).toBe(
-      '2026-12-09-spark-qwen4-sizes',
-    );
-    expect(
-      measuredRowsFor(SCORECARD, 'qwen4-35b-a3b-q4').filter((row) => row.run.id === runId),
-    ).toHaveLength(4);
+  it('heads the pages of the models only it ran, and stays in every model’s history', () => {
+    // Qwen 3.8 27B, Qwen4 and Inkling ran again in the December 23 seven-model round.
+    for (const modelId of ['qwen3.8-27b-q4', 'qwen4-35b-a3b-q4', 'inkling2-mini-26b-nvfp4']) {
+      expect(measuredResultFor(SCORECARD, modelId, spark)?.run.id).toBe(
+        '2026-12-23-spark-native-0-1-69',
+      );
+    }
+    for (const modelId of ['qwen3.8-flash-next-iq4', 'minicpm5-15b-a2.5b-q4']) {
+      const measured = measuredResultFor(SCORECARD, modelId, spark);
+      expect(measured?.run.id).toBe(runId);
+      expect(measured?.result.suiteId).toBe('core');
+    }
     for (const modelId of [
+      'qwen3.8-27b-q4',
+      'qwen4-35b-a3b-q4',
       'inkling2-mini-26b-nvfp4',
       'qwen3.8-flash-next-iq4',
       'minicpm5-15b-a2.5b-q4',
     ]) {
-      expect(measuredResultFor(SCORECARD, modelId, spark)?.run.id).toBe(runId);
       expect(
-        measuredRowsFor(SCORECARD, modelId).filter((row) => row.run.id === runId),
+        measuredRowsFor(SCORECARD, modelId).filter(
+          (row) => row.run.id === runId && row.result.modelId === modelId,
+        ),
       ).toHaveLength(4);
     }
   });

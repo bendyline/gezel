@@ -1,10 +1,15 @@
 /**
  * Project-scoped discovery inputs, shared by client APIs and model tools.
- * Radius filters narrow knowledge subjects; they cannot widen a project's
- * catalog policy or silently mix geographic results with unlocated files.
+ * Radius and field filters narrow knowledge articles; they cannot widen a
+ * project's catalog policy or silently mix filtered results with files, which
+ * have neither places nor fields.
  * Related files: api.ts, knowledge.ts, service/http/routes/tools.ts.
  */
-import { KnowledgeIdSchema, KnowledgeRadiusSchema } from '@bendyline/gezk';
+import {
+  KnowledgeFieldFilterSchema,
+  KnowledgeIdSchema,
+  KnowledgeRadiusSchema,
+} from '@bendyline/gezk';
 import { z } from 'zod';
 import { RetrievalSourceSchema } from './retrieval.js';
 
@@ -30,21 +35,33 @@ export const ProjectSearchRequestSchema = z
     includeShared: z.boolean().optional(),
     sources: z.array(RetrievalSourceSchema).min(1).optional(),
     spatial: KnowledgeRadiusSchema.optional(),
+    /** Only articles whose typed fields pass. */
+    filter: KnowledgeFieldFilterSchema.optional(),
     catalogs: z.array(KnowledgeIdSchema).max(256).optional(),
   })
   .superRefine((body, ctx) => {
     if (
-      body.spatial &&
-      (body.sources?.length !== 1 ||
-        body.sources[0] !== 'knowledge' ||
-        body.pathPrefix ||
-        body.offset)
+      body.sources?.length === 1 &&
+      body.sources[0] === 'knowledge' &&
+      !body.pathPrefix &&
+      !body.offset
     ) {
+      return;
+    }
+    if (body.spatial) {
       ctx.addIssue({
         code: 'custom',
         path: ['spatial'],
         message:
           'Radius search requires sources=[knowledge] and no path prefix or offset; use nearby cursors for discovery.',
+      });
+    }
+    if (body.filter) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['filter'],
+        message:
+          'A field filter requires sources=[knowledge] and no path prefix or offset: only knowledge articles have fields.',
       });
     }
   });

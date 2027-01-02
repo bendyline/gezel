@@ -1,4 +1,9 @@
 import {
+  KNOWLEDGE_FIELD_TYPES,
+  KnowledgeFieldCountSchema,
+  KnowledgeFieldFilterSchema,
+  KnowledgeFieldIdSchema,
+  KnowledgeFieldValuesSchema,
   KnowledgeIdSchema,
   KnowledgeLocationSchema,
   KnowledgeLocationsSchema,
@@ -30,6 +35,7 @@ export {
   EmbeddingMediaSchema,
   EmbeddingModelFileSchema,
   GEZK_APPLICATION_ID,
+  GEZK_FIELDS,
   GEZK_FORMAT_GENERATIONS,
   GEZK_FORMAT_VERSION,
   GEZK_INDEX_SCHEMA_VERSION,
@@ -40,6 +46,8 @@ export {
   GEZK_SUPPORTED_INDEX_SCHEMA_VERSIONS,
   KNOWLEDGE_ASSET_PATH_PATTERN,
   KNOWLEDGE_ASSET_TYPES,
+  KNOWLEDGE_FIELD_ID_PATTERN,
+  KNOWLEDGE_FIELD_TYPES,
   KNOWLEDGE_ID_PATTERN,
   KNOWLEDGE_MEDIA_ASSET_TYPES,
   KNOWLEDGE_MANIFEST_INDEX_SCHEMA_VERSIONS,
@@ -48,10 +56,20 @@ export {
   KnowledgeCatalogManifestSchema,
   KnowledgeChunkUidSchema,
   KnowledgeChunkingProfileSchema,
+  KnowledgeDateSchema,
   KnowledgeDocumentIdSchema,
   KnowledgeDocumentMetaSchema,
   KnowledgeEmbeddingProfileSchema,
+  KnowledgeFieldClauseSchema,
+  KnowledgeFieldCountSchema,
+  KnowledgeFieldFilterSchema,
+  KnowledgeFieldIdSchema,
+  KnowledgeFieldSchema,
+  KnowledgeFieldValueSchema,
+  KnowledgeFieldValuesSchema,
+  KnowledgeFieldsSchema,
   KnowledgeIdSchema,
+  KnowledgeKeywordSchema,
   KnowledgeLocationsSchema,
   KnowledgeLocationSchema,
   KnowledgeRadiusSchema,
@@ -61,6 +79,13 @@ export {
   KnowledgeBoundsSchema,
   GEZK_EARTH_RADIUS_METERS,
   MAX_DOCUMENT_LOCATIONS,
+  MAX_KNOWLEDGE_CLAUSE_VALUES,
+  MAX_KNOWLEDGE_FIELDS,
+  MAX_KNOWLEDGE_FIELD_NAMED_VALUES,
+  MAX_KNOWLEDGE_FIELD_VALUES,
+  MAX_KNOWLEDGE_FILTER_CLAUSES,
+  MAX_KNOWLEDGE_KEYWORD_BYTES,
+  RESERVED_KNOWLEDGE_FIELD_PREFIX,
   normalizeLongitude,
   locationDistanceMeters,
   locationInBounds,
@@ -85,12 +110,17 @@ export {
   assetExtension,
   assetKindForExtension,
   assetModality,
+  compareFieldValues,
+  dateTestPeriods,
   embeddingProfileArtifacts,
   embeddingProfileCenter,
   embeddingProfileCenterProblem,
   embeddingProfileMinimumFormat,
   embeddingProfileSourceDimensions,
   embeddingProfileTruncationProblem,
+  fieldClauseFits,
+  fieldClauseTest,
+  fieldValueList,
   formatAtLeast,
   formatKnowledgeUri,
   LOCAL_KNOWLEDGE_PUBLISHER,
@@ -98,12 +128,16 @@ export {
   isKnowledgeMediaAssetPath,
   isLocalKnowledgeUri,
   knowledgeAssetLimitsProblem,
+  knowledgeDatePeriod,
+  matchesFieldFilter,
   maxKnowledgeAssetBytes,
   isSupportedFormatVersion,
   isSupportedIndexSchemaVersion,
   parseKnowledgeUri,
   sameVectorSpace,
   topicSortKeyForOrder,
+  unansweredFields,
+  unknownReservedFields,
 } from '@bendyline/gezk';
 export type {
   CatalogDocument,
@@ -119,6 +153,14 @@ export type {
   KnowledgeDocumentMeta,
   KnowledgeTocReference,
   KnowledgeEmbeddingProfile,
+  KnowledgeField,
+  KnowledgeFieldClause,
+  KnowledgeFieldCount,
+  KnowledgeFieldFilter,
+  KnowledgeFieldTest,
+  KnowledgeFieldType,
+  KnowledgeFieldValue,
+  KnowledgeFieldValues,
   KnowledgeRegistryEntry,
   KnowledgeRegistryIndex,
   KnowledgeSignature,
@@ -523,15 +565,35 @@ export const KnowledgeDocumentSummarySchema = z.object({
   sourceUpdatedAt: z.string().nullable(),
   attribution: z.record(z.string(), z.string()).nullable(),
   meta: z.record(z.string(), z.unknown()).nullable(),
+  /** What it says of the catalog's typed fields, when it says anything. */
+  fields: KnowledgeFieldValuesSchema.optional(),
   locations: KnowledgeLocationsSchema.optional(),
 });
 export type KnowledgeDocumentSummary = z.infer<typeof KnowledgeDocumentSummarySchema>;
+
+/**
+ * A catalog a filter left out, and the fields it lacks: it does not declare
+ * them, or declares them with another type than the filter asks for. Its
+ * articles were not looked at, so nobody may read their absence as "none match".
+ *
+ * Every answer to a filter carries a list of these, empty when every catalog
+ * was searched. A Gezel that predates filters ignores the filter and sends no
+ * list, which is how a caller can tell.
+ */
+export const KnowledgeNotSearchedSchema = z.object({
+  publisherId: KnowledgeIdSchema,
+  catalogId: KnowledgeIdSchema,
+  fields: z.array(KnowledgeFieldIdSchema),
+});
+export type KnowledgeNotSearched = z.infer<typeof KnowledgeNotSearchedSchema>;
 
 export const KnowledgeDocumentPageSchema = z.object({
   documents: z.array(KnowledgeDocumentSummarySchema),
   total: z.number().int().nonnegative(),
   /** Position of the page's first document in the listing (a page opened `around` one starts here). */
   offset: z.number().int().nonnegative().optional(),
+  /** With a `filter`: this catalog, when it lacks a field the filter names. */
+  notSearched: z.array(KnowledgeNotSearchedSchema).optional(),
 });
 export type KnowledgeDocumentPage = z.infer<typeof KnowledgeDocumentPageSchema>;
 
@@ -583,12 +645,15 @@ export const KnowledgeSearchRequestSchema = z.object({
   /** Restrict to these catalog ids (default: every enabled catalog). */
   catalogs: z.array(KnowledgeIdSchema).max(256).optional(),
   spatial: KnowledgeRadiusSchema.optional(),
+  /** Only documents whose typed fields pass; see `KnowledgeNotSearchedSchema`. */
+  filter: KnowledgeFieldFilterSchema.optional(),
 });
 export type KnowledgeSearchRequest = z.infer<typeof KnowledgeSearchRequestSchema>;
 
 /** Text-free radius discovery, scoped to enabled catalogs before pagination. */
 export const KnowledgeNearbyRequestSchema = z.object({
   spatial: KnowledgeRadiusSchema,
+  filter: KnowledgeFieldFilterSchema.optional(),
   catalogs: z.array(KnowledgeIdSchema).max(256).optional(),
   limit: z.number().int().min(1).max(200).default(50),
   cursor: z.string().max(1024).optional(),
@@ -607,8 +672,79 @@ export const KnowledgeNearbyResponseSchema = z.object({
   documents: z.array(KnowledgeNearbyDocumentSchema),
   total: z.number().int().nonnegative(),
   nextCursor: z.string().optional(),
+  /** With a `filter`, always present. */
+  notSearched: z.array(KnowledgeNotSearchedSchema).optional(),
 });
 export type KnowledgeNearbyResponse = z.infer<typeof KnowledgeNearbyResponseSchema>;
+
+const KnowledgeFieldCatalogSchema = z.object({
+  publisherId: KnowledgeIdSchema,
+  catalogId: KnowledgeIdSchema,
+});
+/**
+ * A field the enabled catalogs declare. One id with two types is two fields.
+ * The names of its values come with their counts, since there may be thousands.
+ */
+export const KnowledgeFieldInfoSchema = z.object({
+  id: KnowledgeFieldIdSchema,
+  type: z.enum(KNOWLEDGE_FIELD_TYPES),
+  /** As the first of `catalogs` names and describes it. */
+  name: z.string(),
+  description: z.string().optional(),
+  /** Some of the catalogs may give one document several values. */
+  many: z.boolean().optional(),
+  catalogs: z.array(KnowledgeFieldCatalogSchema),
+});
+export type KnowledgeFieldInfo = z.infer<typeof KnowledgeFieldInfoSchema>;
+export const KnowledgeFieldsRequestSchema = z.object({
+  catalogs: z.array(KnowledgeIdSchema).max(256).optional(),
+});
+export type KnowledgeFieldsRequest = z.infer<typeof KnowledgeFieldsRequestSchema>;
+export const KnowledgeFieldsResponseSchema = z.object({
+  fields: z.array(KnowledgeFieldInfoSchema),
+});
+export type KnowledgeFieldsResponse = z.infer<typeof KnowledgeFieldsResponseSchema>;
+
+/**
+ * How many documents have each value of a field, across the enabled catalogs
+ * that have it. Values are compared by id, never by the name a catalog gives
+ * them. The numbers are exact.
+ */
+export const KnowledgeCountsRequestSchema = z
+  .object({
+    field: KnowledgeFieldIdSchema,
+    /** Count a date field by year or month. A date that only says its year is counted as it is. */
+    period: z.enum(['year', 'month']).optional(),
+    filter: KnowledgeFieldFilterSchema.optional(),
+    spatial: KnowledgeRadiusSchema.optional(),
+    catalogs: z.array(KnowledgeIdSchema).max(256).optional(),
+    /** Only what is filed under this topic. Topics belong to one catalog, so name it. */
+    topicId: KnowledgeIdSchema.optional(),
+    /** Values returned, those of the most documents first. */
+    limit: z.number().int().min(1).max(1000).default(100),
+  })
+  .refine((body) => !body.topicId || body.catalogs?.length === 1, {
+    path: ['topicId'],
+    message: 'A topic belongs to one catalog: name just that one in `catalogs`',
+  });
+export type KnowledgeCountsRequest = z.input<typeof KnowledgeCountsRequestSchema>;
+export const KnowledgeCountsResponseSchema = z.object({
+  field: KnowledgeFieldIdSchema,
+  /** Null when no catalog has the field. */
+  type: z.enum(KNOWLEDGE_FIELD_TYPES).nullable(),
+  /** Documents counted over. */
+  documents: z.number().int().nonnegative(),
+  /** Those with at least one value. */
+  answered: z.number().int().nonnegative(),
+  /** Those that say they have none. The rest say nothing about the field. */
+  none: z.number().int().nonnegative(),
+  values: z.array(KnowledgeFieldCountSchema),
+  /** There are more values than `limit`. */
+  more: z.boolean(),
+  /** Catalogs without the counted field, or without one the filter names. */
+  notSearched: z.array(KnowledgeNotSearchedSchema),
+});
+export type KnowledgeCountsResponse = z.infer<typeof KnowledgeCountsResponseSchema>;
 
 // ── history events ──────────────────────────────────────────────────────────
 

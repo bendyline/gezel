@@ -43,6 +43,16 @@ describe('evaluateGateScripts', () => {
     expect(malformed.message).toContain('returned an invalid result');
   });
 
+  it('names the field of an invalid result', async () => {
+    const outcome = await evaluateGateScripts([{ name: 'check' }], async () => ({
+      id: 'r1',
+      status: 'ok',
+      output: { decision: 'reject', message: 42 },
+    }));
+    expect(outcome.infrastructureError).toBe(true);
+    expect(outcome.message).toContain('(message: ');
+  });
+
   it('names where a misplaced SDK import lives', () => {
     expect(withSdkImportHint("does not provide an export named 'gateResult'")).toContain(
       '@bendyline/gezel-sdk/checks',

@@ -13,6 +13,8 @@ import {
   type KnowledgeCatalogLink,
   type KnowledgeCatalogSource,
   type KnowledgeDocument,
+  type KnowledgeField,
+  type KnowledgeFieldValue,
   type KnowledgeSearchHit,
   type KnowledgeTopic,
   parseKnowledgeLink,
@@ -48,6 +50,10 @@ export interface KnowledgeViewerLabels {
   readonly updated: (date: string) => string;
   readonly openSource: string;
   readonly documentCount: (count: number) => string;
+  /** The two values of a yes-or-no field, and a field an article says it has nothing for. */
+  readonly yes: string;
+  readonly no: string;
+  readonly none: string;
 }
 
 export const DEFAULT_KNOWLEDGE_VIEWER_LABELS: KnowledgeViewerLabels = Object.freeze({
@@ -76,6 +82,9 @@ export const DEFAULT_KNOWLEDGE_VIEWER_LABELS: KnowledgeViewerLabels = Object.fre
   openSource: 'Open source',
   documentCount: (count: number) =>
     `${count.toLocaleString()} ${count === 1 ? 'document' : 'documents'}`,
+  yes: 'Yes',
+  no: 'No',
+  none: 'None',
 });
 
 export interface KnowledgeCatalogViewerProps<Hit extends KnowledgeSearchHit = KnowledgeSearchHit> {
@@ -137,6 +146,7 @@ function CatalogViewer<Hit extends KnowledgeSearchHit>(props: KnowledgeCatalogVi
   const [query, setQuery] = useState('');
   const [pane, setPane] = useState<Pane>(documentId ? 'article' : 'topics');
   const search = useSearch(source, query.trim());
+  const fields = useFields(source);
 
   useEffect(() => {
     let isCurrent = true;
@@ -239,6 +249,7 @@ function CatalogViewer<Hit extends KnowledgeSearchHit>(props: KnowledgeCatalogVi
         <Article
           {...props}
           labels={labels}
+          fields={fields}
           topicNames={topicNames}
           onOpenDocument={open}
           onBack={() => setPane('documents')}
@@ -471,6 +482,7 @@ interface ArticleProps
   readonly source: Pick<KnowledgeCatalogSource, 'read'>;
   readonly onOpenDocument: (documentId: string) => void;
   readonly labels: KnowledgeViewerLabels;
+  readonly fields: readonly KnowledgeField[];
   readonly topicNames: ReadonlyMap<string, string>;
   readonly onBack: () => void;
 }
@@ -519,6 +531,7 @@ function Article(props: ArticleProps) {
                 .filter(Boolean)
                 .join(' · ')}
             </p>
+            <FieldValues document={document} fields={props.fields} labels={labels} />
           </header>
           {props.articleLead?.(document)}
           <div className="gk-viewer-body" onClickCapture={followLink}>
@@ -556,6 +569,58 @@ function Article(props: ArticleProps) {
       )}
     </section>
   );
+}
+
+interface FieldValuesProps {
+  readonly document: KnowledgeDocument;
+  readonly fields: readonly KnowledgeField[];
+  readonly labels: KnowledgeViewerLabels;
+}
+
+/** What the article says of the catalog's fields. One it says nothing of is not shown as empty. */
+function FieldValues({ document, fields, labels }: FieldValuesProps) {
+  const stated = fields.flatMap((field) => {
+    const value = document.fields?.[field.id];
+    return value === undefined ? [] : [{ field, values: [value].flat() }];
+  });
+  if (!stated.length) return null;
+  const text = (field: KnowledgeField, value: KnowledgeFieldValue) =>
+    typeof value === 'boolean'
+      ? value
+        ? labels.yes
+        : labels.no
+      : typeof value === 'number'
+        ? value.toLocaleString(undefined, { maximumFractionDigits: 20 })
+        : (field.values?.find(({ id }) => id === value)?.name ?? value);
+  return (
+    <dl className="gk-viewer-fields">
+      {stated.map(({ field, values }) => (
+        <div key={field.id}>
+          <dt>{field.name}</dt>
+          <dd>{values.map((value) => text(field, value)).join(', ') || labels.none}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Empty until they are known, and when they cannot be: an article reads well without them. */
+function useFields(source: Pick<KnowledgeCatalogSource, 'fields'>): readonly KnowledgeField[] {
+  const [fields, setFields] = useState<readonly KnowledgeField[]>([]);
+  useEffect(() => {
+    let isCurrent = true;
+    setFields([]);
+    source.fields?.().then(
+      (found) => {
+        if (isCurrent) setFields(found);
+      },
+      () => {},
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [source]);
+  return fields;
 }
 
 interface OpenDocument {

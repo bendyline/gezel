@@ -16,7 +16,7 @@ Reading a catalog and full-text search work without `@huggingface/transformers`.
 
 ## What a `.gezk` is
 
-An open format (format version 0.8, preliminary until format 1.0; 0.5–0.7
+An open format (format version 0.9, preliminary until format 1.0; 0.5–0.8
 archives still open, and the writer emits the oldest generation that can
 express a catalog): a ZIP whose first entry is
 the stored `mimetype` magic (`application/vnd.gezk+zip`), then
@@ -84,6 +84,25 @@ them through the profile (`profileUnitVector`). `@bendyline/gezel-service/media`
 exports a ready implementation (`createCatalogMediaEmbedder`) that decodes
 images in pure JS and cuts video and audio with the system ffmpeg.
 
+A catalog can declare typed fields (`fields` beside `topics`), and each document
+give values for them (`document.fields`), for readers to filter and count on:
+
+```ts
+import type { KnowledgeField, KnowledgeFieldValues } from '@bendyline/gezk';
+
+const fields: KnowledgeField[] = [
+  { id: 'manuals.product', type: 'keyword', many: true, name: 'Product' },
+  { id: 'manuals.published', type: 'date', name: 'Published' },
+];
+const valuesOfOneDocument: KnowledgeFieldValues = {
+  'manuals.product': ['k2'],
+  'manuals.published': '2019-04',
+};
+```
+
+Pass the same list to `loadMarkdownCatalog` to read the values from front matter.
+A catalog with fields is format 0.9, and one without is written as before.
+
 ## Reading a catalog
 
 ```ts
@@ -94,6 +113,22 @@ const handle = CatalogHandle.open('./extracted');
 const topics = handle.topics();
 const hits = handle.searchDocumentsFts('woodworking');
 handle.close();
+```
+
+To keep to some of the documents, select them once and hand the selection to any
+search. Listings, counts and location queries take the filter itself:
+
+```ts
+import { CatalogHandle } from '@bendyline/gezel-knowledge';
+
+const handle = CatalogHandle.open('./extracted');
+const filter = [{ field: 'manuals.product', in: ['k2'] }];
+if (handle.unansweredFields(filter).length === 0) {
+  const selection = handle.selectDocuments({ filter });
+  handle.searchDocumentsFts('lid seal', 10, selection?.eligible);
+  handle.documentsPage({ filter, limit: 50 });
+  handle.fieldCounts({ field: 'manuals.published', period: 'year', filter });
+}
 ```
 
 Extraction verifies every file against the manifest (both directions —

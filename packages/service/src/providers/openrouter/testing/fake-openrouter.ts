@@ -5,8 +5,9 @@
  * It refuses what the real service documents refusing, because those are the
  * mistakes that would only show with a real key: a field the model does not
  * list while `require_parameters` is set, a sign-in code whose verifier does
- * not match, and a tool round that does not hand a model back its own
- * reasoning blocks unchanged.
+ * not match, a tool round that does not hand a model back its own reasoning
+ * blocks unchanged, a model it does not have, and a prompt over the window. The
+ * last two use its wording from 2027-01-01.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -39,6 +40,10 @@ export interface FakeChatReply {
   cachedTokens?: number;
   /** Fail partway through, on a 200, as OpenRouter does once a stream has begun. */
   streamError?: { code: number; message: string; metadata?: Record<string, unknown> };
+  /** Send the deltas and then nothing: the reply ends when the caller hangs up. */
+  neverEnds?: boolean;
+  /** Refuse the request as longer than a window of this size. */
+  overflows?: { window: number; asked: number };
 }
 
 export class FakeOpenRouter {
@@ -63,6 +68,10 @@ export class FakeOpenRouter {
   speech = { seconds: 0.5, contentType: 'audio/pcm;rate=24000;channels=1' };
   /** What each transcription request hears, in order; the last repeats. */
   heard: string[] = ['Hello there.'];
+  /** How often `/generation` says it does not know a request yet. */
+  chargeLag = 1;
+  private chargesListed: Promise<void> = Promise.resolve();
+  private readonly charges = new Map<string, { asked: number; data: Record<string, unknown> }>();
   private readonly replies: FakeChatReply[] = [];
   private readonly codes = new Map<string, { challenge: string; key: string }>();
   /** The reasoning blocks each finished answer carried, by its first tool call. */
@@ -89,6 +98,10 @@ export class FakeOpenRouter {
       .on('POST', `${OPENROUTER_API_ROOT}/chat/completions`, (req) =>
         this.authed(req, () => this.chat(req)),
       )
+      .on('GET', `${OPENROUTER_API_ROOT}/generation`, async (req) => {
+        await this.chargesListed;
+        return this.authed(req, () => this.charge(req.url.searchParams.get('id') ?? ''));
+      })
       .on('GET', `${OPENROUTER_API_ROOT}/images/models/:author/:slug/endpoints`, (req, params) =>
         this.authed(req, () =>
           json({
@@ -161,6 +174,15 @@ export class FakeOpenRouter {
     return this;
   }
 
+  /** Keep `/generation` from answering until the returned function is called. */
+  holdCharges(): () => void {
+    let release = () => {};
+    this.chargesListed = new Promise((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
   private authed(req: FakeRequest, answer: () => Response): Response {
     return this.keys.has(req.bearer ?? '')
       ? answer()
@@ -181,11 +203,23 @@ export class FakeOpenRouter {
     return json({ key: found.key, user_id: 'user_fake' });
   }
 
+  private charge(id: string): Response {
+    const charge = this.charges.get(id);
+    if (!charge || charge.asked++ < this.chargeLag) {
+      return status(404, { error: { code: 404, message: `Generation ${id} not found` } });
+    }
+    return json({ data: charge.data });
+  }
+
   private chat(req: FakeRequest): Response {
     const body = req.json<ChatBody>();
     this.chats.push(body);
     const listed = fixture('models').data.find((model) => model.id === body.model);
-    if (!listed) return status(404, { error: { code: 404, message: 'No endpoints found.' } });
+    if (!listed) {
+      return status(400, {
+        error: { code: 400, message: `${body.model} is not a valid model ID` },
+      });
+    }
     const takes = new Set(listed.supported_parameters as string[]);
     const routing = body.provider as { require_parameters?: boolean } | undefined;
     if (routing?.require_parameters) {
@@ -210,15 +244,56 @@ export class FakeOpenRouter {
         });
       }
     }
-    return this.stream(body.model, this.replies.shift() ?? { deltas: [{ content: 'Done.' }] });
+    const reply = this.replies.shift() ?? { deltas: [{ content: 'Done.' }] };
+    if (reply.overflows) {
+      const { window, asked } = reply.overflows;
+      return status(400, {
+        error: {
+          code: 400,
+          message: `This endpoint's maximum context length is ${window} tokens. However, you requested about ${asked} tokens (${asked - 20} of text input, 20 in the output). Please reduce the length of the input, or use the context-compression plugin to compress your prompt automatically.`,
+          metadata: { provider_name: null },
+        },
+      });
+    }
+    return this.stream(body.model, reply, req.signal);
   }
 
-  private stream(model: string, reply: FakeChatReply): Response {
+  private stream(model: string, reply: FakeChatReply, signal?: AbortSignal): Response {
     const lines = [': OPENROUTER PROCESSING'];
+    const generation = `gen-${this.charges.size + 1}`;
+    const headers = { 'x-generation-id': generation };
+    const billed = {
+      prompt: reply.promptTokens ?? 1_000,
+      completion: reply.completionTokens ?? 50,
+      cached: reply.cachedTokens ?? 0,
+      cost: reply.cost ?? 0.001,
+    };
+    this.charges.set(generation, {
+      asked: 0,
+      data: {
+        id: generation,
+        model,
+        cancelled: reply.neverEnds === true,
+        total_cost: billed.cost,
+        native_tokens_prompt: billed.prompt,
+        native_tokens_completion: billed.completion,
+        native_tokens_cached: billed.cached,
+      },
+    });
     const chunk = (over: Record<string, unknown>) =>
-      `data: ${JSON.stringify({ id: 'gen-1', object: 'chat.completion.chunk', model, provider: 'Fake', ...over })}`;
+      `data: ${JSON.stringify({ id: generation, object: 'chat.completion.chunk', model, provider: 'Fake', ...over })}`;
     for (const delta of reply.deltas) {
       lines.push(chunk({ choices: [{ index: 0, delta, finish_reason: null }] }));
+    }
+    if (reply.neverEnds) {
+      const sent = new TextEncoder().encode(`${lines.join('\n\n')}\n\n`);
+      const open = new ReadableStream<Uint8Array>({
+        start: (stream) => {
+          stream.enqueue(sent);
+          signal?.addEventListener('abort', () => stream.error(signal.reason), { once: true });
+        },
+      });
+      return new Response(open, { headers: { 'content-type': 'text/event-stream', ...headers } });
     }
     if (reply.streamError) {
       lines.push(
@@ -238,10 +313,10 @@ export class FakeOpenRouter {
         chunk({
           choices: [],
           usage: {
-            prompt_tokens: reply.promptTokens ?? 1_000,
-            completion_tokens: reply.completionTokens ?? 50,
-            cost: reply.cost ?? 0.001,
-            prompt_tokens_details: { cached_tokens: reply.cachedTokens ?? 0 },
+            prompt_tokens: billed.prompt,
+            completion_tokens: billed.completion,
+            cost: billed.cost,
+            prompt_tokens_details: { cached_tokens: billed.cached },
           },
         }),
       );
@@ -251,7 +326,7 @@ export class FakeOpenRouter {
       if (id && blocks) this.signed.set(id, blocks);
     }
     lines.push('data: [DONE]');
-    return bytes(`${lines.join('\n\n')}\n\n`, 'text/event-stream');
+    return bytes(`${lines.join('\n\n')}\n\n`, 'text/event-stream', headers);
   }
 }
 

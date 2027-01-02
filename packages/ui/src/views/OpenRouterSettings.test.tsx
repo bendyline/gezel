@@ -1,8 +1,8 @@
 import type { OpenRouterStatus } from '@bendyline/gezel';
-import type { ConfigResponse } from '@bendyline/gezel-client';
+import { type ConfigResponse, GezelApiError } from '@bendyline/gezel-client';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
 import { primitivesMock } from '../test-utils/primitivesMock.js';
 
@@ -44,13 +44,95 @@ function show(status: OpenRouterStatus, config: Partial<ConfigResponse> = {}) {
     onAccountChanged: vi.fn(),
     onSetDefault: vi.fn(),
   };
-  render(<OpenRouterSettings config={config as ConfigResponse} usage={undefined} {...props} />);
-  return { ...props, user: userEvent.setup() };
+  // Like the Settings view, which hands it a new function on every render.
+  const screenNow = () => (
+    <OpenRouterSettings
+      config={config as ConfigResponse}
+      usage={undefined}
+      {...props}
+      onAccountChanged={() => props.onAccountChanged()}
+    />
+  );
+  const { unmount, rerender } = render(screenNow());
+  return {
+    ...props,
+    unmount,
+    renderAgain: () => rerender(screenNow()),
+    user: userEvent.setup(),
+  };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.listProviderModels).mockResolvedValue({ models: [] } as never);
+});
+
+describe('signing in from the desktop app', () => {
+  const shell = {
+    mailOAuthListen: vi.fn(),
+    mailOAuthAwait: vi.fn(),
+    mailOAuthCancel: vi.fn(),
+  };
+  let answer: (value: { code: string; state: string } | { error: string }) => void;
+  beforeEach(() => {
+    shell.mailOAuthListen.mockResolvedValue({
+      requestId: 'r1',
+      redirectUri: 'http://localhost:51234/callback',
+    });
+    shell.mailOAuthAwait.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    shell.mailOAuthCancel.mockImplementation(async () => answer({ error: 'cancelled' }));
+    vi.mocked(api.startOpenRouterSignIn).mockResolvedValue({
+      signInId: 'i1',
+      authorizeUrl: 'https://openrouter.ai/auth?x=1',
+      mode: 'return',
+    });
+    vi.mocked(api.completeOpenRouterSignIn).mockResolvedValue(signedIn);
+    window.__GEZEL__ = shell as unknown as typeof window.__GEZEL__;
+  });
+  afterEach(() => {
+    window.__GEZEL__ = undefined;
+  });
+
+  it('says where OpenRouter comes back to, and offers no second sign-in meanwhile', async () => {
+    const { user } = show(signedOut);
+    await user.click(await screen.findByRole('button', { name: 'Sign in with OpenRouter' }));
+    expect(await screen.findByText('localhost:51234')).toBeInTheDocument();
+    expect(screen.getByText(/Gezel waits 30 minutes/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the page again' })).toHaveAttribute(
+      'href',
+      'https://openrouter.ai/auth?x=1',
+    );
+    expect(screen.queryByRole('button', { name: 'Sign in with OpenRouter' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
+    expect(shell.mailOAuthCancel).toHaveBeenCalledWith('r1');
+    expect(await screen.findByText(/it can’t reach Gezel anymore/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in with OpenRouter' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps waiting while the person looks at another screen', async () => {
+    const first = show(signedOut);
+    await first.user.click(await screen.findByRole('button', { name: 'Sign in with OpenRouter' }));
+    await screen.findByText('localhost:51234');
+    first.unmount();
+    expect(shell.mailOAuthCancel).not.toHaveBeenCalled();
+
+    first.onAccountChanged.mockClear();
+    const second = show(signedOut);
+    expect(await screen.findByText('localhost:51234')).toBeInTheDocument();
+    second.renderAgain();
+    second.renderAgain();
+    answer({ code: 'c1', state: 's1' });
+    expect(await screen.findByText('How do you want to start?')).toBeInTheDocument();
+    expect(second.onAccountChanged).toHaveBeenCalledTimes(1);
+    expect(shell.mailOAuthListen).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('signing in without the desktop app', () => {
@@ -76,7 +158,11 @@ describe('signing in without the desktop app', () => {
   });
 
   it('takes a pasted key, and says why one was refused', async () => {
-    vi.mocked(api.saveOpenRouterKey).mockRejectedValue(new Error('OpenRouter refused this key.'));
+    vi.mocked(api.saveOpenRouterKey).mockRejectedValue(
+      new GezelApiError('Gezel API error 400 on POST /api/openrouter/key', 400, {
+        error: 'OpenRouter refused this key.',
+      }),
+    );
     const { user } = show(signedOut);
     await user.type(await screen.findByLabelText('Or paste a key'), 'sk-or-v1-x');
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -86,7 +172,7 @@ describe('signing in without the desktop app', () => {
 });
 
 describe('how to start', () => {
-  it('states the free limits and the training risk before the choice', async () => {
+  it('states the free limits and what happens to your words before the choice', async () => {
     vi.mocked(api.startWithOpenRouter).mockResolvedValue({
       ...running,
       start: 'free',
@@ -95,7 +181,7 @@ describe('how to start', () => {
     const { user } = show(signedIn);
     const free = await screen.findByRole('radio', { name: /Start free/ });
     expect(free).toHaveTextContent('20 requests a minute and 50 a day');
-    expect(free).toHaveTextContent('may train on what you send');
+    expect(free).toHaveTextContent('Companies that train on what you send are skipped');
     expect(free).toHaveAttribute('aria-checked', 'false');
     await user.click(free);
     expect(api.startWithOpenRouter).toHaveBeenCalledWith('free');

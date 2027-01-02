@@ -184,6 +184,22 @@ that the delivered result contains the facts visible in it.
 - **test.json prompts are plain human asks — the craftbook carries the rigor.** A sidecar's `prompt` must read like something a real (non-technical, hurried) user would type: short, conversational, a little underspecified, typos and all. Name the input and the output file naturally ("the numbers are in source/records.csv — put some results in analysis.md") and stop there. Do NOT enumerate required sections, spell out quality criteria, or announce that a craftbook is available — that's "leading the witness": it measures instruction-following when the product question is whether the craftbook system turns a casual ask into a quality deliverable. The deliberate gap between a vague prompt and class-level gates IS the measurement. When a book fails under a plain prompt, the fix is a better craftbook (steps, gates, about.md), not a more exacting prompt.
 - **Don't ship eval-only product changes.** The petshop fix added `'image-generator'` to `SPECIALIST_ROLES` — that's a real product bug the eval surfaced. Adding "ifTrial: skipImageGenRoute" anywhere in product code would be the anti-pattern.
 
+## What the harness may tell the model
+
+Reviewing a result and sending back a problem to fix is a product feature, and the trials keep it. What they may not send is what only the grader knows. `--repair-policy` ([repair-policy.ts](../evals/src/repair-policy.ts)) picks one of three:
+
+- **`review`** is the default for every scenario that declares no policy, and the only setting a published scorecard uses for them. The harness sends a note only for what a reviewer without the answer key could see: a requested file that does not exist, a parse error, an error the browser reports, or an observation the scenario declares in `SniffResult.observations` ([review-feedback.ts](../evals/src/review-feedback.ts)). It never sends signal names, the grader's failure text, expected values, scores, the fix, or a recruited helper. When nothing observable is wrong, it sends nothing.
+- **`runtime`** sends nothing; the product's own gates, retries and stall handling decide. Workflow craftbooks and the end-to-end scenarios declare it.
+- **`harness`** sends the grader's own findings, with repair directives and recruiting. It is for diagnosis only. Every round published before 2027-01 ran this way, and in the 2026-12-23 round 207 of 570 passes came after its feedback; one told a code review which API it had wrongly reported missing.
+
+Rules for scenario authors:
+
+- **Nothing the model reads may carry the answer.** That covers the prompt, the kickoff, the project mission, the task description and any `expectedDeliverable.checks`, which the product enforces with its own gate. A fact the scenario grounds against lives in the seeded files; list them in `evidenceTexts` so the grader lint can see it. large-pr-review's mission named its planted defect and its decoy until 2027-01.
+- **An observation passes one test:** could a reviewer with the request and the files, but not this check, have written it? Compiler and test output the project itself produces passes. Output under the grader's own stricter settings does not, and neither does a failure only the grader can see.
+- **Never tell the model it is being evaluated.** "The eval only passes when…" sat in five authoring missions.
+
+**Grading corrections run both ways.** When a round's failures are re-examined for grader defects, examine its passes too: every pass the reviewer scored below 5, and a random sample of the rest. Publish corrections in both directions. The 2026-12 regrade looked only at failures, so all six of its corrections raised pass counts.
+
 ## Testing a craftbook against everyday work
 
 Workflow tests use the product's own repair path. A grading failure after the craftbook signs off ends the trial. The independent grader can catch errors the crew missed without teaching it the expected answers. Seed the ordinary workspace records that a person would have before starting. Check the saved state, the output they take away, and any inputs the workflow should preserve.

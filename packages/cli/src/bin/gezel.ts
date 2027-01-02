@@ -86,6 +86,11 @@ import {
   parseCliEngagementMode,
 } from '../engagement-mode.js';
 import { registerGenerateCommands } from '../generate-command.js';
+import {
+  KNOWLEDGE_FILTER_HELP,
+  collectFilter,
+  installedKnowledgeFilter,
+} from '../knowledge-filter.js';
 import { resolveKnowledgeInstallSource } from '../knowledge-install.js';
 import { registerMcpCommands } from '../mcp-command.js';
 import { registerMediaModelCommands } from '../media-model-commands.js';
@@ -1764,11 +1769,36 @@ knowledge
   .option('--latitude <degrees>', 'radius center latitude', Number)
   .option('--longitude <degrees>', 'radius center longitude', Number)
   .option('--radius-meters <meters>', 'subject radius in meters', Number)
+  .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
   .option('--limit <n>', 'maximum results', (v: string) => Number.parseInt(v, 10), 10)
-  .action(async (path: string, query: string, opts: { semantic?: boolean; limit?: number }) => {
-    const { runKnowledgeSearch } = await loadKnowledgeCommand();
-    await runKnowledgeSearch(path, query, opts);
-  });
+  .action(
+    async (
+      path: string,
+      query: string,
+      opts: { semantic?: boolean; limit?: number; filter?: string[] },
+    ) => {
+      const { runKnowledgeSearch } = await loadKnowledgeCommand();
+      await runKnowledgeSearch(path, query, opts);
+    },
+  );
+
+knowledge
+  .command('fields <path> [field]')
+  .description('List the typed fields of a catalog file, or count the values of one')
+  .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
+  .option('--period <period>', 'count a date field by year or month')
+  .option('--limit <n>', 'maximum values to show', (v: string) => Number.parseInt(v, 10), 50)
+  .option('--json', 'emit the fields or counts as JSON')
+  .action(
+    async (
+      path: string,
+      field: string | undefined,
+      opts: { filter?: string[]; period?: string; limit?: number; json?: boolean },
+    ) => {
+      const { runKnowledgeFields } = await loadKnowledgeCommand();
+      await runKnowledgeFields(path, field, opts);
+    },
+  );
 
 knowledge
   .command('nearby <path>')
@@ -1776,6 +1806,7 @@ knowledge
   .requiredOption('--latitude <degrees>', 'center latitude', Number)
   .requiredOption('--longitude <degrees>', 'center longitude', Number)
   .requiredOption('--radius-meters <meters>', 'subject radius in meters', Number)
+  .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
   .option('--limit <n>', 'page size (maximum 500)', Number, 50)
   .option('--json', 'emit document metadata and distances as JSON')
   .action(
@@ -1787,6 +1818,7 @@ knowledge
         radiusMeters: number;
         limit: number;
         json?: boolean;
+        filter?: string[];
       },
     ) => {
       const { runKnowledgeNearby } = await loadKnowledgeCommand();
@@ -1923,13 +1955,18 @@ knowledge
 knowledge
   .command('find <query>')
   .description('Search installed catalogs through the running gezel')
+  .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
   .option('--limit <n>', 'maximum results', (v: string) => Number.parseInt(v, 10), 10)
-  .action(async (query: string, opts: { limit?: number }) => {
+  .action(async (query: string, opts: { limit?: number; filter?: string[] }) => {
     const client = await connectOwned(cliGlobals());
-    const { results } = await client.searchKnowledge({
+    const filter = await installedKnowledgeFilter(client, opts.filter);
+    const { results, notSearched } = await client.searchKnowledge({
       query,
       ...(opts.limit ? { maxResults: opts.limit } : {}),
+      ...(filter ? { filter } : {}),
     });
+    for (const { catalogId, fields } of notSearched ?? [])
+      console.error(`Not searched: ${catalogId} (no ${fields.join(', ')}).`);
     if (results.length === 0) {
       console.log(`No results for "${query}".`);
       process.exitCode = 1;

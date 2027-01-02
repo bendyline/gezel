@@ -120,7 +120,7 @@ describe('signing in to OpenRouter', () => {
       /did not accept that code/,
     );
     const late = signIn.start({});
-    pass(11 * 60_000);
+    pass(31 * 60_000);
     await expect(signIn.complete({ signInId: late.signInId, code: 'x' })).rejects.toThrow(
       /took too long/,
     );

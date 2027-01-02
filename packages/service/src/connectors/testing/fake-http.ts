@@ -35,6 +35,8 @@ export interface FakeRequest {
   form(): URLSearchParams;
   /** The `Authorization: Bearer` token, when one was sent. */
   bearer?: string;
+  /** The caller's abort signal, for a route that answers with an open stream. */
+  signal?: AbortSignal;
 }
 
 export type FakeHandler = (
@@ -223,6 +225,7 @@ export class FakeHttp {
     const headers = new Headers(init?.headers ?? request?.headers);
     const bodyText = await readBody(init?.body ?? null, request);
     const auth = headers.get('authorization') ?? '';
+    const signal = init?.signal ?? request?.signal;
     const req: FakeRequest = {
       method,
       url,
@@ -231,6 +234,7 @@ export class FakeHttp {
       json: <T>() => JSON.parse(bodyText) as T,
       form: () => new URLSearchParams(bodyText),
       ...(auth.toLowerCase().startsWith('bearer ') ? { bearer: auth.slice(7).trim() } : {}),
+      ...(signal ? { signal } : {}),
     };
     this.calls.push(req);
 
@@ -240,7 +244,6 @@ export class FakeHttp {
     if (fault) {
       fault.remaining--;
       if (fault.hang) {
-        const signal = init?.signal ?? request?.signal;
         return await new Promise<Response>((_, reject) => {
           if (!signal) return;
           if (signal.aborted) reject(signal.reason);

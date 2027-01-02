@@ -173,6 +173,9 @@ describe('symptom-debug: verdict composition edge cases', () => {
     expect(verdict.ok).toBe(false);
     expect(verdict.failReason).toMatch(/crashed/);
     expect(verdict.failReason).toMatch(/paginate is not a function/);
+    // The acceptance script is in the workspace, so its output is what any
+    // reviewer would report under the review policy.
+    expect(verdict.observations).toEqual([verdict.failReason]);
   });
 
   it('a deleted paginate.mjs is named in the failReason', () => {

@@ -11,6 +11,11 @@ For the operational preflight, monitoring, scoring, and postmortem workflow, use
 [eval-run skill](../.agents/skills/eval-run/SKILL.md). Strategy and suite-design rules live
 in [docs/eval-strategy.md](../docs/eval-strategy.md).
 
+Trials run under `--repair-policy review` unless the scenario declares its own policy: the
+harness still sends feedback, but only on what a reviewer without the answers could see. Pass
+`--repair-policy harness` to send the grader's own findings, for diagnosis only, or `runtime` to
+send nothing. See [What the harness may tell the model](../docs/eval-strategy.md#what-the-harness-may-tell-the-model).
+
 ## Qualify the API harness (Phase 0)
 
 `--qualification` is available on `eval:run`, `eval:batch`, and `eval:all` for

@@ -267,6 +267,13 @@ import {
   typedKickoffWatch,
 } from './kickoff-text.js';
 import {
+  KnowledgeFilterInputSchema,
+  knowledgeCountsText,
+  knowledgeFieldsText,
+  notSearchedText,
+  readKnowledgeFilter,
+} from './knowledge-fields.js';
+import {
   type LinkedWorkspaceTarget,
   isLinkedWorkspacePath,
   linkedProjectEntries,
@@ -315,6 +322,7 @@ import {
 import {
   ExecutionToolOutputSchema,
   GitToolOutputSchema,
+  KnowledgeFieldsToolOutputSchema,
   ListToolOutputSchema,
   MemoryListToolOutputSchema,
   MemorySaveToolOutputSchema,
@@ -1997,7 +2005,10 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     const sourceExamples = await reviewSourceShortlist(projectId);
     const sourceClause =
       sourceExamples.length > 0 ? ` Read these first: ${sourceExamples.join(', ')}.` : '';
-    return `Read 5-7 concrete source files, then write review.md before doing any more survey work.${sourceClause} The review must include ## Architecture, ## Major issues, ## Minor issues, and ## Recommendations; cite at least 5 real source paths; make it at least 5000 bytes.`;
+    // A general review brief. It once carried the headroom eval's exact
+    // checks (four fixed headings, five cited paths, 5,000 bytes), which is
+    // that scenario's grader, not what makes a review good.
+    return `Read the source files that matter most, then write review.md before doing any more survey work.${sourceClause} Cover the architecture, the major and minor issues you find, and your recommendations, and cite the real source paths each point rests on.`;
   }
 
   async function fetchRepoReviewNextHint(projectId: string): Promise<string> {
@@ -2146,10 +2157,9 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       missionObjectives ??
       [
         `1. The repository at ${url} has been cloned at ${sourceLocation}. Read the source there.`,
-        '2. Produce a substantive architecture + code review at `workspace/review.md`.',
-        '3. The review should cover: ## Architecture, ## Major issues, ## Minor issues, ## Recommendations.',
-        '4. Cite at least 5 specific source filenames you actually read.',
-        '5. Aim for a review of at least 5 KB of substantive content — a stub is not enough.',
+        '2. Produce a substantive architecture and code review at `workspace/review.md`.',
+        '3. Cover the architecture, the major and minor issues, and recommendations.',
+        '4. Cite the specific source files each point is based on.',
       ].join('\n');
 
     // Create the project WITHOUT github.url. Passing it would trigger
@@ -6204,6 +6214,38 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     return null;
   }
 
+  /**
+   * A task launched from a template runs its own copy, so saving the template
+   * changes no task already running. The save said only "Saved craftbook", and
+   * Mistral 5 Nano saved its repair to the template 30 times while the task
+   * it meant to fix kept its failing step (craftbook-edit-midtask, 2026-12-30).
+   */
+  async function runningCopiesNote(templateId: string): Promise<string> {
+    const lists = await Promise.all(
+      (['active', 'paused'] as const).map((status) =>
+        api.listTasks({ status }).catch(() => ({ tasks: [] as Task[] })),
+      ),
+    );
+    const refs = lists
+      .flatMap((list) => list.tasks)
+      .filter(
+        (task) =>
+          task.craftbook.id === templateId ||
+          task.sourceCraftbookIds?.some(
+            (source) => source.role === 'main' && source.catalogId === templateId,
+          ),
+      )
+      .map((task) => task.ref);
+    const first = refs[0];
+    if (!first) return '';
+    const named =
+      refs.length > 3
+        ? `${refs.slice(0, 3).join(', ')} and ${refs.length - 3} more`
+        : refs.join(', ');
+    const one = refs.length === 1;
+    return `\n\nTask${one ? '' : 's'} ${named} ${one ? 'still runs its' : 'still run their'} own copy of this craftbook, and this save does not change ${one ? 'it' : 'them'}. To change a step's prompt or add a step on a running task, call craftbook_write with \`task: "${first}"\` and that task's full document. A started task keeps its checks and gate scripts, so a changed check reaches only a fresh run.`;
+  }
+
   function describeTarget(t: CraftbookTarget): string {
     return t.kind === 'task' ? `task ${t.ref}` : `craftbook ${t.id}`;
   }
@@ -6416,7 +6458,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
           ...(format ? { format } : {}),
         });
         return cbResult(
-          `Saved craftbook "${res.craftbook.name}" (${t.id}) — ${res.gatedSteps} of ${res.stepCount} steps are gated.`,
+          `Saved craftbook "${res.craftbook.name}" (${t.id}) — ${res.gatedSteps} of ${res.stepCount} steps are gated.${await runningCopiesNote(t.id)}`,
         );
       } catch (err) {
         const formatted =
@@ -6985,14 +7027,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         "Optional deliverable-shape hint. `{ kind: 'file', filePath: 'index.html' }`, `{ kind: 'file', filePath: 'review.md' }`, or `{ kind: 'file', filePath: 'logo.png' }` swaps the target's default chat-reply framing for a file-deliverable one. Text/source paths are written with `write_file`; image paths are rendered with `generate_image({ prompt, saveAs })`. Use this whenever the message asks for an actual workspace file; omit for normal short-message pings.",
       ),
     }).shape,
-    async ({ gezel, gezelId: gezelArg, message, project, expectedDeliverable }) => {
-      const target = gezel ?? gezelArg;
-      if (!target) {
-        return errorResult(
-          'message_gezel needs a target — pass `gezel` (an id or display name). Call `list_gezels` for the roster.',
-          { retryable: true },
-        );
-      }
+    async ({ gezel: target, message, project, expectedDeliverable }) => {
       const resolvedProject = project ? await resolveProjectId(project) : projectId;
       const documentRoute = await routeBinaryDocumentHandoff({
         project: resolvedProject,
@@ -7108,8 +7143,8 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     'ask_gezel',
     "SYNC consultation — block your current turn and wait for another gezel to answer. Their full reply text is returned to you as the tool result, ready to use inline within this turn. Spins up a fresh consultation session for the target so their main chat stays clean. Use this when you need their answer to keep working (e.g. 'is task 47 done?', 'what's the spec for the foo endpoint?', 'review this draft and tell me what's missing'). Cycle protection: if A asks B and B asks A (directly or transitively) the inner ask is rejected with `outcome: 'error', reason: 'cycle'`. The idle timeout defaults to 5 min, with a 15 min floor for DS4/frontier-size local targets. Falls back to an `outcome: 'error'` envelope on timeout, target failure, or target session deletion — inspect `reason` to branch on the specific cause and tell the user what happened. For broadcast / fire-and-forget pings, use `message_gezel` instead. When you want an actual file back rather than a chat answer — source like `index.html`, a review/report, or an image like `logo.png` — pass `expectedDeliverable: { kind: \"file\", filePath: \"<path>\" }` so the target writes/renders it to disk and replies with the path.",
     {
-      gezel: z.string().optional().describe('Target gezel id or display name'),
-      gezelId: z.string().optional().describe('Alias for `gezel`.'),
+      // Required and first, for the reason on MessageGezelInputSchema.
+      gezel: z.string().min(1).describe('Target gezel id or display name'),
       question: z
         .string()
         .describe(
@@ -7140,23 +7175,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         "Optional deliverable-shape hint. `{ kind: 'file', filePath: 'index.html' }`, `{ kind: 'file', filePath: 'review.md' }`, or `{ kind: 'file', filePath: 'logo.png' }` swaps the consultation's default chat-reply framing for a file-deliverable one. Text/source paths are written with `write_file`; image paths are rendered with `generate_image({ prompt, saveAs })`. The asker is expected to verify the path.",
       ),
     },
-    async ({
-      gezel,
-      gezelId: gezelArg,
-      question,
-      project,
-      task,
-      step,
-      timeoutMs,
-      expectedDeliverable,
-    }) => {
-      const target = gezel ?? gezelArg;
-      if (!target) {
-        return errorResult(
-          'ask_gezel needs a target — pass `gezel` (an id or display name). Call `list_gezels` for the roster.',
-          { retryable: true },
-        );
-      }
+    async ({ gezel: target, question, project, task, step, timeoutMs, expectedDeliverable }) => {
       if (!sessionId) {
         // ask_gezel needs a session to anchor the cycle-detection graph
         // and the asker's audit trail.
@@ -12385,10 +12404,13 @@ Worked example — a tiny red heart on white:
   server.tool(
     'knowledge_nearby',
     GEZEL_TOOL_DESCRIPTIONS.knowledge_nearby,
-    KnowledgeNearbyRequestSchema.shape,
+    { ...KnowledgeNearbyRequestSchema.shape, filter: KnowledgeFilterInputSchema },
     async (body) => {
       try {
-        const found = await api.toolKnowledgeNearby(projectId, body);
+        const found = await api.toolKnowledgeNearby(projectId, {
+          ...body,
+          filter: readKnowledgeFilter(body.filter),
+        });
         const result = {
           ...found,
           documents: found.documents.map((document) => ({
@@ -12423,6 +12445,53 @@ Worked example — a tiny red heart on white:
     },
   );
 
+  server.tool(
+    'knowledge_fields',
+    GEZEL_TOOL_DESCRIPTIONS.knowledge_fields,
+    {
+      field: z
+        .string()
+        .optional()
+        .describe('A field id to count the values of. Omit to list the fields.'),
+      period: z.enum(['year', 'month']).optional().describe('Count a date field by year or month.'),
+      filter: KnowledgeFilterInputSchema,
+      catalogs: z.array(KnowledgeIdSchema).optional().describe('Only these knowledge catalogs.'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .optional()
+        .describe('Values to return, the most frequent first (default 50).'),
+    },
+    async ({ field, period, filter, catalogs, limit }) => {
+      try {
+        if (!field) {
+          const { fields } = await api.toolKnowledgeFields(projectId, { catalogs });
+          return okResult(
+            KnowledgeFieldsToolOutputSchema,
+            { summary: `${fields.length} knowledge fields.`, fields },
+            { text: knowledgeFieldsText(fields) },
+          );
+        }
+        const counts = await api.toolKnowledgeCounts(projectId, {
+          field,
+          period,
+          filter: readKnowledgeFilter(filter),
+          catalogs,
+          limit: limit ?? 50,
+        });
+        return okResult(
+          KnowledgeFieldsToolOutputSchema,
+          { summary: `${counts.values.length} values of ${field}.`, counts },
+          { text: knowledgeCountsText(counts) },
+        );
+      } catch (error) {
+        return errorResult(`knowledge_fields failed: ${unwrapApiError(error)}`);
+      }
+    },
+  );
+
   /** Per-hit snippet cap in the rendered `search` text (structuredContent keeps the full snippet). */
   server.tool(
     'search',
@@ -12431,6 +12500,7 @@ Worked example — a tiny red heart on white:
       spatial: KnowledgeRadiusSchema.optional().describe(
         'Restrict knowledge to subject locations within this radius, in meters.',
       ),
+      filter: KnowledgeFilterInputSchema,
       catalogs: z
         .array(KnowledgeIdSchema)
         .optional()
@@ -12467,8 +12537,9 @@ Worked example — a tiny red heart on white:
           'Only results under this path prefix (e.g. "src/engine/" or "../<project-id>/docs/"). Narrowing only.',
         ),
     }).shape,
-    async ({ query, sources, maxResults, cursor, pathPrefix, spatial, catalogs }) => {
+    async ({ query, sources, maxResults, cursor, pathPrefix, spatial, filter, catalogs }) => {
       try {
+        const fieldFilter = readKnowledgeFilter(filter);
         const res = await api.toolSearch(projectId, {
           query,
           gezelId,
@@ -12478,10 +12549,11 @@ Worked example — a tiny red heart on white:
           // "strong" hits crowded the named catalog off the page.
           ...(sources
             ? { sources }
-            : spatial || catalogs
+            : spatial || fieldFilter || catalogs
               ? { sources: ['knowledge'] as const }
               : {}),
           ...(spatial ? { spatial } : {}),
+          ...(fieldFilter ? { filter: fieldFilter } : {}),
           ...(catalogs ? { catalogs } : {}),
           ...(maxResults ? { maxResults } : {}),
           ...(cursor ? { offset: cursor } : {}),
@@ -12529,8 +12601,9 @@ Worked example — a tiny red heart on white:
                   : {}),
             engine: 'scoped-index',
             craftbooks: res.craftbooks,
+            ...(res.notSearched ? { notSearched: res.notSearched } : {}),
           },
-          { text },
+          { text: [text, notSearchedText(res.notSearched)].filter(Boolean).join('\n') },
         );
       } catch (err) {
         return errorResult(`search failed: ${unwrapApiError(err)}`);

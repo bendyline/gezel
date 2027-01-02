@@ -127,8 +127,8 @@ describe('archive + manifest', () => {
     // Nothing here needs 0.8 vocabulary, so the writer keeps the 0.7 generation.
     expect(manifest.formatVersion).toBe('0.7');
     expect(manifest.indexSchemaVersion).toBe(4);
-    expect(GEZK_FORMAT_VERSION).toBe('0.8');
-    expect(GEZK_INDEX_SCHEMA_VERSION).toBe(5);
+    expect(GEZK_FORMAT_VERSION).toBe('0.9');
+    expect(GEZK_INDEX_SCHEMA_VERSION).toBe(6);
     expect(manifest.embedding.id).toBe(FIXTURE_EMBEDDING_PROFILE.id);
     expect(manifest.topics.length).toBeGreaterThanOrEqual(1);
     expect(manifest.license.noticePath).toBe('LICENSES/catalog.txt');

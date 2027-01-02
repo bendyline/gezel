@@ -1106,6 +1106,31 @@ button.gk-viewer-toggle {
   padding: var(--gk-gap-wide, 1rem) 1.5rem;
 }
 
+.gk-viewer-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  margin: 0.25rem 0 0;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  line-height: 1.45;
+}
+
+.gk-viewer-fields > div {
+  display: flex;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.gk-viewer-fields dt {
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-fields dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The article scrolls. Without this, its parts would shrink to fit instead. */
 .gk-viewer-article > *,
 .gk-viewer-documents > .gk-viewer-back {

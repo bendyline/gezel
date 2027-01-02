@@ -1,7 +1,8 @@
 /**
  * The Parquet companion of a catalog: `documents-NNN.parquet` and
- * `chunks-NNN.parquet` per shard plus `topics.parquet`, derived from the
- * sealed archive so anyone can load a catalog with DuckDB, pandas, Polars or
+ * `chunks-NNN.parquet` per shard plus `topics.parquet`,
+ * `document-locations.parquet` and, for a catalog with typed fields,
+ * `document-fields.parquet`, derived from the sealed archive so anyone can load a catalog with DuckDB, pandas, Polars or
  * the `datasets` library without a gezk reader. Column names are the gezk DDL
  * names; embeddings are the int8 and bit vectors EXACTLY as the archive
  * stores them (provably identical, one third of float32's size), with the
@@ -27,7 +28,7 @@ import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
-import type { KnowledgeCatalogManifest } from '@bendyline/gezk';
+import type { KnowledgeCatalogManifest, KnowledgeField } from '@bendyline/gezk';
 import { KnowledgeCatalogManifestSchema, embeddingProfileCenter } from '@bendyline/gezk';
 import { extractGezkVerified } from '../archive/read.js';
 import {
@@ -40,8 +41,8 @@ import { DocumentSpatialIndex } from '../reader/spatial-index.js';
 import { KNOWLEDGE_TOOLCHAIN } from '../toolchain.js';
 import { type DuckdbCli, assertDuckdbCli, runDuckdbScript } from './duckdb.js';
 
-/** 4: document-locations companion. */
-export const PARQUET_EXPORT_VERSION = 4;
+/** 4: document-locations companion. 5: document-fields companion. */
+export const PARQUET_EXPORT_VERSION = 5;
 const DEFAULT_ROW_GROUP_SIZE = 32_768;
 /** `read_ndjson` refuses objects above this; a document body can approach MAX_KNOWLEDGE_DOCUMENT_BYTES. */
 const NDJSON_MAX_OBJECT_BYTES = Math.max(64 * 1024 * 1024, MAX_KNOWLEDGE_DOCUMENT_BYTES * 2);
@@ -61,7 +62,12 @@ export type ParquetExportProgress =
   | { phase: 'stage'; table: ParquetTable; shardId?: number; rows: number }
   | { phase: 'write'; file: string };
 
-export type ParquetTable = 'documents' | 'chunks' | 'topics' | 'document_locations';
+export type ParquetTable =
+  | 'documents'
+  | 'chunks'
+  | 'topics'
+  | 'document_locations'
+  | 'document_fields';
 
 export interface ParquetExportFile {
   /** Relative to `outDir`, forward slashes. */
@@ -163,6 +169,26 @@ export async function exportCatalogParquet(
             table: 'document_locations',
             rows: locations.length,
             sql: `${PRELUDE}COPY (SELECT * FROM ${source}) TO ${sqlString(join(outDir, 'document-locations.parquet'))} ${copyOptions(rowGroupSize, metadata)};`,
+            onProgress: opts.onProgress,
+          }),
+        );
+      }
+      if (manifest.fields && manifest.fields.length > 0) {
+        const path = join(staging, 'document-fields.ndjson');
+        const rows = await stageFields(router, manifest.fields, path);
+        opts.onProgress?.({ phase: 'stage', table: 'document_fields', rows });
+        files.push(
+          await writeParquet(opts.duckdb, {
+            outDir,
+            file: 'document-fields.parquet',
+            table: 'document_fields',
+            rows,
+            sql: fieldsCopy(
+              rows > 0 ? path : null,
+              join(outDir, 'document-fields.parquet'),
+              rowGroupSize,
+              metadata,
+            ),
             onProgress: opts.onProgress,
           }),
         );
@@ -323,6 +349,68 @@ async function stageTopics(router: CatalogDb, path: string): Promise<number> {
   return rows;
 }
 
+/**
+ * One row for each value a document gives a field, by field and value, and one
+ * with no value where it says "none". A document that says nothing about a field
+ * has no row for it.
+ */
+async function stageFields(
+  router: CatalogDb,
+  fields: readonly KnowledgeField[],
+  path: string,
+): Promise<number> {
+  const out = ndjsonWriter(path);
+  let rows = 0;
+  const statement = router.db.prepare(
+    `SELECT v.field, v.value, d.id FROM field_values v JOIN documents d ON d.n = v.n
+     UNION ALL SELECT e.field, NULL, d.id FROM field_empty e JOIN documents d ON d.n = e.n
+     ORDER BY 1, 2, 3`,
+  );
+  for (const row of statement.iterate() as Iterable<Record<string, unknown>>) {
+    const field = fields[Number(row.field)];
+    if (!field) throw new Error(`field_values names field ${row.field}, which is not declared`);
+    const { value } = row;
+    const number = value !== null && (field.type === 'number' || field.type === 'boolean');
+    await out.write({
+      document_id: row.id,
+      field: field.id,
+      type: field.type,
+      value:
+        value === null
+          ? null
+          : field.type === 'boolean'
+            ? String(Number(value) !== 0)
+            : String(value),
+      value_number: number ? Number(value) : null,
+    });
+    rows++;
+  }
+  await out.close();
+  return rows;
+}
+
+const FIELD_COLUMNS = {
+  document_id: 'VARCHAR',
+  field: 'VARCHAR',
+  type: 'VARCHAR',
+  value: 'VARCHAR',
+  value_number: 'DOUBLE',
+};
+
+/** `ndjson` is null for a table without rows, which `read_ndjson` cannot give columns. */
+function fieldsCopy(
+  ndjson: string | null,
+  out: string,
+  rowGroupSize: number,
+  metadata: Record<string, string>,
+): string {
+  const columns = Object.entries(FIELD_COLUMNS);
+  const source = ndjson
+    ? readNdjson(ndjson, FIELD_COLUMNS)
+    : `(SELECT ${columns.map(([name, type]) => `NULL::${type} AS "${name}"`).join(', ')} WHERE false)`;
+  return `${PRELUDE}COPY (SELECT ${columns.map(([name]) => `"${name}"`).join(', ')} FROM ${source}) TO ${sqlString(out)} ${copyOptions(rowGroupSize, metadata)};\n`;
+}
+
 async function stageDocuments(
   router: CatalogDb,
   shardId: number,
@@ -475,6 +563,10 @@ export function parquetKvMetadata(manifest: KnowledgeCatalogManifest): Record<st
     ...(centered ? { gezk_embedding_bit_center: JSON.stringify(binary.center) } : {}),
     gezk_parquet_export_version: String(PARQUET_EXPORT_VERSION),
     gezk_license: manifest.license.name,
+    // Names, and what a boolean or a date column means, are in the declarations.
+    ...(manifest.fields && manifest.fields.length > 0
+      ? { gezk_fields: JSON.stringify(manifest.fields) }
+      : {}),
   };
 }
 

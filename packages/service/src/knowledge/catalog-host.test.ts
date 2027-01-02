@@ -85,3 +85,45 @@ describe('catalog host — title-assisted routing', () => {
     expect(new Set(both.chunks.map((c) => c.catalogId))).toEqual(new Set(['notes-a', 'notes-b']));
   });
 });
+
+describe('catalog host — a field filter', () => {
+  it('scans every shard with a match, and no others, whatever the shard budget', async () => {
+    const rootDir = join(dir, 'manuals');
+    await buildTestCatalog({
+      outputPath: join(dir, 'manuals.gezk'),
+      workDir: join(dir, 'work-manuals'),
+      id: 'manuals',
+      fields: [{ id: 'manuals.product', type: 'keyword', name: 'Product' }],
+      manuals: ['k2', 'k3'].map((product) => ({
+        id: product,
+        title: `Manual of the ${product}`,
+        fields: { 'manuals.product': product },
+      })),
+    });
+    await extractGezkVerified(join(dir, 'manuals.gezk'), rootDir);
+    const key = 'gezel-tests/manuals';
+    await host.mount({ key, rootDir, catalogId: 'manuals', version: '1.0.0' });
+    try {
+      const search = (value?: string) =>
+        host.search({
+          vector: unit(testHashVector('an unrelated question')),
+          query: 'manual',
+          shardBudget: 0,
+          finalK: 10,
+          includeChunkFts: true,
+          ...(value ? { filter: [{ field: 'manuals.product', in: [value] }] } : {}),
+        });
+      const found = await search('k3');
+      expect(found.chunks.map((chunk) => [chunk.documentId, chunk.source])).toEqual([
+        ['k3', 'vector'],
+        ['k3', 'fts'],
+      ]);
+      expect(found.documents.map((document) => document.documentId)).toEqual(['k3']);
+      // The two catalogs without the field have no match, so neither is read.
+      expect(await search('nobody')).toEqual({ chunks: [], documents: [] });
+      expect((await search()).chunks.every((chunk) => chunk.source === 'fts')).toBe(true);
+    } finally {
+      await host.unmount(key);
+    }
+  });
+});

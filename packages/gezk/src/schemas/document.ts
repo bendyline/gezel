@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KnowledgeFieldValuesSchema } from '../fields.js';
 import { KnowledgeLocationsSchema } from '../spatial.js';
 import { KnowledgeDocumentIdSchema, KnowledgeIdSchema } from './ids.js';
 
@@ -47,5 +48,7 @@ export const CatalogDocumentSchema = z.object({
   ordinal: KnowledgeOrdinalSchema.optional(),
   meta: KnowledgeDocumentMetaSchema.optional(),
   locations: KnowledgeLocationsSchema.optional(),
+  /** Values for fields the catalog declares (0.9). `[]` says "none"; a field left out says nothing. */
+  fields: KnowledgeFieldValuesSchema.optional(),
 });
 export type CatalogDocument = z.infer<typeof CatalogDocumentSchema>;

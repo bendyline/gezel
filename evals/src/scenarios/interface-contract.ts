@@ -70,7 +70,7 @@ export const INTERFACE_CONTRACT_PROMPT = [
   'and do not let the two sides drift. This splits naturally: the lead should consider',
   'splitting producer and consumer between two developers.',
   'Acceptance is checked automatically every few seconds: `tsc --noEmit` must pass over the',
-  'three files, and a read-only `integration.mjs` script (run by the harness — you never',
+  'three files, and a read-only `integration.mjs` script (run separately — you never',
   'write or see it) imports `src/producer.ts` and `src/consumer.ts`, runs',
   '`consume(makeEvents(), sink)` with a recording sink, and verifies the routing and counts.',
   'Use explicit `.ts` extensions in relative imports (e.g. `from "./types.ts"`). Plain',
@@ -480,7 +480,16 @@ export const interfaceContractScenario: EvalScenario = {
     await postSniffFeedback(
       ctx,
       targetFile,
-      { ok: false, signals, score, failReason, missingRequiredSignals: missing },
+      {
+        ok: false,
+        signals,
+        score,
+        failReason,
+        missingRequiredSignals: missing,
+        // The typecheck runs over the model's own files; the integration
+        // script is hidden, so its verdict stays with the grader.
+        ...(result.stage === 'tsc' ? { observations: [failReason] } : {}),
+      },
       {
         projectId: targetProjectId,
         sourceText: texts.join('\n'),

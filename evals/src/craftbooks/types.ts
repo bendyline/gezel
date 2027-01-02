@@ -212,12 +212,16 @@ export interface CraftbookEvalSpec {
   /** Explicitly states whether this eval proves an artifact or the workflow. */
   mode: CraftbookEvalMode;
   /** Observe the production step gates without injecting final-output repair turns. */
-  repairPolicy?: 'harness' | 'runtime';
+  repairPolicy?: import('../repair-policy.ts').RepairPolicy;
   /**
-   * `product`: describe the workflow task exactly as a chat launch would
-   * (`composeCraftbookTaskDescription`) instead of the harness's own
-   * wording. Retrieval scenarios need it: a task step's per-turn query
-   * includes the description, so eval-only words would become search terms.
+   * How the workflow task is described to the model. Unset or `product`:
+   * exactly as a chat launch would (`composeCraftbookTaskDescription`), the
+   * person's request and nothing the grader knows. `harness`: the book's
+   * objective plus "until the deterministic eval deliverables exist", the
+   * wording scored runs used before 2027-01; for comparison with those runs
+   * only. Retrieval scenarios depend on the product wording too: a task
+   * step's per-turn query includes the description, so eval-only words would
+   * become search terms.
    */
   launchDescription?: 'harness' | 'product';
 

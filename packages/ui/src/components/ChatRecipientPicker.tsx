@@ -84,7 +84,7 @@ export function ChatRecipientPicker({
       </Popover.Trigger>
       <Popover.Content
         className="chat-recipient-popover"
-        align="end"
+        align="start"
         side="top"
         aria-label="Choose a crew member"
       >

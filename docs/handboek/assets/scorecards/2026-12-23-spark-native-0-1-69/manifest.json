@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "publicationId": "2026-12-23-spark-native-0-1-69",
+  "regenerate": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-native-0169-scorecard.mjs",
+  "check": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-native-0169-scorecard.mjs --check",
+  "files": [
+    {
+      "path": "packages/core/src/scorecard/data/runs/2026-12-23-spark-native-0-1-69.json",
+      "bytes": 121400,
+      "sha256": "17239cea16e3060b0c79a596cadb555991227992b9608758230382a6d8afd63e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/runs/2026-12-23-spark-native-0-1-69.json",
+      "bytes": 121400,
+      "sha256": "17239cea16e3060b0c79a596cadb555991227992b9608758230382a6d8afd63e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/scorecard.json",
+      "bytes": 121400,
+      "sha256": "17239cea16e3060b0c79a596cadb555991227992b9608758230382a6d8afd63e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/scorecard-details.json",
+      "bytes": 10742205,
+      "sha256": "d869f77a895b0bfeca1e07d0a2c7f8e4ba90fa140ae9138333ca45ee6436b278"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/paired-analysis.json",
+      "bytes": 425196,
+      "sha256": "f6a6b484f9e16f07d5aea4a880c71a9fe6e5b766022da5cf5c5dc8fb189a709e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/corrections.json",
+      "bytes": 17476,
+      "sha256": "8f0a8c49c3ec3bbbd7cc6299e77cfd1593e2c498b0c22a65b0c29089e12d6620"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/judging/judge-report-r1.json",
+      "bytes": 54547,
+      "sha256": "ad1fc29ce71775f8b989ab358474ff52f50c7a11b85b9675f081d0d990fa43d4"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/judging/judge-report-r2.json",
+      "bytes": 54921,
+      "sha256": "ce0177cfbf93992e9ea67e6cbc4ca2b52f8e9500cdeac92088545647747fbc34"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/judging/work-record-reviews.json",
+      "bytes": 463693,
+      "sha256": "092356cf8fba9ac69a762f5895f6fb7200052ae06bfe04a52202d41702565653"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/trials.csv",
+      "bytes": 182182,
+      "sha256": "86c5307a20a5b050aacaadddf41db2fe6b815c68ad130a0ee5ab33a77e98df0e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/report.md",
+      "bytes": 10620,
+      "sha256": "c6ab5038bc3c416139ff556c740298d26187cd5f2def3adf4c6d50e056be0acb"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/PLAN.md",
+      "bytes": 53236,
+      "sha256": "cfc1695257d2910f7b102346ae274a7b192bb022217b0378e8230a5a953472f8"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/results.md",
+      "bytes": 15450,
+      "sha256": "61343b08096cdafad3d6360e2846f8fa84415e02c50235169b3252a6208e7cf3"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/verification.json",
+      "bytes": 1695,
+      "sha256": "b3fdaf6157cdc34695f754db3386a90bceafef0c2281a1ca18dc55a29cf1b90d"
+    }
+  ]
+}

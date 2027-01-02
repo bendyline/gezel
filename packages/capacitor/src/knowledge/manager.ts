@@ -1,4 +1,8 @@
-import type { KnowledgeEmbeddingProfile, UnifiedSearchResult } from '@bendyline/gezel';
+import type {
+  KnowledgeEmbeddingProfile,
+  KnowledgeFieldFilter,
+  UnifiedSearchResult,
+} from '@bendyline/gezel';
 import { parseKnowledgeUri } from '@bendyline/gezel';
 import {
   GezelSdkError,
@@ -9,6 +13,9 @@ import {
 } from '@bendyline/gezel-app-sdk/browser';
 import { admitsUnjudgedKnowledge } from '@bendyline/gezel-inference/internal/knowledge/admission';
 import {
+  appCounts,
+  appFields,
+  appNotSearched,
   articleDetails,
   articleSearchOptions,
   articleUri,
@@ -16,6 +23,11 @@ import {
   listArticles,
   readArticle,
 } from '@bendyline/gezel-inference/internal/knowledge/app-articles';
+import {
+  answeringCatalogs,
+  countFieldValues,
+  declaredFields,
+} from '@bendyline/gezel-inference/internal/knowledge/catalog-fields';
 import type { KnowledgeCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/catalog-host';
 import {
   type UnifiedSearchCatalog,
@@ -79,8 +91,8 @@ const sdkCode = (error: unknown) =>
 
 /**
  * Knowledge catalogs on this device, behind the App SDK's knowledge contract
- * (`state`, `update`, `retrieve`, `articles`, `article`, `places`) with the daemon routes' semantics
- * (inference/src/http/routes/v1-knowledge.ts). Search is the daemon's own
+ * (`state`, `update`, `retrieve`, `articles`, `article`, `places`, `fields`, `counts`) with the
+ * daemon routes' semantics (inference/src/http/routes/v1-knowledge.ts). Search is the daemon's own
  * `searchUnifiedCatalogs` over the daemon's catalog host, run in a worker that
  * reads each verified `.gezk` archive in place. Each catalog's query model
  * downloads with it and embeds questions natively; until it is installed the
@@ -149,7 +161,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
             catalogId: entry.id,
             version: entry.version,
           });
-          const topics = await host.topics(key);
+          const [topics, fields] = await Promise.all([host.topics(key), host.fields(key)]);
           mounted.set(key, {
             id: entry.id,
             key,
@@ -166,6 +178,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
               id: entry.catalog?.embeddingProfile.id ?? 'unknown',
             } as KnowledgeEmbeddingProfile,
             topicNames: new Map(topics.map((topic) => [topic.id, topic.name])),
+            fields,
           });
           mountErrors.delete(entry.id);
         } catch (error) {
@@ -403,6 +416,13 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   const searchable = (named?: readonly string[]) =>
     [...mounted.values()].filter((info) => !named || named.includes(info.id));
 
+  /** What an answer to a filter says of the catalogs it could not be asked of. */
+  const leftOut = (
+    catalogs: readonly UnifiedSearchCatalog[],
+    filter: KnowledgeFieldFilter | undefined,
+  ) =>
+    filter ? { notSearched: appNotSearched(answeringCatalogs(catalogs, filter).notSearched) } : {};
+
   /** The daemon's catalog search over this device's catalogs. */
   const search = (
     catalogs: readonly UnifiedSearchCatalog[],
@@ -443,7 +463,8 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     await sync();
     opts.signal?.throwIfAborted();
     const catalogs = searchable(query.catalogs);
-    if (!catalogs.length) return { articles: [] };
+    const notSearched = leftOut(catalogs, query.filter);
+    if (!catalogs.length) return { articles: [], ...notSearched };
     const hits = await search(catalogs, query.query, articleSearchOptions(query));
     opts.signal?.throwIfAborted();
     return {
@@ -451,6 +472,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
         const info = catalogs.find((entry) => entry.id === catalogId);
         return info ? host.getDocument(info.key, documentId) : null;
       }),
+      ...notSearched,
     };
   }
 
@@ -472,7 +494,13 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
         code: 'article_not_found',
       });
     return readArticle(
-      { uri, catalogId: info.id, title: document.title, markdown: document.markdown },
+      {
+        uri,
+        catalogId: info.id,
+        title: document.title,
+        markdown: document.markdown,
+        fields: document.fields,
+      },
       request,
       // The pinned snapshot holds no licence: the article's own credit names it.
       request.details ? articleDetails(document, document.attribution?.license) : undefined,
@@ -485,16 +513,25 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
   ): ReturnType<KnowledgeClient['places']> {
     await sync();
     opts.signal?.throwIfAborted();
-    return findPlaces(
-      host,
-      searchable(query.catalogs).map((info) => ({
-        key: info.key,
-        publisherId: info.ref.publisherId,
-        catalogId: info.id,
-        topicNames: info.topicNames,
-      })),
-      query,
-    );
+    return findPlaces(host, searchable(query.catalogs), query);
+  }
+
+  async function fields(
+    query: Parameters<KnowledgeClient['fields']>[0] = {},
+    opts: RequestOptions = {},
+  ): ReturnType<KnowledgeClient['fields']> {
+    await sync();
+    opts.signal?.throwIfAborted();
+    return appFields(declaredFields(searchable(query.catalogs)));
+  }
+
+  async function counts(
+    { catalogs, ...query }: Parameters<KnowledgeClient['counts']>[0],
+    opts: RequestOptions = {},
+  ): ReturnType<KnowledgeClient['counts']> {
+    await sync();
+    opts.signal?.throwIfAborted();
+    return appCounts(await countFieldValues(host, searchable(catalogs), query));
   }
 
   async function retrieve(
@@ -507,13 +544,19 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     await sync();
     opts.signal?.throwIfAborted();
     const catalogs = searchable(query.catalogs);
-    if (catalogs.length === 0 && !candidates.length) return { reranked: true, passages: [] };
+    const notSearched = leftOut(catalogs, query.filter);
+    if (catalogs.length === 0 && !candidates.length)
+      return { reranked: true, passages: [], ...notSearched };
     if (query.rerank === 'required')
       throw new GezelSdkError('Better knowledge results are not available on this device yet', {
         code: 'reranker_required',
       });
     if (catalogs.length === 0)
-      return interleaveKnowledgeCandidates({ reranked: false, passages: [] }, candidates, query);
+      return interleaveKnowledgeCandidates(
+        { reranked: false, passages: [], ...notSearched },
+        candidates,
+        query,
+      );
     const hits = await search(catalogs, query.query, {
       vector: null,
       localModelsOnly: true,
@@ -521,6 +564,7 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
       queryEmbedBudgetMs: 5000,
       chunksPerDocument: 3,
       ...(query.spatial ? { spatial: query.spatial } : {}),
+      ...(query.filter ? { filter: query.filter } : {}),
     });
     opts.signal?.throwIfAborted();
     const passages: Passage[] = [];
@@ -536,9 +580,8 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
       passages.push({ ...passage, text });
       remaining -= text.length;
     }
-    return candidates.length
-      ? interleaveKnowledgeCandidates({ reranked: false, passages }, candidates, query)
-      : { reranked: false, passages };
+    const found = { reranked: false, passages, ...notSearched };
+    return candidates.length ? interleaveKnowledgeCandidates(found, candidates, query) : found;
   }
 
   return {
@@ -548,6 +591,8 @@ export function createMobileKnowledge(options: MobileKnowledgeOptions) {
     articles,
     article,
     places,
+    fields,
+    counts,
     /** Stop the worker; the next request starts it again. */
     release() {
       mounted.clear();

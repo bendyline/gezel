@@ -83,6 +83,16 @@ export function withSdkImportHint(error: string): string {
   return `${error} \`${symbol}\` is exported from "${home.from}" — import it from there. A gate script normally needs both: \`import { defineScript, gezel } from '@bendyline/gezel-sdk'\` and \`import { gateResult, workspaceFromGezel } from '@bendyline/gezel-sdk/checks'\`.`;
 }
 
+/** The failing field and why, so the author knows which part of the result to fix. */
+export function invalidResultIssue(
+  issue: { path: readonly PropertyKey[]; message: string } | undefined,
+): string {
+  if (!issue) return 'shape mismatch';
+  return issue.path.length > 0
+    ? `${issue.path.map(String).join('.')}: ${issue.message}`
+    : issue.message;
+}
+
 /** One line per script run, for the "gate unavailable" task note. */
 export function formatGateScriptDiagnostics(runs: readonly GateScriptTrail[]): string {
   return runs
@@ -151,7 +161,7 @@ export async function evaluateGateScripts(
       return fault(
         result.output === undefined
           ? `Gate script "${ref.name}" finished without calling gezel.output(...). Its top-level code must end with gezel.output(gateResult(passed, message)); a function the script only defines or exports never runs.`
-          : `Gate script "${ref.name}" returned an invalid result (${parsed.error.issues[0]?.message ?? 'shape mismatch'}). A gate script must output { decision: 'approve' | 'reject', message, ... }.`,
+          : `Gate script "${ref.name}" returned an invalid result (${invalidResultIssue(parsed.error.issues[0])}). A gate script must output { decision: 'approve' | 'reject', message, ... }.`,
       );
     }
     const verdict = parsed.data;

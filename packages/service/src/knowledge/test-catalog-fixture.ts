@@ -5,7 +5,11 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { KnowledgeEmbeddingProfile } from '@bendyline/gezel';
+import type {
+  KnowledgeEmbeddingProfile,
+  KnowledgeField,
+  KnowledgeFieldValues,
+} from '@bendyline/gezel';
 import { compileKnowledgeCatalog } from '@bendyline/gezel-knowledge';
 
 export const TEST_EMBED_PROFILE: KnowledgeEmbeddingProfile = {
@@ -48,6 +52,15 @@ export function testHashVector(text: string): number[] {
   return out;
 }
 
+/** One manual for a catalog with typed fields. Its text always has the word "manual". */
+export interface TestManual {
+  id: string;
+  title: string;
+  fields?: KnowledgeFieldValues;
+  /** Kilometres north of Seattle, for one about a place. */
+  kilometresNorth?: number;
+}
+
 export async function buildTestCatalog(opts: {
   outputPath: string;
   workDir: string;
@@ -70,6 +83,10 @@ export async function buildTestCatalog(opts: {
   dovetailVariants?: number;
   /** Add a joinery article in several sections, each its own passage. */
   withSections?: boolean;
+  /** Declare these typed fields, which makes it a format 0.9 catalog. */
+  fields?: KnowledgeField[];
+  /** Add these manuals, with what each says of those fields. */
+  manuals?: readonly TestManual[];
 }): Promise<void> {
   const extras = opts.withExtras ?? false;
   await compileKnowledgeCatalog({
@@ -90,6 +107,7 @@ export async function buildTestCatalog(opts: {
         ? [{ id: 'joinery-variants', name: 'Variants', parentId: 'joinery', sortKey: '00-00' }]
         : []),
     ],
+    ...(opts.fields ? { fields: opts.fields } : {}),
     documents: (async function* () {
       yield {
         id: opts.withArticleIds ? 'wikipedia-1' : 'dovetails',
@@ -164,6 +182,29 @@ export async function buildTestCatalog(opts: {
           language: 'en',
           topicPath: ['joinery'],
           markdown: `# Dovetail Variant ${i}\n\nA dovetail laid out with spacing pattern ${i}.\n`,
+        };
+      }
+      for (const manual of opts.manuals ?? []) {
+        yield {
+          id: manual.id,
+          title: manual.title,
+          slug: manual.id,
+          language: 'en',
+          topicPath: ['finishing'],
+          markdown: `# ${manual.title}\n\nThis manual explains how to fire, clean and repair it.\n`,
+          ...(manual.fields ? { fields: manual.fields } : {}),
+          ...(manual.kilometresNorth === undefined
+            ? {}
+            : {
+                locations: [
+                  {
+                    id: manual.id,
+                    latitude: 47.6062 + manual.kilometresNorth / 111.2,
+                    longitude: -122.3321,
+                    role: 'subject' as const,
+                  },
+                ],
+              }),
         };
       }
       yield {

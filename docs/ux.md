@@ -622,7 +622,9 @@ meant a field, a tray and "you are here" at once. It follows six rules now.
   which is done with header padding, never a transform: a transformed
   ancestor would capture the fixed-position header popovers. Never size a bar
   control by its content. A nested badge once made the engine pill taller
-  than Activity beside it.
+  than Activity beside it. Keys with words carry 1px of top padding: the drop
+  shadow reads as part of the key, so words centered in the outline alone
+  look high.
 - **Keys are raised; readouts are flat.** Anything you press wears the
   titlebar key recipe in
   [app-shell.css](../packages/ui/src/styles/app-shell.css) ("Titlebar
@@ -940,7 +942,10 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   connection got disposed".
 - **An account that spends money shows it first.** Settings → OpenRouter is the
   reference. Signed out, the page is one key, **Sign in with OpenRouter**, and a
-  field for people who have a key already. Signed in, it asks one question as
+  field for people who have a key already. While the browser is open, that key
+  gives way to where OpenRouter will come back to (`localhost:51234`), how long
+  Gezel waits, a link to the page, and **Cancel sign-in**, so there is never a
+  second sign-in to mix up with the first. Signed in, it asks one question as
   two described keys, **Start free** and **Use credits**, each stating its
   limits and its catch in the hint, and nothing else shows until it is answered.
   After that come the model, Spending (today, this month, what is left of the
@@ -1476,11 +1481,19 @@ line of its own only when the row is full. As a second row it made four layers
 of chrome before the text box. The one exception is the project compose
 frame (`threadBarOwnRow`): its chat mode shares every band with the terminal,
 whose folder picker is a row of its own, and flipping modes must not move
-the frame, so the picker keeps its row there. Elsewhere the picker folds
-under **Conversation history**. The composer does not say where the message
+the frame, so the picker keeps its row there. The picker and its **Thread**
+key are always in view, never folded behind a disclosure: the fold's label
+took a line of its own and hid which conversation the next message joins. The
+composer does not say where the message
 goes or what it may cost: the person chose the provider in Settings. The label reads "To", not
-"TO:", and the recipient is a `PersonLabel`. The To line and the strips above
+"TO:", and the recipient is a `PersonLabel`. The key that adds or changes
+recipients (**+**) sits right after the people it changes, before the thread
+picker. The To line and the strips above
 it (task, image, review, error) share the editor's left and right edges.
+In the compose frame the bands run to the frame's inner edge on the top and
+both sides, with no padding around them, and the first and last band take the
+frame's corner curve. Only a strip with a border of its own keeps a 4px gap,
+so its line never doubles the frame's.
 Every desktop chat wears the same compose frame: an accent-tinted border that
 turns full copper (`--accent`, the color of Send) while focus is anywhere in
 the frame, a warm band for recipient and thread above the lighter draft, the toolbar (attach
@@ -3377,7 +3390,7 @@ the primary key's `title`. Chat delegates the split to Squisq's
 lets Shift+Enter reach the normal paragraph-break behavior.
 
 **The draft can take the window.** An icon key at the right end of the To
-line — past the recipient picker and immediately before the compose-mode
+line — immediately before the compose-mode
 tabs, so the frame's size control sits with the frame's other keys rather
 than crowding Send — toggles the composer between its two-line strip and
 the top ~80% of the chat column, because a brief or a PRD is unreadable

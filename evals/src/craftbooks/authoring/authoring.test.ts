@@ -15,12 +15,20 @@ import {
   paramSchemaPropertyNames,
   stepUsesInterpolation,
 } from './author-params.ts';
-import { GATE_HEADING, SEEDED_POLISH_PROMPT, seededPromptStillPresent } from './edit-midtask.ts';
+import {
+  GATE_HEADING,
+  SEEDED_POLISH_PROMPT,
+  editMidtaskKickoff,
+  editMidtaskScenario,
+  seededPromptStillPresent,
+  seededTaskOf,
+} from './edit-midtask.ts';
 import { INVENTORY_JSON } from './gate-script.ts';
 import {
   checkGateScriptSubstance,
   completedTaskSteps,
   craftbookGateScriptRefs,
+  ensureAuthoringWorker,
   finishAuthoringPoll,
   isStepGated,
   parseJsonRecords,
@@ -228,6 +236,76 @@ describe('seededPromptStillPresent', () => {
       expect(text).not.toContain(GATE_HEADING);
       expect(text.toLowerCase()).not.toContain('source register');
     }
+  });
+});
+
+describe('edit-midtask kickoff and graded task', () => {
+  it('names the seeded task everywhere the kickoff mentions it', () => {
+    const text = editMidtaskKickoff('quarterly-brief/1');
+    expect(text).not.toContain('{ref}');
+    expect(text.match(/quarterly-brief\/1/g)).toHaveLength(2);
+  });
+
+  it('grades the seeded task, not a second run of the recipe the model started', () => {
+    const seeded = { num: 1, ref: 'quarterly-brief/1' };
+    const rerun = { num: 2, ref: 'quarterly-brief/2' };
+    expect(seededTaskOf([rerun, seeded])).toBe(seeded);
+    expect(seededTaskOf([seeded, rerun])).toBe(seeded);
+    expect(seededTaskOf([])).toBeNull();
+  });
+
+  it('gives the seeded task and the kickoff to one worker', async () => {
+    // The daemon suffixes a repeated name, so two setup calls made `reza` own
+    // the task and `reza-2` get the kickoff in every trial (2026-12-29).
+    const gezels: { id: string; name: string; description?: string }[] = [];
+    const client = {
+      listProjects: vi.fn(async () => ({ projects: [] })),
+      createProject: vi.fn(async () => ({ id: 'quarterly-brief' })),
+      writeProjectWorkspaceFile: vi.fn(async () => ({})),
+      createCraftbook: vi.fn(async () => ({})),
+      createTask: vi.fn(async () => ({ ref: 'quarterly-brief/1' })),
+      listGezels: vi.fn(async () => ({ gezels: [...gezels] })),
+      createGezel: vi.fn(async (input: { name: string; description?: string }) => {
+        const taken = gezels.filter((gezel) => gezel.name === input.name).length;
+        const id = `${input.name.toLowerCase()}${taken ? `-${taken + 1}` : ''}`;
+        gezels.push({ id, name: input.name, description: input.description });
+        return { id };
+      }),
+      sendChatMessage: vi.fn(async () => ({ accepted: true })),
+    };
+    const ctx = {
+      client,
+      state: new Map<string, unknown>(),
+      log: () => {},
+    } as unknown as EvalContext;
+
+    await editMidtaskScenario.setup?.(ctx);
+
+    expect(client.createGezel).toHaveBeenCalledTimes(1);
+    expect(client.createTask).toHaveBeenCalledWith(
+      'quarterly-brief',
+      expect.objectContaining({ assignee: { kind: 'gezel', gezelId: 'reza' } }),
+    );
+    expect(client.sendChatMessage).toHaveBeenCalledWith('reza', expect.anything());
+  });
+
+  it('reuses the authoring worker instead of creating a second one with the same name', async () => {
+    const gezels = [
+      { id: 'reza', name: 'Reza', description: 'Authors and runs reusable craftbooks.' },
+      {
+        id: 'reza-crew',
+        name: 'Reza',
+        description: 'A crew member who happens to share the name.',
+      },
+    ];
+    const client = {
+      listGezels: vi.fn(async () => ({ gezels })),
+      createGezel: vi.fn(async () => ({ id: 'reza-2' })),
+    };
+    const ctx = { client, log: () => {} } as unknown as EvalContext;
+
+    await expect(ensureAuthoringWorker(ctx, 'Reza')).resolves.toBe('reza');
+    expect(client.createGezel).not.toHaveBeenCalled();
   });
 });
 

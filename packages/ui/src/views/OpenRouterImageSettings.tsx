@@ -1,6 +1,7 @@
 import type { InstalledImageModel } from '@bendyline/gezel';
 import type { ConfigResponse } from '@bendyline/gezel-client';
 import { useEffect, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { SearchablePicker } from '../components/SearchablePicker.js';
 import { requestSettingsSection } from '../settings-nav.js';
@@ -26,7 +27,7 @@ export function OpenRouterImageSettings({
         if (!cancelled) setModels(res.models);
       })
       .catch((err) => {
-        if (!cancelled) setProblem((err as Error).message);
+        if (!cancelled) setProblem(apiErrorMessage(err));
       });
     return () => {
       cancelled = true;

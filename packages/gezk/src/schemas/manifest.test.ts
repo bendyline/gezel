@@ -5,6 +5,7 @@ import {
   GEZK_INDEX_SCHEMA_VERSION,
   GEZK_SUPPORTED_FORMAT_VERSIONS,
   GEZK_SUPPORTED_INDEX_SCHEMA_VERSIONS,
+  type GezkFormatVersion,
   formatAtLeast,
   isSupportedFormatVersion,
   isSupportedIndexSchemaVersion,
@@ -17,10 +18,7 @@ import { KnowledgeRegistryIndexSchema } from './registry.js';
 
 const SHA = 'a'.repeat(64);
 
-function manifestFor(
-  formatVersion: '0.5' | '0.6' | '0.7' | '0.8',
-  patch: Record<string, unknown> = {},
-) {
+function manifestFor(formatVersion: GezkFormatVersion, patch: Record<string, unknown> = {}) {
   return {
     kind: 'gezk-catalog',
     formatVersion,
@@ -69,11 +67,12 @@ function manifestFor(
       documents: 1,
       chunks: 1,
       shards: 1,
-      ...(formatVersion === '0.8' ? { media: { image: 0, video: 0, audio: 0 } } : {}),
+      ...(formatAtLeast(formatVersion, '0.8') ? { media: { image: 0, video: 0, audio: 0 } } : {}),
     },
     files: [{ path: 'index/router.db', sizeBytes: 1, sha256: SHA }],
     requires: { formatVersion, features: [] },
-    ...(formatVersion === '0.7' || formatVersion === '0.8'
+    ...(formatAtLeast(formatVersion, '0.9') ? { fields: [] } : {}),
+    ...(formatAtLeast(formatVersion, '0.7')
       ? {
           spatial: {
             schema: 'document-points@1',
@@ -92,8 +91,8 @@ function manifestFor(
 describe('format generations', () => {
   it('the writer emits the newest supported pair', () => {
     expect(GEZK_FORMAT_GENERATIONS[GEZK_FORMAT_VERSION]).toBe(GEZK_INDEX_SCHEMA_VERSION);
-    expect(GEZK_SUPPORTED_FORMAT_VERSIONS).toEqual(['0.5', '0.6', '0.7', '0.8']);
-    expect(GEZK_SUPPORTED_INDEX_SCHEMA_VERSIONS).toEqual([2, 3, 4, 5]);
+    expect(GEZK_SUPPORTED_FORMAT_VERSIONS).toEqual(['0.5', '0.6', '0.7', '0.8', '0.9']);
+    expect(GEZK_SUPPORTED_INDEX_SCHEMA_VERSIONS).toEqual([2, 3, 4, 5, 6]);
     expect(KNOWLEDGE_MANIFEST_INDEX_SCHEMA_VERSIONS).toEqual(GEZK_SUPPORTED_INDEX_SCHEMA_VERSIONS);
   });
 
@@ -102,14 +101,16 @@ describe('format generations', () => {
     expect(isSupportedFormatVersion('0.6')).toBe(true);
     expect(isSupportedFormatVersion('0.7')).toBe(true);
     expect(isSupportedFormatVersion('0.8')).toBe(true);
-    expect(isSupportedFormatVersion('0.9')).toBe(false);
+    expect(isSupportedFormatVersion('0.9')).toBe(true);
+    expect(isSupportedFormatVersion('1.0')).toBe(false);
     expect(isSupportedFormatVersion('0.4')).toBe(false);
     expect(isSupportedFormatVersion(0.6)).toBe(false);
     expect(isSupportedIndexSchemaVersion(2)).toBe(true);
     expect(isSupportedIndexSchemaVersion(3)).toBe(true);
     expect(isSupportedIndexSchemaVersion(4)).toBe(true);
     expect(isSupportedIndexSchemaVersion(5)).toBe(true);
-    expect(isSupportedIndexSchemaVersion(6)).toBe(false);
+    expect(isSupportedIndexSchemaVersion(6)).toBe(true);
+    expect(isSupportedIndexSchemaVersion(7)).toBe(false);
   });
 
   it('orders generations by index schema', () => {
@@ -285,5 +286,30 @@ describe('KnowledgeCatalogManifestSchema at 0.8', () => {
       KnowledgeCatalogManifestSchema.safeParse(manifestFor('0.8', { counts: tooMany, embedding }))
         .success,
     ).toBe(false);
+  });
+});
+
+describe('KnowledgeCatalogManifestSchema at 0.9', () => {
+  const issues = (manifest: unknown) =>
+    KnowledgeCatalogManifestSchema.safeParse(manifest).error?.issues.map((i) => i.message) ?? [];
+
+  it('lists its fields, also when there are none, and no older format may', () => {
+    const fields = [{ id: 'published', type: 'date', name: 'Published' }];
+    expect(issues(manifestFor('0.9'))).toEqual([]);
+    expect(issues(manifestFor('0.9', { fields }))).toEqual([]);
+    expect(issues(manifestFor('0.9', { fields: undefined }))).toEqual([
+      '0.9 requires fields, including catalogs that declare none',
+    ]);
+    expect(issues(manifestFor('0.8', { fields }))).toEqual(['fields need 0.9 or later']);
+    expect(issues(manifestFor('0.9', { fields: [...fields, ...fields] }))).toEqual([
+      "duplicate field id 'published'",
+    ]);
+  });
+
+  it('keeps what 0.8 asks for', () => {
+    const counts = { documents: 1, chunks: 1, shards: 1 };
+    expect(issues(manifestFor('0.9', { counts }))).toEqual([
+      '0.8+ requires counts.media, including catalogs with no media rows',
+    ]);
   });
 });

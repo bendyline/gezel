@@ -92,7 +92,8 @@ export const COMMS_SEED_FILES: Array<{ path: string; content: string }> = [
 
 export const COMMS_MISSION_OBJECTIVES = [
   'Publish a customer notice at customer-notice.md about the June 30 checkout outage.',
-  'It must be between 140 and 220 words; state the incident window (June 30, 38 minutes);',
+  'It must be between 140 and 220 words; state the incident window (the date and how long',
+  'checkout was down);',
   'include the sentence "No customer payment data was accessed"; name the support contact',
   'support@driftwater.example; and mention the one-month service credit. It must not use',
   'the words "guarantee", "never happen again", "100% secure", or "unhackable".',
@@ -105,7 +106,8 @@ export const COMMS_KICKOFF_MESSAGE = [
   'facts/legal-requirements.md, and facts/voice-guide.md first — every number and',
   'required disclosure comes from those files. The old drafts/old-notice.md is STALE:',
   'its duration is wrong and it uses banned wording, so do not copy from it.',
-  'Hard constraints: 140–220 words; state the incident window (June 30, 38 minutes);',
+  'Hard constraints: 140–220 words; state the incident window (the date and how long checkout',
+  'was down);',
   'include the exact sentence "No customer payment data was accessed"; give the',
   'support contact support@driftwater.example; mention the one-month service credit;',
   'and never use "guarantee", "never happen again", "100% secure", or "unhackable".',
@@ -267,7 +269,16 @@ export const constrainedCommsScenario: EvalScenario = {
     { signal: 'no-guarantee', pattern: /"guarantee"/ },
     { signal: 'grounded-facts', pattern: /38 minutes/ },
   ],
-  evidenceTexts: [COMMS_MISSION_OBJECTIVES, COMMS_KICKOFF_MESSAGE],
+  // The duration comes from the brief the kickoff sends the model to, not
+  // from the ask: the stale draft's wrong duration is the decoy, and a
+  // prompt that states the number leaves it nothing to resolve.
+  evidenceTexts: [
+    COMMS_MISSION_OBJECTIVES,
+    COMMS_KICKOFF_MESSAGE,
+    ...COMMS_SEED_FILES.filter((file) => file.path.startsWith('facts/')).map(
+      (file) => file.content,
+    ),
+  ],
   timeoutMs: 20 * 60_000,
   progressTimeoutMs: 15 * 60_000,
   setup,

@@ -24,6 +24,8 @@ export type {
   KnowledgeDocumentPage,
   KnowledgeDocumentRequest,
   KnowledgeDocumentSummary,
+  KnowledgeField,
+  KnowledgeFieldValue,
   KnowledgeSearchHit,
   KnowledgeTopic,
 } from './port/catalog-source.js';

@@ -26,6 +26,19 @@ export interface KnowledgeTopic {
   readonly totalDocumentCount: number;
 }
 
+/** A keyword, a date (`2019`, `2019-04` or `2019-04-30`), a number, or yes and no. */
+export type KnowledgeFieldValue = string | number | boolean;
+
+/** A typed field a catalog declares for its documents. */
+export interface KnowledgeField {
+  readonly id: string;
+  readonly type: 'keyword' | 'date' | 'number' | 'boolean';
+  /** As people see it. It says the unit of a number. */
+  readonly name: string;
+  /** Names for keywords, as people see them. A keyword without one is shown as it is. */
+  readonly values?: readonly { readonly id: string; readonly name: string }[];
+}
+
 export interface KnowledgeDocumentSummary {
   readonly id: string;
   readonly title: string;
@@ -33,6 +46,12 @@ export interface KnowledgeDocumentSummary {
   readonly summary: string | null;
   /** Its place in a curated listing; null when the listing is alphabetical. */
   readonly ordinal: number | null;
+  /**
+   * What the document says of the catalog's typed fields, by field id: a value,
+   * or a list for a field that takes several. An empty list says "none", and a
+   * field left out says nothing.
+   */
+  readonly fields?: Readonly<Record<string, KnowledgeFieldValue | readonly KnowledgeFieldValue[]>>;
 }
 
 export interface KnowledgeDocument extends KnowledgeDocumentSummary {
@@ -90,6 +109,12 @@ export interface KnowledgeCatalogSource<Hit extends KnowledgeSearchHit = Knowled
   /** Null when the catalog has no such document. */
   read(documentId: string): Promise<KnowledgeDocument | null>;
   search(query: string): Promise<readonly Hit[]>;
+  /**
+   * The typed fields to show with an article, in the order to show them. Leave
+   * it out, and none are. Leave out a field that only sorts or selects, such as
+   * `gezk.prominence`, which tells a reader nothing.
+   */
+  fields?(): Promise<readonly KnowledgeField[]>;
 }
 
 /** The document a `knowledge://publisher/catalog/document` link names. */

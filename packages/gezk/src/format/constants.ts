@@ -5,12 +5,12 @@
  * preliminary: breaking changes may land in any minor until 1.0, and a reader
  * supports exactly the versions it names (see {@link GEZK_FORMAT_GENERATIONS}).
  * The compiler writes the OLDEST generation that can express a catalog (0.7
- * unless it uses 0.8 vocabulary), so catalog updates keep reaching readers
- * that predate the newest generation.
+ * unless it uses 0.8 vocabulary or declares 0.9 fields), so catalog updates
+ * keep reaching readers that predate the newest generation.
  */
-export const GEZK_FORMAT_VERSION = '0.8';
+export const GEZK_FORMAT_VERSION = '0.9';
 /** SQLite schema generation paired with {@link GEZK_FORMAT_VERSION} (`PRAGMA user_version`). */
-export const GEZK_INDEX_SCHEMA_VERSION = 5;
+export const GEZK_INDEX_SCHEMA_VERSION = 6;
 
 /**
  * Every (formatVersion, indexSchemaVersion) pairing this implementation
@@ -19,7 +19,13 @@ export const GEZK_INDEX_SCHEMA_VERSION = 5;
  * keeps opening after a reader upgrade. A manifest that pairs the two
  * differently is corrupt.
  */
-export const GEZK_FORMAT_GENERATIONS = { '0.5': 2, '0.6': 3, '0.7': 4, '0.8': 5 } as const;
+export const GEZK_FORMAT_GENERATIONS = {
+  '0.5': 2,
+  '0.6': 3,
+  '0.7': 4,
+  '0.8': 5,
+  '0.9': 6,
+} as const;
 export type GezkFormatVersion = keyof typeof GEZK_FORMAT_GENERATIONS;
 export type GezkIndexSchemaVersion = (typeof GEZK_FORMAT_GENERATIONS)[GezkFormatVersion];
 export const GEZK_SUPPORTED_FORMAT_VERSIONS = Object.keys(GEZK_FORMAT_GENERATIONS) as [

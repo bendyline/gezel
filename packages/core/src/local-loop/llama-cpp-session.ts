@@ -41,7 +41,7 @@ import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import { isProjectStartingCall } from '../work-routing/project-macro.js';
-import { BilledUsage } from './billed-usage.js';
+import { type BilledRequestUsage, BilledUsage } from './billed-usage.js';
 import { prepareSalvagedCodeBlocks } from './code-block-salvage.js';
 import { IN_TURN_KEEP_INTACT, condenseTurnToolResults } from './condense-presented-output.js';
 import {
@@ -189,6 +189,7 @@ import {
   estimateReasoningTokens,
   reopenedThinkingLimitForRequest,
   thinkingDisabledOnRequest,
+  thinkingStoppedAtEngineBudget,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
@@ -1656,6 +1657,14 @@ export interface LlamaCppSessionDeps {
    */
   describeStreamError?: (event: unknown) => Error | null;
   /**
+   * For a server that bills for replies it was stopped from finishing: the
+   * response header that names the request, and how to ask what it cost.
+   */
+  cutOffCharges?: {
+    header: string;
+    find: (requestId: string) => Promise<BilledRequestUsage | null>;
+  };
+  /**
    * Whether wording-driven file turns may narrow the tools, switch thinking off
    * and cap the reply. On by default: small local models need it. Off for a
    * large hosted model, which only loses its judgment to it.
@@ -1948,6 +1957,29 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     const totals = this.billed?.totals();
     this.billed?.markReported();
     return buildTurnUsage(totals ? { ...last, ...totals } : last);
+  }
+
+  /** Ask what requests cut off mid-reply cost, and report it once the server knows. */
+  private async reportCutOffCharges(
+    requestIds: readonly string[],
+    endedAt: string,
+    report: (usage: TurnUsage) => void,
+  ): Promise<void> {
+    const find = this.deps.cutOffCharges?.find;
+    if (!find) return;
+    const charges = new BilledUsage();
+    await Promise.all(
+      requestIds.map(async (id) => {
+        const usage = await find(id).catch(() => null);
+        if (usage) charges.observe({ id }, usage);
+      }),
+    );
+    const totals = charges.totals();
+    if (!totals) return;
+    report({
+      ...buildTurnUsage({ model: this.deps.model, durationMs: 0, ...totals }),
+      lateFor: endedAt,
+    });
   }
 
   /** Whether past reasoning goes back to the engine: its own choice (ds4) or the model's. */
@@ -2308,6 +2340,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       this.beginTrace(opts?.trace);
       const billed = this.wire.billedUsage ? new BilledUsage() : null;
       this.billed = billed;
+      const report = this.usageReporter();
       const startedAt = Date.now();
       try {
         return await this.sendAndWaitInner(prompt, opts, lease);
@@ -2315,7 +2348,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         this.activeTrace = null;
         // A turn that failed or was stopped still paid for the rounds it ran.
         if (billed?.unreported) {
-          this.emitUsage(
+          report(
             this.turnUsage({
               model: this.deps.model,
               inputTokens: 0,
@@ -2323,6 +2356,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               durationMs: Date.now() - startedAt,
             }),
           );
+        }
+        const cutOff = billed?.takeCutOff() ?? [];
+        if (cutOff.length > 0) {
+          void this.reportCutOffCharges(cutOff, new Date().toISOString(), report);
         }
       }
     });
@@ -4523,6 +4560,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           );
         }
 
+        const requestId =
+          this.deps.cutOffCharges && res.headers.get(this.deps.cutOffCharges.header);
+        if (requestId) this.billed?.accepted(body, requestId);
+
         for (const message of this.messages) {
           if (message.role === 'tool') this.submittedToolResults.add(message);
         }
@@ -5395,11 +5436,28 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             });
           }
         }
+        let thinkingStoppedEmpty = false;
+        if (
+          thinkingBudgetOverrunTokens === null &&
+          finishReason !== 'length' &&
+          turnContent.trim().length === 0 &&
+          !sawStructuredToolSignal &&
+          thinkingStoppedAtEngineBudget(
+            body,
+            reopenedThinkingLimit,
+            iterationUsage?.completion_tokens,
+          )
+        ) {
+          thinkingBudgetOverrunTokens = iterationUsage?.completion_tokens ?? 0;
+          thinkingStoppedEmpty = true;
+        }
         if (thinkingBudgetOverrunTokens !== null) {
           log.info(
-            thinkingReopened
-              ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
-              : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
+            thinkingStoppedEmpty
+              ? `[llama-cpp] reply stopped empty where the engine ended thinking at its budget model=${this.deps.model ?? 'unknown'} budget=${String(body.reasoning_budget_tokens)} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+              : thinkingReopened
+                ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+                : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
           );
           // Keep what already streamed live in the reasoning expander.
           this.lastTurnReasoning =
@@ -7488,14 +7546,15 @@ export function tryParseContextOverflow(
   }
   // OpenAI's wording, which other servers copy: "This model's maximum context
   // length is 32768 tokens. However, you requested 40000 tokens" or "your
-  // messages resulted in 40000 tokens"; vLLM's "your prompt contains 40000
+  // messages resulted in 40000 tokens"; OpenRouter's "you requested about 40000
+  // tokens"; vLLM's "your prompt contains 40000
   // input tokens" (v0.15+) and "your request has 40000 input tokens" (up to
   // v0.14). The message sits under `error` or, on older vLLM, at the top level.
   const message =
     error?.message ?? (typeof parsed?.error === 'string' ? parsed.error : parsed?.message) ?? '';
   const nCtx = message.match(/maximum context length is (\d+) tokens/i)?.[1];
   const prompt = message.match(
-    /(?:requested|resulted in|contains|has) (\d+)(?: input)? tokens/i,
+    /(?:requested|resulted in|contains|has)(?: about)? (\d+)(?: input)? tokens/i,
   )?.[1];
   if (nCtx && prompt) {
     return { promptTokens: Number.parseInt(prompt, 10), nCtx: Number.parseInt(nCtx, 10) };

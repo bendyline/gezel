@@ -18,5 +18,6 @@ export * from './format/quantize.js';
 export * from './jcs.js';
 export * from './slug.js';
 export * from './spatial.js';
+export * from './fields.js';
 export * from './query-stopwords.js';
 export * from './sha256.js';

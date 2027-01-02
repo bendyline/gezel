@@ -1,0 +1,58 @@
+{
+  "counts": {
+    "trials": 602,
+    "passes": 576,
+    "rawPasses": 570,
+    "graderCorrections": 6,
+    "graderCorrectionsByRule": {
+      "labeled-source-citation": 2,
+      "test-floor-above-contract": 1,
+      "edit-midtask-seeded-task": 1,
+      "dri-interrogative": 1,
+      "meeting-wording": 1
+    },
+    "flaggedFailures": 17,
+    "flaggedFailuresByKind": {
+      "execution-bug": 10,
+      "grader-feedback": 3,
+      "harness-nudge": 3,
+      "harness-setup": 1
+    },
+    "taskFailures": 26,
+    "nonModelFailures": 0,
+    "speedSensitiveFailures": 0,
+    "judged": 263,
+    "artifactReviews": 221,
+    "workRecordReviews": 42,
+    "tableJudged": 263,
+    "tableNoArtifact": 1,
+    "tableExcludedReviews": 1,
+    "tableNotApplicable": 337,
+    "shutdownTrials": 2
+  },
+  "arms": 7,
+  "modelScenarioCells": 301,
+  "repetitions": 2,
+  "exactRepetitions": true,
+  "everyTrialRanItsCatalogSpeculationAndDrafter": true,
+  "everyDraftedTrialDraftedTokens": true,
+  "everyLlamaTrialRanItsContextMicroBatchAndReasoningBudget": true,
+  "everyLlamaTrialOnItsRecordedBuild": true,
+  "everyDeepSeekTrialOnDs4AtItsContext": true,
+  "everyTrialInsideItsRecordedCell": true,
+  "everyJudgmentByClaudeSonnet55": true,
+  "workRecordReviewsMatchTheirRecords": true,
+  "cellBuilds": "one daemon build; harness tree per cell as recorded under condition.cells",
+  "pairedAnalysisMatchesStudy": true,
+  "priorComparisonsMatchStudy": true,
+  "originalEvidenceModified": false,
+  "newInferenceCalls": 0,
+  "newJudgeCalls": 0,
+  "graderCorrections": 6,
+  "flaggedFailures": 17,
+  "judgeLedgerMatchesTrialReports": true,
+  "evidenceFilesVerified": 3393,
+  "schemas": [
+    "ScorecardDatasetSchema v1"
+  ]
+}

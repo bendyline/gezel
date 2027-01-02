@@ -104,6 +104,7 @@ import {
   resolveRuntimeTokensInParams,
   snapshotCraftbookForTask,
   taskInterpolationContext,
+  withDefaultWorkPath,
 } from './craftbook-instantiation.js';
 import { nextCronFire, parseCron } from './cron.js';
 import {
@@ -1236,7 +1237,9 @@ export class TaskManager {
       effectiveCraftbookParams,
     );
     const craftbookInterpolationContext = {
-      ...effectiveCraftbookParams,
+      // An undeclared or blank `workPath` is the task folder. Not persisted,
+      // like the runtime values below.
+      ...withDefaultWorkPath(effectiveCraftbookParams, artifactDir),
       // Reserved runtime values win if a caller tries to spoof one as a
       // craftbook param. They are interpolation context, not invocation
       // params, so they are not persisted in `craftbookParams` below.

@@ -26,6 +26,8 @@ export interface KnowledgeWorkerRequest {
     | 'unmount'
     | 'prewarm'
     | 'validate'
+    | 'fields'
+    | 'fieldCounts'
     | 'topics'
     | 'documentsPage'
     | 'documentInitials'

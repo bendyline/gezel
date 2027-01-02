@@ -38,7 +38,7 @@ import { findProjectIdByName, taskProgressFingerprint } from '../shared.ts';
  */
 export const AUTHORING_PROJECT_PIN =
   'Do ALL work inside THIS project — never create another project for this job (do not call start_project). ' +
-  "The seeded input files and the graded outputs live in THIS project's workspace; work done in any other project is invisible to the evaluation.";
+  "The input files are in THIS project's workspace, and the outputs belong there too; work done in any other project is not where anyone will look for it.";
 
 /**
  * Steer the model onto the craftbook tool surface. The first matrix trial
@@ -56,7 +56,7 @@ export const AUTHORING_TOOL_STEER =
   'your new book in one call with craftbook_write (create: true, content: the full document). If craftbook_write ' +
   'reports validation problems, fix them and call it again with the corrected FULL document. ' +
   'Do NOT delegate the authoring to another gezel and do NOT have anyone write the output files by hand first — ' +
-  'files written without a saved reusable craftbook do not count. Only after craftbook_write succeeds should you ' +
+  'the point is a saved recipe that produces them. Only after craftbook_write succeeds should you ' +
   'invoke the book (invoke_craftbook) and let the crew execute its steps. ' +
   'Work autonomously: never stop to ask which approach to take — author the book now.';
 
@@ -83,13 +83,31 @@ const AUTHORING_WORKER_ABOUT = [
   'approach to take, and never substitute ad-hoc file writing for saving the craftbook.',
 ].join(' ');
 
-/** Find-or-create the dedicated authoring worker and return its gezel id. */
+const AUTHORING_WORKER_DESCRIPTION = 'Authors and runs reusable craftbooks.';
+
+/**
+ * Find-or-create the dedicated authoring worker and return its gezel id.
+ * Looks first: `createGezel` takes a repeated name and suffixes the id, so
+ * edit-midtask's two calls made `reza` own the seeded task and `reza-2` get
+ * the kickoff, two actors on one task in every trial of 2026-12-23.
+ */
 export async function ensureAuthoringWorker(ctx: EvalContext, name: string): Promise<string> {
+  const listed = await ctx.client
+    .listGezels()
+    .then((res) => res.gezels)
+    .catch(() => []);
+  const worker = listed.find(
+    (gezel) => gezel.name === name && gezel.description === AUTHORING_WORKER_DESCRIPTION,
+  );
+  if (worker) {
+    ctx.log(`[authoring:setup] reusing authoring worker "${name}" id=${worker.id}`);
+    return worker.id;
+  }
   try {
     const created = await ctx.client.createGezel({
       name,
       role: 'Crew Lead',
-      description: 'Authors and runs reusable craftbooks.',
+      description: AUTHORING_WORKER_DESCRIPTION,
       about: AUTHORING_WORKER_ABOUT,
     });
     ctx.log(`[authoring:setup] created authoring worker "${name}" id=${created.id}`);
@@ -136,7 +154,7 @@ export async function ensureAuthoringProject(
   }
   const created = await ctx.client.createProject({
     name: opts.name,
-    about: `${opts.about}\n\n### Eval harness rules\n${AUTHORING_PROJECT_PIN}`,
+    about: `${opts.about}\n\n### Project rules\n${AUTHORING_PROJECT_PIN}`,
     missionObjectives: `${opts.missionObjectives}\n${AUTHORING_PROJECT_PIN}`,
   });
   ctx.log(`[authoring:setup] created project "${opts.name}" id=${created.id}`);

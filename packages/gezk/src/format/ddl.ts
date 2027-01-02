@@ -1,11 +1,21 @@
 /**
- * Index schema 4 and 5 DDL. Readers never migrate these. Every table is plain
- * SQLite (FTS5 is the only virtual-table module used), so any SQLite client
- * can read a catalog without extensions. The router is identical in both
- * generations; schema 5 adds media columns to the shard `chunks` table.
+ * Index schema 4, 5 and 6 DDL. Readers never migrate these. Every table is
+ * plain SQLite (FTS5 is the only virtual-table module used), so any SQLite
+ * client can read a catalog without extensions. Schema 5 adds media columns to
+ * the shard `chunks` table; schema 6 numbers the router's documents and adds
+ * the field tables there. Schema 4 and 5 share a router, 5 and 6 a shard.
  */
 
-export const ROUTER_DDL = `
+/** The parts of a router's `documents` table that differ between generations. */
+interface DocumentsShape {
+  key: string;
+  chunkFirst: string;
+  shardIndex: string;
+  fields: string;
+}
+
+function routerDdl(documents: DocumentsShape): string {
+  return `
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE topics(
@@ -14,12 +24,12 @@ CREATE TABLE topics(
 );
 
 CREATE TABLE documents(
-  id TEXT PRIMARY KEY,
+  ${documents.key},
   title TEXT NOT NULL, slug TEXT NOT NULL, summary TEXT,
   language TEXT NOT NULL, topic_id TEXT NOT NULL REFERENCES topics(id),
   ordinal INTEGER,
   shard_id INTEGER NOT NULL,
-  chunk_count INTEGER NOT NULL,
+  chunk_count INTEGER NOT NULL,${documents.chunkFirst}
   source_url TEXT, source_revision TEXT, source_updated_at TEXT,
   attribution_json TEXT,
   meta_json TEXT,
@@ -27,7 +37,7 @@ CREATE TABLE documents(
   body_blob BLOB NOT NULL
 );
 CREATE INDEX documents_topic ON documents(topic_id, ordinal, slug);
-CREATE INDEX documents_shard ON documents(shard_id);
+CREATE INDEX documents_shard ON documents(${documents.shardIndex});
 
 CREATE TABLE document_locations(
   document_id TEXT NOT NULL REFERENCES documents(id),
@@ -76,7 +86,58 @@ CREATE VIRTUAL TABLE fts_documents USING fts5(
   title, summary, aliases, document_id UNINDEXED,
   tokenize = 'unicode61 remove_diacritics 2', prefix = '2 3'
 );
-`;
+${documents.fields}`;
+}
+
+/** The router of index schema 4 and 5 (formats 0.7 and 0.8). */
+export const ROUTER_DDL_V4 = routerDdl({
+  key: 'id TEXT PRIMARY KEY',
+  chunkFirst: '',
+  shardIndex: 'shard_id',
+  fields: '',
+});
+
+/**
+ * Index schema 6 (format 0.9). `documents.n` numbers the documents densely from
+ * 1 and is the table's rowid, so a set of documents is a row of bytes. The same
+ * number is the rowid in `fts_documents`. A document's rows in its shard's
+ * `chunks` are neighbors, `chunk_first` being the first (null without any), and
+ * `documents_shard` holds all of that, so a reader can go from documents to
+ * chunks without touching a body.
+ *
+ * `field_values` holds one row for each value: `field` is the position in the
+ * manifest's list, and `value` is text for a keyword or a date (as the producer
+ * wrote it, so a partial date stays partial), a number, or 0 and 1. A document
+ * that says "none" has a row in `field_empty` instead, and one that says nothing
+ * has neither.
+ */
+export const ROUTER_DDL_V6 = routerDdl({
+  key: 'n INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE',
+  chunkFirst: '\n  chunk_first INTEGER,',
+  shardIndex: 'shard_id, chunk_first, chunk_count',
+  fields: `
+CREATE TABLE field_values(
+  field INTEGER NOT NULL,
+  value NOT NULL,
+  n INTEGER NOT NULL REFERENCES documents(n),
+  PRIMARY KEY (field, value, n)
+) WITHOUT ROWID;
+CREATE INDEX field_values_document ON field_values(n, field);
+
+CREATE TABLE field_empty(
+  field INTEGER NOT NULL,
+  n INTEGER NOT NULL REFERENCES documents(n),
+  PRIMARY KEY (field, n)
+) WITHOUT ROWID;
+`,
+});
+/** The newest router DDL. */
+export const ROUTER_DDL = ROUTER_DDL_V6;
+
+/** The router DDL a writer uses for one index schema generation it writes. */
+export function routerDdlFor(indexSchemaVersion: 4 | 5 | 6): string {
+  return indexSchemaVersion === 6 ? ROUTER_DDL_V6 : ROUTER_DDL_V4;
+}
 
 /**
  * Per-shard tables. Vectors are plain BLOB columns keyed by chunk id:
@@ -157,12 +218,12 @@ CREATE INDEX chunks_media ON chunks(modality, id) WHERE modality <> 'text';`;
 
 /** Index schema 4 shard DDL (format 0.7): text rows only. */
 export const SHARD_DDL_V4 = shardDdl('', '');
-/** Index schema 5 shard DDL (format 0.8): text rows plus media rows. */
+/** Index schema 5 and 6 shard DDL (formats 0.8 and 0.9): text rows plus media rows. */
 export const SHARD_DDL_V5 = shardDdl(MEDIA_COLUMNS, MEDIA_INDEX);
 /** The newest shard DDL. */
 export const SHARD_DDL = SHARD_DDL_V5;
 
 /** The shard DDL a writer uses for one index schema generation it writes. */
-export function shardDdlFor(indexSchemaVersion: 4 | 5): string {
-  return indexSchemaVersion === 5 ? SHARD_DDL_V5 : SHARD_DDL_V4;
+export function shardDdlFor(indexSchemaVersion: 4 | 5 | 6): string {
+  return indexSchemaVersion === 4 ? SHARD_DDL_V4 : SHARD_DDL_V5;
 }

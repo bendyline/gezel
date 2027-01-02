@@ -186,6 +186,7 @@ html[data-large-reading-size] .app.app-compact .meester-welcome {
   :is(.home-workshop-conversation, .gezel-chat-tab, .task-detail-chat)
   .chat-composer,
 .app.app-compact .project-chat-compose-main {
+  --compose-corner: calc(var(--radius-lg) - 1px);
   margin: 0;
   border-inline: 0;
   border-bottom: 0;
@@ -441,6 +442,7 @@ html[data-large-reading-size] .app.app-compact .meester-welcome {
 .app.app-compact
   .app-header
   :is(.activity-control, .queue-meter-button, .engine-pill, .narration-stop) {
+  padding-block: 0;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(243, 237, 224, 0.35);
   box-shadow: none;
@@ -852,10 +854,6 @@ html[data-layout="mobile"] {
     content: "";
     position: absolute;
     inset: -4px;
-  }
-
-  .app.app-compact .chat-composer-recipient-trigger {
-    transform: none;
   }
 }
 

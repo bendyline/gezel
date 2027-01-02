@@ -110,7 +110,7 @@ export interface EvalContext {
    * this before their spec so an A/B bin can switch the harness channel off
    * without touching the book's `test.json`.
    */
-  repairPolicy?: 'harness' | 'runtime';
+  repairPolicy?: import('./repair-policy.ts').RepairPolicy;
   /** When explicit, only the runner's user simulator may answer questions. */
   userSimulation?: import('./qualification/config.ts').UserSimulation;
   /**
@@ -209,6 +209,12 @@ export interface EvalContext {
     unitsUnderway?: boolean;
   }) => void;
   /**
+   * How much slower than the reference rate this trial decodes (1 or more;
+   * see `throughputScale` in runner.ts). Feedback holds behind an in-flight
+   * turn stretch by it, as the trial ceiling does. Absent means 1.
+   */
+  throughputScale?: number;
+  /**
    * Request a terminal trial failure after the current success check. Used by
    * bounded repair helpers once their final allowed attempt is exhausted.
    * Optional for lightweight scenario-unit contexts; the real runner always
@@ -255,6 +261,15 @@ export interface ScenarioJudgeSpec {
   axes: ReadonlyArray<{ name: string; description: string }>;
   /** Ground-truth summary injected into the judge prompt (fact sheets, brief constraints). */
   contextNote?: string;
+  /**
+   * Folders of outputs the artifact summarizes (a book's `fileCount`
+   * checks). The judge sees a few of their files beside the artifact, so
+   * axes about those outputs are not scored from the summary alone:
+   * invoice-run's rubric asks about print polish while pointing at
+   * report.md, and Sonnet marked three passing runs down for "no invoice
+   * documents" that sat in invoices/ (2026-12-23 round).
+   */
+  companionDirs?: ReadonlyArray<{ dir: string; ext?: readonly string[] }>;
 }
 
 export interface EvalScenario {
@@ -339,10 +354,12 @@ export interface EvalScenario {
    */
   requiredPromptEvidence?: Array<{ signal: string; pattern: RegExp }>;
   /**
-   * User-shaped texts beyond `prompt` that count as "what the user
-   * asked for" when linting `requiredPromptEvidence` satisfiability —
-   * for seeded scenarios that's the kickoff message and the project's
-   * missionObjectives (the prompt is often just a benign meester note).
+   * Texts beyond `prompt` that a model doing what it was asked would have
+   * read, for linting `requiredPromptEvidence` satisfiability: the kickoff
+   * message, the project's missionObjectives (the prompt is often just a
+   * benign meester note), and the seeded files the ask sends it to. A fact
+   * the scenario grounds against belongs in those files, not in the ask:
+   * stating it in the prompt leaves the decoy nothing to test.
    * Export the constants from the scenario module and list them here so
    * the lint and the setup hook can't drift apart.
    */
@@ -460,7 +477,7 @@ export interface EvalScenario {
   /** Real DocBlocks workflow; permits an explicitly selected local CLI build for A/B evals. */
   requiresDocblocks?: boolean;
   /** Runtime-owned workflow repair; watchdogs still bound a stalled or hung trial. */
-  repairPolicy?: 'harness' | 'runtime';
+  repairPolicy?: import('./repair-policy.ts').RepairPolicy;
   /**
    * Eval-only required/optional string arguments advertised by fake MCP
    * tools. Keyed service id -> tool name -> argument name. This keeps
@@ -603,7 +620,7 @@ export interface TrialOptions {
    * scenarios that do not take part in the repair protocol — see
    * `withRepairPolicy`.
    */
-  repairPolicy?: 'harness' | 'runtime';
+  repairPolicy?: import('./repair-policy.ts').RepairPolicy;
   /** Override the default poll cadence (ms). */
   pollIntervalMs?: number;
   /**
@@ -791,7 +808,7 @@ export interface TrialResult {
    * Repair policy the trial actually ran under (the scenario's own or the
    * `--repair-policy` override). Absent for scenarios outside the protocol.
    */
-  repairPolicy?: 'harness' | 'runtime';
+  repairPolicy?: import('./repair-policy.ts').RepairPolicy;
   /** Chat provider the trial ran against (was only in the transient status.json). */
   engine?: TrialOptions['engine'];
   startedAt: string;

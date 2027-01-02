@@ -38,7 +38,7 @@ function row(cell: Cell, path: string): Row {
       modelId: cell.model,
       engine: cell.provider,
       generalistMode: 'on',
-      repairPolicy: 'harness',
+      repairPolicy: 'review',
       success: true,
       reason: 'passed',
       durationMs: 1000,

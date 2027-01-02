@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { taskNoteBody } from './tasks.js';
+import { WriteTaskNoteInputSchema, taskNoteBody } from './tasks.js';
+
+describe('WriteTaskNoteInputSchema', () => {
+  // llama.cpp's grammar takes optional arguments only in declared order, and
+  // models write the short scoping argument before the body.
+  it('declares stepId before every body field', () => {
+    const keys = Object.keys(WriteTaskNoteInputSchema.shape);
+    for (const body of ['text', 'note', 'content']) {
+      expect(keys.indexOf('stepId')).toBeLessThan(keys.indexOf(body));
+    }
+  });
+});
 
 describe('taskNoteBody', () => {
   it('takes whichever single field was sent', () => {

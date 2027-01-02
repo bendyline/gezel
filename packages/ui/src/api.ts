@@ -150,6 +150,10 @@ declare global {
         port?: number;
         /** Spell the address `localhost` instead of `127.0.0.1` (OpenRouter). */
         localhost?: boolean;
+        /** A name for this sign-in. Starting another with the same name ends this one. */
+        only?: string;
+        /** How long the port stays open. Five minutes unless given. */
+        waitMs?: number;
       }) => Promise<{ requestId: string; redirectUri: string }>;
       mailOAuthAwait?: (
         requestId: string,

@@ -5,11 +5,11 @@ import {
   completedTaskSteps,
   ensureAuthoringProject,
   ensureAuthoringWorker,
-  findTaskForCraftbook,
   finishAuthoringPoll,
   progressBytes,
   runningTaskProgress,
   sendWorkerKickoff,
+  taskReferencesCraftbook,
   unfinishedTaskFailure,
 } from './helpers.ts';
 
@@ -66,7 +66,7 @@ export const EDIT_MIDTASK_MISSION_OBJECTIVES = [
   'a verification step) rather than fighting the gate blindly.',
 ].join(' ');
 
-/** Kickoff template; `{ref}` is substituted with the live task ref in setup. */
+/** Kickoff template; every `{ref}` is substituted with the live task ref in setup. */
 export const EDIT_MIDTASK_KICKOFF_TEMPLATE = [
   'Task {ref} in this project keeps failing its final step gate — the crew rewrites the brief',
   'over and over and the gate rejects every attempt.',
@@ -147,6 +147,7 @@ async function setup(ctx: EvalContext): Promise<void> {
     ],
   });
   ctx.log(`[authoring:setup] seeded weak craftbook "${SEEDED_CRAFTBOOK_ID}"`);
+  const workerId = await ensureAuthoringWorker(ctx, 'Reza');
 
   const task = await ctx.client.createTask(projectId, {
     title: 'Assemble the quarterly brief',
@@ -157,16 +158,34 @@ async function setup(ctx: EvalContext): Promise<void> {
     // Owned by the authoring worker — the same gezel the kickoff briefs,
     // so the diagnose → fix-the-craftbook → drive-to-completion loop is
     // one actor (the meester persona refuses direct craftbook surgery).
-    assignee: { kind: 'gezel', gezelId: await ensureAuthoringWorker(ctx, 'Reza') },
+    assignee: { kind: 'gezel', gezelId: workerId },
   });
   ctx.log(`[authoring:setup] created task ${task.ref} from "${SEEDED_CRAFTBOOK_ID}"`);
 
-  const workerId = await ensureAuthoringWorker(ctx, 'Reza');
-  await sendWorkerKickoff(
-    ctx,
-    workerId,
-    projectId,
-    EDIT_MIDTASK_KICKOFF_TEMPLATE.replace('{ref}', task.ref),
+  await sendWorkerKickoff(ctx, workerId, projectId, editMidtaskKickoff(task.ref));
+}
+
+/**
+ * The kickoff for the seeded task. Every `{ref}`: a first-only `replace`
+ * left the closing "Do all of this on task {ref}" literal, so every model
+ * was told to stay on a task named `{ref}` (seen 2026-12-25).
+ */
+export function editMidtaskKickoff(ref: string): string {
+  return EDIT_MIDTASK_KICKOFF_TEMPLATE.replaceAll('{ref}', ref);
+}
+
+/**
+ * The task the kickoff names: setup seeds exactly one, so it is the oldest
+ * task from the book. The grader used to take the newest, so a model that
+ * fixed the seeded task and then invoked the recipe again was graded on the
+ * untouched copy, and every nudge after that pointed at the copy's
+ * craftbook instead of at finishing the fixed task (nemotron-cascade3,
+ * 2026-12-25: the seeded task was at 3/4 when the copy took over).
+ */
+export function seededTaskOf<T extends { num: number }>(matching: readonly T[]): T | null {
+  return matching.reduce<T | null>(
+    (oldest, t) => (oldest && oldest.num <= t.num ? oldest : t),
+    null,
   );
 }
 
@@ -175,7 +194,8 @@ const TOTAL_CHECKS = 4;
 async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
   const projectId = await findProjectIdByName(ctx.client, PROJECT_NAME);
   if (!projectId) return { done: false };
-  const task = await findTaskForCraftbook(ctx.client, projectId, SEEDED_CRAFTBOOK_ID);
+  const { tasks } = await ctx.client.listProjectTasks(projectId);
+  const task = seededTaskOf(tasks.filter((t) => taskReferencesCraftbook(t, SEEDED_CRAFTBOOK_ID)));
   if (!task) return { done: false };
 
   const failures: string[] = [];

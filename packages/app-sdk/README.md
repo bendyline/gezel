@@ -633,6 +633,18 @@ API works through the private in-process host's direct Fetch transport.
   its second half, and `nextOffset` (null on the last page) is where the next
   starts. An article no enabled catalog holds is refused with
   `article_not_found`. A Gezel that predates articles refuses both with a 404.
+- `filter` on `retrieve`, `articles` and `places` keeps to articles whose typed
+  fields pass, such as `[{ field: 'manuals.product', in: ['k2'] }]`.
+  `notSearched` in the answer names the catalogs that do not have a field it asks
+  for: say so where you show "nothing found". A Gezel that predates filters
+  refuses, and the SDK throws an error with the code `unsupported`; it never
+  searches without the filter instead. `knowledgeContext(…, { filter })` takes
+  one too.
+- `app.knowledge.fields()` lists the fields that enabled catalogs declare, and
+  `app.knowledge.counts({ field, limit: 50 })` how many articles have each value of
+  one, for a list to choose from. `fields: true` on `articles`, `article` and
+  `places` returns what each article says. See
+  [typed fields](https://github.com/bendyline/gezel/blob/main/docs/knowledge-fields.md).
 
 Offer `improvement` to people as better results with its size, for example
 "Improve knowledge results with a 300 MB model download", and stop showing it
@@ -709,7 +721,7 @@ leading system message, joined ahead of the request's own system prompt when it
 has one, so the request never gains a second system message (Qwen's chat
 template and the Capacitor runtime refuse one anywhere but first). This helper is also
 available from `/browser`. `knowledgeContext(…)` takes the same options and also
-reports what it added (`status`, `reason`, `passages`). Pass `query` to search
+reports what it added (`status`, `reason`, `passages`, and `notSearched` with a `filter`). Pass `query` to search
 for what the person asked rather than the last user message, and
 `citations: 'numbered'` to have passages cited as `[n]`; check the result with
 `groundText()` from `@bendyline/gezel/grounding`.

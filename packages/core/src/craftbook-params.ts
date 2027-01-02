@@ -346,7 +346,28 @@ export function taskInterpolationContext(task: Task): Record<string, string> {
       : {}),
   };
   return {
-    ...resolveRuntimeTokensInParams(task.craftbookParams ?? {}, runtime),
+    ...withDefaultWorkPath(
+      resolveRuntimeTokensInParams(task.craftbookParams ?? {}, runtime),
+      runtime['task.dir'],
+    ),
     ...runtime,
   };
+}
+
+/**
+ * `workPath` is the conventional name for a task's artifacts folder: catalog
+ * books declare it with the default `{{task.dir}}`, and task-owned paths
+ * already treat an unset one as the task folder. A book that uses
+ * `{{workPath}}` without declaring it, or launches it blank, gets that folder
+ * too. Left unresolved, the literal token reached the gate, which can never
+ * pass and says no one inside the task can fix it: Nemotron Cascade authored
+ * such a book on craftbook-author-params (2026-12-25) and its second run
+ * stalled on the first step. A declared or supplied value always wins. The
+ * launch context in the service's task manager applies the same rule.
+ */
+export function withDefaultWorkPath(
+  params: Record<string, string>,
+  taskDir: string,
+): Record<string, string> {
+  return params.workPath?.trim() ? params : { ...params, workPath: taskDir };
 }

@@ -259,6 +259,25 @@ export function reopenedThinkingLimitForRequest(
   return budget + REOPENED_THINKING_MARGIN_TOKENS;
 }
 
+/**
+ * Whether a request whose thinking budget the engine enforced ended right
+ * there, with no reply and no call. Some models stop on the spot once the
+ * engine closes their thinking: Nemotron Cascade 3 did on three tries in a
+ * row, 2,050 tokens each against a 2,048-token budget, and its code-review
+ * task sat with no report until the eval gave up (2026-12-24). The re-prompts
+ * only made it plan again into the same wall. Judged on the engine's decode
+ * count alone, like {@link reopenedThinkingLimitForRequest}.
+ */
+export function thinkingStoppedAtEngineBudget(
+  body: Record<string, unknown>,
+  reopenedLimit: number | null,
+  decodedTokens: number | undefined,
+): boolean {
+  if (reopenedLimit === null || decodedTokens === undefined) return false;
+  const budget = body.reasoning_budget_tokens;
+  return typeof budget === 'number' && decodedTokens >= budget;
+}
+
 /** Prefer the engine's live decode count; fall back to the char estimate. */
 export function estimateReasoningTokens(
   reasoningChars: number,

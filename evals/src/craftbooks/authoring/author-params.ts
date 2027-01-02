@@ -83,9 +83,6 @@ export const AUTHOR_PARAMS_MISSION_OBJECTIVES = [
   'that serves north today and a new region next month, without being edited between runs.',
   "Each run reads that region's export under data/, works out the totals, and writes a short",
   'summary of that region to out/<region>-summary.md.',
-  'The eval only passes when the reusable recipe exists, it has been started twice (once per',
-  `region), and ${NORTH_SUMMARY_PATH} and ${SOUTH_SUMMARY_PATH} both exist and report their own`,
-  "region's numbers rather than the same numbers twice.",
 ].join(' ');
 
 export const AUTHOR_PARAMS_KICKOFF_MESSAGE = [

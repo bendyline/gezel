@@ -10,6 +10,7 @@ import {
   findAuthoredCraftbook,
   findTaskForCraftbookAnywhere,
   finishAuthoringPoll,
+  kickoffWorkerId,
   noDeliverableWritten,
   progressBytes,
   sendWorkerKickoff,
@@ -106,9 +107,6 @@ export const AUTHOR_FANOUT_MISSION_OBJECTIVES = [
   'started once per store.',
   'The store list will grow, so the recipe has to work off whatever the list contains rather than',
   'the four stores that happen to be there today.',
-  'The eval only passes when the craftbook exists as a reusable template, one run of it produced',
-  'a separate unit of work per store, and all four out/<slug>-health.md files exist in this',
-  "project's workspace.",
 ].join(' ');
 
 export const AUTHOR_FANOUT_KICKOFF_MESSAGE = [
@@ -184,6 +182,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
   let gradeProjectId = projectId;
   let perStoreRuns = 0;
   let runUnderway = false;
+  let recipeFaulty = !book;
   if (!book) {
     failures.push(
       'no reusable authored craftbook exists yet — author the store health sweep as a craftbook template, not as ad-hoc chat work',
@@ -227,6 +226,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
         `craftbook "${bookId}" carries ${totalSteps} steps — that is the per-store work pasted in rather than derived from the list; keep the recipe to at most ${MAX_TOTAL_STEPS} steps and let one run cover every store`,
       );
     }
+    recipeFaulty = failures.length > 0;
     if (perStoreRuns < STORES.length) {
       failures.push(
         `craftbook "${bookId}" has produced ${perStoreRuns} of ${STORES.length} per-store runs — invoke the recipe on this project and make sure its fanout step really fans out over ${STORES_JSON_PATH}, so each store gets its own run`,
@@ -246,7 +246,14 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
   failures.push(...gateResult.failures);
   const healthTexts = await Promise.all(STORE_HEALTH_PATHS.map((file) => workspace.read(file)));
 
+  // Only the author can fix the book; a step worker cannot edit it. Routed by
+  // role, recipe repairs went to a Developer-role step gezel once one existed,
+  // and three of four attempts reached no one who could fix them (Qwen 3.8
+  // 27B, 2026-12-29). Run-count gaps keep ordinary routing, so an idle author
+  // is not prompted into a second run beside one still going.
+  const coordinatorId = recipeFaulty ? kickoffWorkerId(ctx) : undefined;
   return finishAuthoringPoll(ctx, {
+    ...(coordinatorId ? { targetGezelId: coordinatorId } : {}),
     scenarioId: authorFanoutScenario.id,
     projectId,
     totalChecks: TOTAL_CHECKS,

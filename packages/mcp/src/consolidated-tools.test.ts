@@ -1703,6 +1703,67 @@ describe('consolidated MCP tools', () => {
     expect(text).toContain('asked again before it uses builtin.shell');
   });
 
+  // A task runs its own copy of the template it came from. Saving the
+  // template said only "Saved craftbook", and Mistral 5 Nano saved its repair
+  // there 30 times while the running task kept its failing step.
+  describe('craftbook_write on a template with a running task', () => {
+    const saveTemplate = async (tasksByStatus: Record<string, unknown[]>) => {
+      handler = (url, method) => {
+        if (
+          method === 'PUT' &&
+          url.pathname === '/api/craftbooks/quarterly-brief-assembly/document'
+        ) {
+          return {
+            craftbook: { id: 'quarterly-brief-assembly', name: 'Quarterly Brief Assembly' },
+            format: 'json',
+            stepCount: 2,
+            gatedSteps: 1,
+          };
+        }
+        if (method === 'GET' && url.pathname === '/api/tasks') {
+          return { tasks: tasksByStatus[url.searchParams.get('status') ?? ''] ?? [] };
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      };
+      const result = await client.callTool({
+        name: 'craftbook_write',
+        arguments: { craftbook: 'quarterly-brief-assembly', content: '{}', format: 'json' },
+      });
+      return (result.content as Array<{ type: string; text?: string }>)
+        .map((item) => item.text ?? '')
+        .join('\n');
+    };
+    const running = (ref: string, craftbookId: string, sourceId?: string) => ({
+      ref,
+      craftbook: { id: craftbookId, name: 'x', entryStepId: 'draft', steps: [] },
+      ...(sourceId ? { sourceCraftbookIds: [{ role: 'main', catalogId: sourceId }] } : {}),
+    });
+
+    it('says which running tasks keep their own copy, and how to change one', async () => {
+      const text = await saveTemplate({
+        active: [
+          running('quarterly-brief/1', 'quarterly-brief-assembly'),
+          running('other/3', 'something-else'),
+        ],
+        paused: [running('quarterly-brief/2', 'renamed-copy', 'quarterly-brief-assembly')],
+      });
+      expect(text).toContain('Saved craftbook "Quarterly Brief Assembly"');
+      expect(text).toContain(
+        'Tasks quarterly-brief/1, quarterly-brief/2 still run their own copy of this craftbook',
+      );
+      expect(text).not.toContain('other/3');
+      expect(text).toContain('call craftbook_write with `task: "quarterly-brief/1"`');
+      expect(text).toContain('a changed check reaches only a fresh run');
+    });
+
+    it('adds nothing when no running task came from the template', async () => {
+      const text = await saveTemplate({ active: [running('other/3', 'something-else')] });
+      expect(text).toBe(
+        'Saved craftbook "Quarterly Brief Assembly" (quarterly-brief-assembly) — 1 of 2 steps are gated.',
+      );
+    });
+  });
+
   // The task's embedded craftbook keeps its template's id, so models pass
   // both `task` and `craftbook`. `craftbook` used to win: every edit went to
   // the local template while the task ran its unchanged copy.

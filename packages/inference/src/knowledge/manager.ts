@@ -35,11 +35,18 @@ import type {
   UnifiedSearchResult,
 } from '@bendyline/gezel';
 import {
+  type KnowledgeCountsRequest,
+  KnowledgeCountsRequestSchema,
+  type KnowledgeCountsResponse,
+  type KnowledgeField,
+  type KnowledgeFieldFilter,
+  type KnowledgeFieldInfo,
   KnowledgeMachineInventorySchema,
   type KnowledgeNearbyDocument,
   type KnowledgeNearbyRequest,
   KnowledgeNearbyRequestSchema,
   type KnowledgeNearbyResponse,
+  type KnowledgeNotSearched,
   type KnowledgeRadius,
   createLogger,
   formatKnowledgeUri,
@@ -77,6 +84,7 @@ import { ChatModelInstallRegistry } from '../models/install-registry.js';
 import { beginPerfWork } from '../perf/responsiveness.js';
 import { HF_CACHE_DIR_ENV, transformersCacheDir } from '../transformers-cache.js';
 import { findPlaces } from './app-articles.js';
+import { answeringCatalogs, countFieldValues, declaredFields } from './catalog-fields.js';
 import type { GlobalSearchResponse, KnowledgeCatalogHost, KnowledgeChunk } from './catalog-host.js';
 import { resolveKnowledgeCatalogSource } from './catalog-source.js';
 import {
@@ -149,7 +157,16 @@ interface MountedInfo {
   embedding: KnowledgeEmbeddingProfile;
   /** topic id → display name, from the shipped TOC. */
   topicNames: Map<string, string>;
+  /** The typed fields it declares; empty before format 0.9. */
+  fields: readonly KnowledgeField[];
 }
+
+/** Which catalogs a question may be asked of: those of a project, or some by id. */
+interface CatalogScope {
+  projectId?: string;
+  catalogs?: readonly string[];
+}
+type BrowseListing = Parameters<KnowledgeCatalogHost['documentInitials']>[1];
 
 interface InstallStart {
   request: KnowledgeInstallRequestSource;
@@ -402,6 +419,7 @@ export class KnowledgeManager {
       semanticSearch,
       embedding: manifest.embedding,
       topicNames: new Map(topics.map((t) => [t.id, t.name])),
+      fields: manifest.fields ?? [],
     });
     log.info(
       `mounted ${ref.catalogId}@${ref.version} (${manifest.counts.documents} documents, semantic search: ${semanticSearch})`,
@@ -1339,20 +1357,23 @@ export class KnowledgeManager {
     return info;
   }
 
-  async topics(catalogId: string): ReturnType<KnowledgeCatalogHost['topics']> {
-    return this.opts.host.topics(this.requireMounted(catalogId).key);
+  async topics(
+    catalogId: string,
+    scope?: Parameters<KnowledgeCatalogHost['topics']>[1],
+  ): ReturnType<KnowledgeCatalogHost['topics']> {
+    return this.opts.host.topics(this.requireMounted(catalogId).key, scope);
   }
 
   async documentsPage(
     catalogId: string,
-    opts: { topicId?: string; offset?: number; limit?: number; descendants?: boolean },
+    opts: Parameters<KnowledgeCatalogHost['documentsPage']>[1],
   ): ReturnType<KnowledgeCatalogHost['documentsPage']> {
     return this.opts.host.documentsPage(this.requireMounted(catalogId).key, opts);
   }
 
   async documentInitials(
     catalogId: string,
-    opts: { topicId?: string; descendants?: boolean },
+    opts: BrowseListing,
   ): ReturnType<KnowledgeCatalogHost['documentInitials']> {
     return this.opts.host.documentInitials(this.requireMounted(catalogId).key, opts);
   }
@@ -1360,7 +1381,7 @@ export class KnowledgeManager {
   async documentPosition(
     catalogId: string,
     documentId: string,
-    opts: { topicId?: string; descendants?: boolean },
+    opts: BrowseListing,
   ): ReturnType<KnowledgeCatalogHost['documentPosition']> {
     return this.opts.host.documentPosition(this.requireMounted(catalogId).key, documentId, opts);
   }
@@ -1457,30 +1478,33 @@ export class KnowledgeManager {
     projectId?: string,
   ): Promise<KnowledgeNearbyResponse> {
     const body = KnowledgeNearbyRequestSchema.parse(request);
-    const keys = (await this.activeCatalogKeys(projectId, true))
-      .filter(
-        (key) =>
-          !body.catalogs || body.catalogs.includes(this.mountedByKey.get(key)!.ref.catalogId),
-      )
-      .sort();
-    const snapshot = createHash('sha256')
-      .update(
-        JSON.stringify({
-          spatial: body.spatial,
-          projectId,
-          refs: keys.map((key) => this.mountedByKey.get(key)!.ref),
-        }),
-      )
-      .digest('hex');
+    const scope = async () => {
+      const infos = (await this.activeCatalogs({ projectId, catalogs: body.catalogs }, true)).sort(
+        (a, b) => (a.key < b.key ? -1 : 1),
+      );
+      const snapshot = createHash('sha256')
+        .update(
+          JSON.stringify({
+            spatial: body.spatial,
+            projectId,
+            refs: infos.map((info) => info.ref),
+            filter: body.filter,
+          }),
+        )
+        .digest('hex');
+      return { ...answeringCatalogs(infos, body.filter), snapshot };
+    };
+    const { catalogs, notSearched, snapshot } = await scope();
     const offset = nearbyCursorOffset(body.cursor, snapshot);
     const unique = new Map<string, KnowledgeNearbyDocument>();
-    for (const key of keys) {
-      const info = this.mountedByKey.get(key)!;
+    for (const info of catalogs) {
+      const { key } = info;
       let start = 0;
       for (;;) {
         const page = await this.opts.host.nearbyDocuments(key, body.spatial, {
           offset: start,
           limit: 500,
+          filter: body.filter,
         });
         for (const document of page.documents) {
           const result: KnowledgeNearbyDocument = {
@@ -1514,23 +1538,7 @@ export class KnowledgeManager {
         a.catalogId.localeCompare(b.catalogId) ||
         a.id.localeCompare(b.id),
     );
-    const currentKeys = (await this.activeCatalogKeys(projectId, true))
-      .filter(
-        (key) =>
-          this.mountedByKey.has(key) &&
-          (!body.catalogs || body.catalogs.includes(this.mountedByKey.get(key)!.ref.catalogId)),
-      )
-      .sort();
-    const currentSnapshot = createHash('sha256')
-      .update(
-        JSON.stringify({
-          spatial: body.spatial,
-          projectId,
-          refs: currentKeys.map((key) => this.mountedByKey.get(key)!.ref),
-        }),
-      )
-      .digest('hex');
-    if (currentSnapshot !== snapshot)
+    if ((await scope()).snapshot !== snapshot)
       throw new KnowledgeSpatialCursorError(
         'Catalog scope changed during nearby query; restart the query.',
       );
@@ -1540,7 +1548,37 @@ export class KnowledgeManager {
       documents,
       total: ordered.length,
       ...(next < ordered.length ? { nextCursor: encodeNearbyCursor(snapshot, next) } : {}),
+      ...(body.filter ? { notSearched } : {}),
     };
+  }
+
+  /** The typed fields the catalogs in scope declare: what a filter can ask for. */
+  async fields(scope: CatalogScope = {}): Promise<KnowledgeFieldInfo[]> {
+    return declaredFields(await this.activeCatalogs(scope, true));
+  }
+
+  /**
+   * The catalogs in scope a filter cannot be asked of, for a caller to name
+   * beside the results of `searchUnified`, which leaves them out.
+   */
+  async notSearched(
+    filter: KnowledgeFieldFilter,
+    scope: CatalogScope = {},
+  ): Promise<KnowledgeNotSearched[]> {
+    return answeringCatalogs(await this.activeCatalogs(scope, true), filter).notSearched;
+  }
+
+  /** How many documents have each value of a field, over the catalogs in scope. */
+  async counts(
+    request: KnowledgeCountsRequest,
+    projectId?: string,
+  ): Promise<KnowledgeCountsResponse> {
+    const { catalogs, ...body } = KnowledgeCountsRequestSchema.parse(request);
+    return countFieldValues(
+      this.opts.host,
+      await this.activeCatalogs({ projectId, catalogs }, true),
+      body,
+    );
   }
 
   /**
@@ -1551,30 +1589,17 @@ export class KnowledgeManager {
     query: AppKnowledgePlacesQuery,
     catalogs: readonly string[],
   ): Promise<AppKnowledgePlaces> {
-    const active = await this.activeCatalogKeys(undefined, true);
-    return findPlaces(
-      this.opts.host,
-      active
-        .map((key) => this.mountedByKey.get(key)!)
-        .filter((info) => catalogs.includes(info.ref.catalogId))
-        .map((info) => ({
-          key: info.key,
-          publisherId: info.ref.publisherId,
-          catalogId: info.ref.catalogId,
-          topicNames: info.topicNames,
-        })),
-      query,
-    );
+    return findPlaces(this.opts.host, await this.activeCatalogs({ catalogs }, true), query);
   }
 
   /**
    * Search each catalog in its embedding space and fuse lexical/vector ranks.
-   * Spatial eligibility applies inside workers before candidate selection.
+   * Places and field filters apply inside workers before candidate selection;
+   * a catalog a filter cannot be asked of is left out (`notSearched`).
    */
   async searchUnified(query: string, opts: UnifiedSearchOptions): Promise<UnifiedSearchResult[]> {
-    const active = (await this.activeCatalogKeys(opts.projectId, Boolean(opts.spatial))).filter(
-      (key) => !opts.catalogs || opts.catalogs.includes(this.mountedByKey.get(key)!.ref.catalogId),
-    );
+    const infos = await this.activeCatalogs(opts, Boolean(opts.spatial || opts.filter));
+    const active = answeringCatalogs(infos, opts.filter).catalogs.map((info) => info.key);
     return searchUnifiedCatalogs(
       {
         catalog: (key) => this.mountedByKey.get(key),
@@ -1658,6 +1683,16 @@ export class KnowledgeManager {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  private async activeCatalogs(
+    { projectId, catalogs }: CatalogScope,
+    failClosed: boolean,
+  ): Promise<MountedInfo[]> {
+    return (await this.activeCatalogKeys(projectId, failClosed)).flatMap((key) => {
+      const info = this.mountedByKey.get(key);
+      return info && (!catalogs || catalogs.includes(info.ref.catalogId)) ? [info] : [];
+    });
   }
 
   /** Enabled+mounted catalogs, intersected with the project policy. */

@@ -267,6 +267,18 @@ export abstract class StreamingSessionBase {
     for (const h of this.usageHandlers) h(usage);
   }
 
+  /**
+   * Report to whoever is counting now, even after `disconnect()`. Stopping a
+   * turn disconnects its session before the turn has unwound, and what it
+   * already paid must still be counted.
+   */
+  protected usageReporter(): (usage: TurnUsage) => void {
+    const counting = [...this.usageHandlers];
+    return (usage) => {
+      for (const h of counting) h(usage);
+    };
+  }
+
   protected emitWirePulse(): void {
     for (const h of this.wirePulseHandlers) h();
   }

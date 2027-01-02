@@ -39,6 +39,16 @@ describe('BilledUsage', () => {
     expect(billed.unreported).toBe(true);
   });
 
+  it('names the requests that were cut off before they said what they cost, once', () => {
+    const billed = new BilledUsage();
+    const finished = {};
+    billed.accepted(finished, 'gen-1');
+    billed.accepted({}, 'gen-2');
+    billed.observe(finished, { prompt_tokens: 1, completion_tokens: 1, cost: 0.1 });
+    expect(billed.takeCutOff()).toEqual(['gen-2']);
+    expect(billed.takeCutOff()).toEqual([]);
+  });
+
   it('says nothing about cost when the server gave none', () => {
     const billed = new BilledUsage();
     billed.observe({}, { prompt_tokens: 1, completion_tokens: 1 });

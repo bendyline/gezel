@@ -291,6 +291,126 @@ describe('knowledge SDK', () => {
     expect(calls).toHaveLength(2);
   });
 
+  describe('typed fields', () => {
+    const filter = [{ field: 'stoneware.cone', in: [6] }];
+    const passage = {
+      uri: 'knowledge://wiki/glazes/celadon',
+      title: 'Celadon',
+      text: 'Fire to cone 6.',
+      catalogId: 'glazes',
+      version: '1.0.0',
+    };
+    const notSearched = [{ catalogId: 'plants', fields: ['stoneware.cone'] }];
+    const answering = (answer: (path: string) => Response) => {
+      const calls: Array<{ path: string; body: unknown }> = [];
+      const app = new GezelApp({
+        baseUrl: 'http://127.0.0.1',
+        token: 'test',
+        fetch: async (url, init) => {
+          const path = new URL(String(url)).pathname;
+          calls.push({ path, body: JSON.parse(String(init?.body)) });
+          return answer(path);
+        },
+      });
+      return { app, calls };
+    };
+
+    it('passes a filter on, and says which catalogs could not be asked', async () => {
+      const { app, calls } = answering(() =>
+        Response.json({ reranked: true, passages: [passage], notSearched }),
+      );
+      const query = { query: 'celadon', maxResults: 4, maxCharacters: 4000, filter };
+      expect(await app.knowledge.retrieve(query)).toEqual({
+        reranked: true,
+        passages: [passage],
+        notSearched,
+      });
+      expect(calls).toEqual([
+        { path: '/v1/knowledge/retrieve', body: { ...query, rerank: 'auto' } },
+      ]);
+    });
+
+    it('never searches without the filter on a Gezel that predates it', async () => {
+      let refuses = true;
+      const { app, calls } = answering(() =>
+        refuses
+          ? Response.json({ error: 'Unrecognized key: filter' }, { status: 400 })
+          : Response.json({ reranked: false, passages: [] }),
+      );
+      const candidates = [
+        { uri: 'knowledge://local/notes/kiln.md', title: 'Kiln log', text: 'Cone 6 on Friday.' },
+      ];
+      const query = { query: 'celadon', maxResults: 4, maxCharacters: 4000 };
+      const unsupported = { code: 'unsupported', status: 400 };
+      await expect(app.knowledge.retrieve({ ...query, filter, candidates })).rejects.toMatchObject(
+        unsupported,
+      );
+      await expect(
+        app.knowledge.articles({ query: 'celadon', maxResults: 5, filter }),
+      ).rejects.toMatchObject(unsupported);
+      await expect(
+        app.knowledge.places({
+          spatial: { latitude: 0, longitude: 0, radiusMeters: 10 },
+          limit: 5,
+          filter,
+        }),
+      ).rejects.toMatchObject(unsupported);
+      expect(calls).toHaveLength(3);
+
+      // The refusal says nothing about candidates or `auto`: both are still sent.
+      refuses = false;
+      await app.knowledge.retrieve({ ...query, candidates });
+      expect(calls[3]?.body).toEqual({ ...query, candidates, rerank: 'auto' });
+    });
+
+    it('does not take an answer for a filtered one that does not say so', async () => {
+      const { app } = answering(() => Response.json({ articles: [] }));
+      await expect(
+        app.knowledge.articles({ query: 'celadon', maxResults: 5, filter }),
+      ).rejects.toMatchObject({ code: 'invalid_response' });
+      expect(await app.knowledge.articles({ query: 'celadon', maxResults: 5 })).toEqual({
+        articles: [],
+      });
+    });
+
+    it('lists the fields and counts the values of one', async () => {
+      const fields = [
+        {
+          id: 'stoneware.cone',
+          type: 'number',
+          name: 'Cone',
+          many: true,
+          catalogs: ['glazes', 'kilns'],
+        },
+      ];
+      const counts = {
+        type: 'number',
+        documents: 40,
+        answered: 31,
+        none: 2,
+        values: [
+          { value: 6, documents: 20 },
+          { value: 10, documents: 11 },
+        ],
+        more: false,
+        notSearched,
+      };
+      const { app, calls } = answering((path) =>
+        Response.json(path.endsWith('fields') ? { fields } : counts),
+      );
+      expect(await app.knowledge.fields()).toEqual({ fields });
+      expect(await app.knowledge.counts({ field: 'stoneware.cone', limit: 2 })).toEqual(counts);
+      await expect(app.knowledge.counts({ field: 'stoneware.cone', limit: 1 })).rejects.toThrow(
+        'exceed the request',
+      );
+      expect(calls).toEqual([
+        { path: '/v1/knowledge/fields', body: {} },
+        { path: '/v1/knowledge/counts', body: { field: 'stoneware.cone', limit: 2 } },
+        { path: '/v1/knowledge/counts', body: { field: 'stoneware.cone', limit: 1 } },
+      ]);
+    });
+  });
+
   it('rejects more articles, or a longer page, than was asked for', async () => {
     const article = (title: string) => ({
       uri: `knowledge://wiki/pnw/${title}`,

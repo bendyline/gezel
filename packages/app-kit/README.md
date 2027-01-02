@@ -142,7 +142,7 @@ const [documentId, setDocumentId] = useState<string | null>('welcome');
 />;
 ```
 
-`source` is a `KnowledgeCatalogSource`: `topics`, `documents`, `read`, `search` and, for an A–Z index, `initials`. Answer them with `CatalogHandle` from `@bendyline/gezel-knowledge` in your main process. Keep the same object between renders. Your renderer decides which links and images work; the viewer follows `knowledge:` links between articles. It fills its parent, so give that a height.
+`source` is a `KnowledgeCatalogSource`: `topics`, `documents`, `read`, `search` and, for an A–Z index, `initials`. Answer them with `CatalogHandle` from `@bendyline/gezel-knowledge` in your main process. With `fields`, the viewer shows what an article says of the catalog's [typed fields](https://github.com/bendyline/gezel/blob/main/docs/knowledge-fields.md); return only those a reader should see. To show a part of a catalog, have the source pass a `filter` on in every call. Keep the same object between renders, and make a new one for another filter. Your renderer decides which links and images work; the viewer follows `knowledge:` links between articles. It fills its parent, so give that a height.
 
 Gezel's own Knowledge area is this viewer. Its additions go through props you can use too: `header` for a choice of catalogs, `articleActions` and `articleLead` around an article, `renderHitImage` for a picture beside a search result, and `initialExpandedTopics` to remember what was open.
 

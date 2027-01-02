@@ -27,12 +27,18 @@
  */
 
 import { tmpdir } from 'node:os';
+import type { GezelClient } from '@bendyline/gezel-client/node';
 import {
   attachableDeliverable,
   describeSendFailure,
   isBinaryDocumentDeliverablePath,
   isPermanentHandoffError,
 } from './handoff.ts';
+import {
+  formatReviewMissingDeliverable,
+  formatReviewNote,
+  reviewObservations,
+} from './review-feedback.ts';
 import type { SniffResult } from './success-check.ts';
 import { type TaskStepRoute, resolveTaskStepDelivery } from './task-step-routing.ts';
 import type { EvalContext, EvalRepairActionSnapshot, EvalTerminalFailure } from './types.ts';
@@ -204,6 +210,15 @@ async function completedTurnSinceNudge(
  * while the intervention it would be judged by is still in the mail.
  */
 const lastNudgeDelivery = new WeakMap<EvalContext, { at: number; stage: number }>();
+/**
+ * The last review note's observations. A reviewer does not send the same
+ * list twice in a few minutes because the grader's attention moved to
+ * another file: schema-migration's check sent one list about handlers.ts
+ * and the identical list about tests/migrate.test.ts five seconds apart
+ * (Qwen4, 2027-01-01).
+ */
+const lastReviewNote = new WeakMap<EvalContext, { observations: string; at: number }>();
+const REVIEW_REPEAT_MS = 5 * 60_000;
 
 /** Generic watchdog nudges must not stack on a scenario-specific repair that
  * has just landed. Two minutes is one bounded local-model response window. */
@@ -624,6 +639,19 @@ export async function postSniffFeedback(
     );
     return { status: 'held' };
   }
+  // Under `review` the note carries only what a reviewer without this
+  // check's answers could see; when there is nothing of that kind the
+  // grader's verdict stays private (see review-feedback.ts).
+  const review = ctx.repairPolicy === 'review';
+  const observations = review ? reviewObservations(filePath, sniff) : [];
+  if (review && observations.length === 0) {
+    logFeedbackDeferral(
+      ctx,
+      `review-policy:${filePath}`,
+      `[sniff-feedback] held — review policy: nothing a reviewer could observe in ${filePath} beyond the check's own verdict`,
+    );
+    return { status: 'held' };
+  }
 
   let posted = nudgeMemory.get(ctx);
   if (!posted) {
@@ -734,6 +762,20 @@ export async function postSniffFeedback(
     for (let s = 0; s <= 3; s++) posted.delete(`${exactKey}::stage:${s}`);
   }
   if (stage < 3 && posted.has(key)) return { status: 'deduped' };
+  // A review note repeats only when the file changed and the same problem is
+  // still there; a change in the grader's own signals is not news to send.
+  const reviewKey = review
+    ? `review::${ladderFileKey(filePath, opts)}::${observations.join('\n')}::rev:${contentRevisionToken(opts.sourceText ?? '')}`
+    : undefined;
+  if (reviewKey && posted.has(reviewKey)) return { status: 'deduped' };
+  const lastNote = review ? lastReviewNote.get(ctx) : undefined;
+  if (
+    lastNote &&
+    lastNote.observations === observations.join('\n') &&
+    Date.now() - lastNote.at < REVIEW_REPEAT_MS * (ctx.throughputScale ?? 1)
+  ) {
+    return { status: 'deduped' };
+  }
 
   let target: TargetGezel | null = null;
   if (opts.taskStep) {
@@ -768,17 +810,41 @@ export async function postSniffFeedback(
       ? target.projectId
       : (opts.projectId ?? target?.projectId);
   const inflight = target ? await targetInflightTurn(ctx, target, deliveryProjectId) : null;
-  const inflightFeedbackDeferMs = opts.inflightDeferMs ?? INFLIGHT_FEEDBACK_DEFER_MS;
+  const scale = ctx.throughputScale ?? 1;
+  const inflightFeedbackDeferMs =
+    opts.inflightDeferMs ?? Math.round(INFLIGHT_FEEDBACK_DEFER_MS * scale);
   // The terminal handoff waits longer than an ordinary nudge, but not
   // forever — see INFLIGHT_TERMINAL_DEFER_MS.
-  const deferCeilingMs = stage >= 3 ? INFLIGHT_TERMINAL_DEFER_MS : inflightFeedbackDeferMs;
-  if (inflight && inflight.elapsedMs < deferCeilingMs) {
+  const deferCeilingMs =
+    stage >= 3 ? Math.round(INFLIGHT_TERMINAL_DEFER_MS * scale) : inflightFeedbackDeferMs;
+  const firstTurn =
+    stage < 3 && !opts.taskStep && target?.sessionId
+      ? await firstTurnPending(ctx, target.sessionId, inflight !== null)
+      : false;
+  if (firstTurn || (inflight && inflight.elapsedMs < deferCeilingMs)) {
     logFeedbackDeferral(
       ctx,
       `sniff:${filePath}:${target?.gezelId ?? 'unknown'}:${deliveryProjectId ?? 'default'}:${stage >= 3 ? 'exhaustion' : 'nudge'}`,
-      `[sniff-feedback] deferred ${stage >= 3 ? 'exhaustion terminal handoff' : 'nudge'} for ${filePath}; target ${target?.gezelId} is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
+      `[sniff-feedback] deferred ${stage >= 3 ? 'exhaustion terminal handoff' : 'nudge'} for ${filePath}; target ${target?.gezelId} ${
+        inflight
+          ? `is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${firstTurn ? ' in its first turn' : ''}`
+          : 'has not answered its kickoff yet'
+      }${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
     );
     return { status: 'deferred' };
+  }
+
+  if (stage >= 3 && review) {
+    // A reviewer stops repeating itself; ending the trial on a grader
+    // plateau the model was never told about is the grader's call, not a
+    // reviewer's. The watchdogs still bound a stall.
+    if (!drivingState.suppressionLogged) {
+      drivingState.suppressionLogged = true;
+      ctx.log(
+        `[sniff-feedback] review policy: no further notes for ${filePath} after ${stagedAttempts} completed misses`,
+      );
+    }
+    return { status: 'held' };
   }
 
   if (stage >= 3) {
@@ -816,8 +882,9 @@ export async function postSniffFeedback(
   const repeatLine = plateauDriven
     ? sniffPlateauEscalationLine(filePath, sniff, stagedAttempts, opts)
     : sniffEscalationLine(filePath, sniff, stagedAttempts, opts);
-  const text =
-    appendOnlyRepair && stage > 0
+  const text = review
+    ? formatReviewNote(filePath, observations, opts.surface)
+    : appendOnlyRepair && stage > 0
       ? `${sniffAppendEscalationLine(filePath, sniff, stagedAttempts)}\n\n${formatNudge(filePath, sniff, opts)}`
       : combinedRepair && stage > 0
         ? `${sniffCombinedEscalationLine(filePath, sniff, stagedAttempts)}\n\n${formatNudge(filePath, sniff, opts)}`
@@ -872,18 +939,26 @@ export async function postSniffFeedback(
       : toMeester
         ? await deliverToMeester(ctx, target, text, deliveryProjectId)
         : await ctx.client.messageGezel(target.gezelId, {
-            fileTurnIntent: {
-              kind: 'repair-file',
-              path: filePath,
-              ...(opts.postReadMutationTarget ? { mutationPath: opts.postReadMutationTarget } : {}),
-            },
+            // No product surface sends a file-turn intent; a review note
+            // reaches the model the way a relayed complaint would.
+            ...(review
+              ? {}
+              : {
+                  fileTurnIntent: {
+                    kind: 'repair-file' as const,
+                    path: filePath,
+                    ...(opts.postReadMutationTarget
+                      ? { mutationPath: opts.postReadMutationTarget }
+                      : {}),
+                  },
+                }),
             fromGezelId: ctx.meesterId,
             text,
             suppressReply: true,
             ...deliverableFragment,
             ...(deliveryProjectId ? { projectId: deliveryProjectId } : {}),
           });
-    if (opts.notifyMeester && !toMeester) {
+    if (opts.notifyMeester && !toMeester && !review) {
       await ctx.client.sendChatMessage(ctx.meesterId, {
         message: [formatCoordinatorCopy(filePath, opts), '', text].join('\n'),
         ...((opts.projectId ?? target.projectId)
@@ -891,7 +966,7 @@ export async function postSniffFeedback(
           : {}),
       });
     }
-    if (opts.assetHandoff) {
+    if (opts.assetHandoff && !review) {
       const ensured = await ctx.client.ensureGezel({
         jobTitle: opts.assetHandoff.jobTitle,
       });
@@ -907,6 +982,10 @@ export async function postSniffFeedback(
       );
     }
     posted.add(key);
+    if (reviewKey) {
+      posted.add(reviewKey);
+      lastReviewNote.set(ctx, { observations: observations.join('\n'), at: Date.now() });
+    }
     lastNudgeDelivery.set(ctx, { at: Date.now(), stage });
     noteHarnessInterventionDelivered(ctx);
     // A delivered nudge arms BOTH ladders' delivered-then-completed
@@ -957,8 +1036,11 @@ export async function postSniffFeedback(
         ? ` into ${opts.taskStep.taskRef}/${opts.taskStep.stepId} session ${stepSessionId.slice(0, 8)}`
         : '';
     ctx.log(
-      `[sniff-feedback] nudged ${target.gezelId}${into} about ${filePath} sniff failure${stage > 0 ? ` (escalation stage ${stage}${plateauDriven ? ' via score plateau' : ''}, attempt ${stagedAttempts})` : ''}: ` +
-        `missing=[${(sniff.missingRequiredSignals ?? []).join(', ')}]${sniff.failReason ? ` failReason="${sniff.failReason}"` : ''}`,
+      review
+        ? `[sniff-feedback] nudged ${target.gezelId}${into} about ${filePath} with a review note (policy=review, attempt ${stagedAttempts}): ` +
+            `observations=[${observations.join(' | ')}]`
+        : `[sniff-feedback] nudged ${target.gezelId}${into} about ${filePath} sniff failure${stage > 0 ? ` (escalation stage ${stage}${plateauDriven ? ' via score plateau' : ''}, attempt ${stagedAttempts})` : ''}: ` +
+            `missing=[${(sniff.missingRequiredSignals ?? []).join(', ')}]${sniff.failReason ? ` failReason="${sniff.failReason}"` : ''}`,
     );
     return { status: 'sent', stage: stage as 0 | 1 | 2, attempts: stagedAttempts };
   } catch (err) {
@@ -1268,6 +1350,16 @@ function formatNudge(
                     'If a signal name is unclear (e.g. `working-image` means an `<img src>` that actually resolves to a real file in the workspace — not just any `<img>` tag), think about what would make the page actually function the way the user asked for it.',
                   ].join(' ');
 
+  // A recipe check reaches its author queued behind the author's turn, so it
+  // can arrive after the author already did what it asks. DeepSeek read "no
+  // task has been created from craftbook ... yet — invoke the craftbook" 29
+  // minutes after its task existed, took it as a request for a second run, and
+  // the two tasks shared one engine until the trial ended (2026-12-31).
+  const staleLine =
+    !opts.taskStep && filePath.startsWith('craftbook: ')
+      ? 'This check ran before you read it. If it says a craftbook or task is missing that you have since created, it is out of date: keep working on what exists instead of creating it again.'
+      : undefined;
+
   return [
     `[scenario check] I looked at \`${filePath}\` and the success criteria aren't met yet.`,
     passedLine,
@@ -1276,6 +1368,7 @@ function formatNudge(
     '',
     postReadMutationLine,
     repairLine,
+    staleLine,
   ]
     .filter((line) => line !== '')
     .join('\n')
@@ -1578,7 +1671,8 @@ export async function postMissingDeliverableFeedback(
   const minPolls = opts.minPolls ?? 24; // ~2 min at the 5s poll cadence
   const repeatEvery = opts.repeatEvery ?? 30; // ~2.5 min between re-nudges
   const maxNudges = opts.maxNudges ?? 3;
-  const inflightGraceMs = opts.inflightGraceMs ?? INFLIGHT_FEEDBACK_DEFER_MS;
+  const inflightGraceMs =
+    opts.inflightGraceMs ?? Math.round(INFLIGHT_FEEDBACK_DEFER_MS * (ctx.throughputScale ?? 1));
   const coordinatorFallbackAfterPolls = opts.coordinatorFallbackAfterPolls ?? minPolls;
   const targetGracePolls = opts.targetGracePolls ?? 0;
 
@@ -1602,9 +1696,11 @@ export async function postMissingDeliverableFeedback(
     return;
   }
 
-  const minimumScore = opts.targetGezelId
-    ? undefined
-    : missingDeliverableMinimumTargetScore(filePath);
+  // A reviewer asks whoever is doing the work, or the Meester; it never
+  // scores the roster or recruits a Developer to write the file.
+  const review = ctx.repairPolicy === 'review';
+  const minimumScore =
+    opts.targetGezelId || review ? undefined : missingDeliverableMinimumTargetScore(filePath);
   const specialist = await pickTargetGezel(ctx, filePath, {
     minimumScore,
     projectId: opts.projectId,
@@ -1645,7 +1741,10 @@ export async function postMissingDeliverableFeedback(
   const nearMissKey = opts.nearMiss ? opts.nearMiss.location : undefined;
   const newNearMiss = !!nearMissKey && state.lastNearMissKey !== nearMissKey;
   const urgentWrongSurfaceNearMiss =
-    !opts.targetGezelId && newNearMiss && isExactWrongSurfaceNearMiss(filePath, opts.nearMiss);
+    !review &&
+    !opts.targetGezelId &&
+    newNearMiss &&
+    isExactWrongSurfaceNearMiss(filePath, opts.nearMiss);
   const newTarget = !!specialist?.gezelId && specialist.gezelId !== state.lastTargetGezelId;
   if (state.nudgesSent >= maxNudges && !newNearMiss && !newTarget) return;
   if (
@@ -1662,29 +1761,45 @@ export async function postMissingDeliverableFeedback(
   // the workspace, so attaching either to a drawer deliverable makes it
   // unwinnable (the craftbook-a11y-audit failure in craftbooks/scenario.ts).
   const workspaceContract = opts.expectedSurface !== 'artifact';
-  const text = formatMissingDeliverableNudge(filePath, opts.nearMiss, {
-    coordinatorFallback:
-      coordinatorFallback ||
-      urgentWrongSurfaceNearMiss ||
-      (!specialist && minimumScore != null && state.absentPolls >= coordinatorFallbackAfterPolls),
-    repairDirective: opts.repairDirective,
-    expectedSurface: opts.expectedSurface,
-  });
+  const text = review
+    ? formatReviewMissingDeliverable(filePath, {
+        ...(opts.expectedSurface ? { surface: opts.expectedSurface } : {}),
+        ...(opts.nearMiss ? { nearMissPath: opts.nearMiss.path } : {}),
+      })
+    : formatMissingDeliverableNudge(filePath, opts.nearMiss, {
+        coordinatorFallback:
+          coordinatorFallback ||
+          urgentWrongSurfaceNearMiss ||
+          (!specialist &&
+            minimumScore != null &&
+            state.absentPolls >= coordinatorFallbackAfterPolls),
+        repairDirective: opts.repairDirective,
+        expectedSurface: opts.expectedSurface,
+      });
   let attemptedTargetId = specialist?.gezelId;
   try {
     if (specialist && !urgentWrongSurfaceNearMiss) {
       const deliveryProjectId = opts.projectId ?? specialist.projectId;
       const inflight = await targetInflightTurn(ctx, specialist, deliveryProjectId);
-      if (inflight && inflight.elapsedMs < inflightGraceMs) {
+      const firstTurn = specialist.sessionId
+        ? await firstTurnPending(ctx, specialist.sessionId, inflight !== null)
+        : false;
+      if (firstTurn || (inflight && inflight.elapsedMs < inflightGraceMs)) {
         logFeedbackDeferral(
           ctx,
           `missing:${filePath}:${specialist.gezelId}:${deliveryProjectId ?? 'default'}:inflight`,
-          `[sniff-feedback] missing-deliverable nudge for ${filePath} deferred; target ${specialist.gezelId} is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
+          `[sniff-feedback] missing-deliverable nudge for ${filePath} deferred; target ${specialist.gezelId} ${
+            inflight
+              ? `is still mid-turn for ${Math.round(inflight.elapsedMs / 1000)}s${firstTurn ? ' in its first turn' : ''}`
+              : 'has not answered its kickoff yet'
+          }${deliveryProjectId ? ` in project ${deliveryProjectId}` : ''}`,
         );
         return;
       }
       await ctx.client.messageGezel(specialist.gezelId, {
-        ...(workspaceContract ? { fileTurnIntent: { kind: 'create-file', path: filePath } } : {}),
+        ...(workspaceContract && !review
+          ? { fileTurnIntent: { kind: 'create-file' as const, path: filePath } }
+          : {}),
         fromGezelId: ctx.meesterId,
         text,
         suppressReply: true,
@@ -1813,10 +1928,16 @@ async function postMissingDeliverableIntoTaskStep(
     );
     return;
   }
-  const text = formatMissingDeliverableNudge(filePath, opts.nearMiss, {
-    repairDirective: opts.repairDirective,
-    expectedSurface: opts.expectedSurface,
-  });
+  const text =
+    ctx.repairPolicy === 'review'
+      ? formatReviewMissingDeliverable(filePath, {
+          ...(opts.expectedSurface ? { surface: opts.expectedSurface } : {}),
+          ...(opts.nearMiss ? { nearMissPath: opts.nearMiss.path } : {}),
+        })
+      : formatMissingDeliverableNudge(filePath, opts.nearMiss, {
+          repairDirective: opts.repairDirective,
+          expectedSurface: opts.expectedSurface,
+        });
   try {
     await ctx.client.sendToChatSession(decision.sessionId, { message: text, nudge: true });
     state.nudgesSent += 1;
@@ -2089,6 +2210,57 @@ async function deliverToMeester(
     ...(projectId ? { projectId } : {}),
   });
   return {};
+}
+
+const firstTurnMemory = new WeakMap<EvalContext, Map<string, number | 'answered'>>();
+const FIRST_TURN_RECHECK_MS = 30_000;
+
+/**
+ * Is this session still in its first turn, or waiting to start it? Feedback
+ * posted then only queues behind the turn and is read when it ends, by which
+ * time the work it describes may already exist. DeepSeek's author got the
+ * t=0 "no reusable craftbook exists yet" an hour late, then "no task has been
+ * created yet — invoke the craftbook" 29 minutes after its task existed, both
+ * queued during the one-hour first turn (2026-12-31). Holding until the turn
+ * ends lets the next poll send what is still true.
+ *
+ * A turn has ended once a reply is followed by a later message, or the
+ * session is idle with a reply, or the turn errored. A call that cannot tell
+ * lets the feedback through, as before.
+ */
+async function firstTurnPending(
+  ctx: EvalContext,
+  sessionId: string,
+  inflightNow: boolean,
+): Promise<boolean> {
+  let memory = firstTurnMemory.get(ctx);
+  if (!memory) {
+    memory = new Map();
+    firstTurnMemory.set(ctx, memory);
+  }
+  const seen = memory.get(sessionId);
+  if (seen === 'answered') return false;
+  if (typeof seen === 'number' && Date.now() - seen < FIRST_TURN_RECHECK_MS) return true;
+  const client = ctx.client as { getChatSession?: GezelClient['getChatSession'] };
+  if (typeof client.getChatSession !== 'function') return false;
+  try {
+    const session = await client.getChatSession(sessionId);
+    const messages = session.messages ?? [];
+    const firstReply = messages.findIndex((message) => message.role === 'assistant');
+    const turnEnded =
+      !!session.lastTurnError ||
+      (firstReply >= 0 &&
+        (messages.slice(firstReply + 1).some((message) => message.role === 'user') ||
+          (!inflightNow && !session.turnStartedAt)));
+    if (turnEnded) {
+      memory.set(sessionId, 'answered');
+      return false;
+    }
+    memory.set(sessionId, Date.now());
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function targetInflightTurn(

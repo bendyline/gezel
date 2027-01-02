@@ -156,6 +156,27 @@ Some are checked by opening the file. When a task asks for a PowerPoint, we
 check the result is really a PowerPoint file and not a text document with the
 wrong name on it.
 
+## What help the model gets
+
+Gezel reviews work and sends back problems for the gezel to fix: a
+craftbook's checks hold a step until its output is right and say what is
+missing. That is part of the product, so the tests keep it.
+
+Until January 2027 the test program went further. When a task's own checks
+failed, it told the model which checks had failed, in the checks' own terms,
+and sometimes that included the answer. One code review was told which
+function it had wrongly reported as missing. In the December 2026 round,
+about a third of the passes came after messages like that, and a few tasks'
+instructions also stated facts the model was supposed to find in its files.
+Rounds measured that way show what a model and Gezel managed with that
+help. They compare with each other, not with later rounds.
+
+Since January 2027 the test program only tells the model what someone
+reviewing the work without the answers could see: a requested file that
+isn't there, code that won't run, an error the page shows. What a task's
+checks find stays with the checks. Each round's notes say which way it was
+measured.
+
 ## Why we run everything three times
 
 Models are not perfectly consistent. The same model given the same job twice

@@ -12,14 +12,18 @@ export const AddGezelToProjectInputSchema = z
   })
   .strict();
 
-/** One of `gezel` or `gezelId` names the target; the executor enforces that. */
+/**
+ * `gezel` is required, and declared before the long `message`. llama.cpp's
+ * grammar puts required arguments first, so while `gezel` was optional a
+ * model that wrote `message` first could not go back to name anyone: Mistral
+ * 5 Nano sent 34 of 43 calls without a target (2026-12-30), and every one
+ * failed. The `gezelId` spelling models reach for is not advertised; the
+ * `gezel-target-arg-normalizer` wrapper turns it into `gezel` before
+ * validation.
+ */
 export const MessageGezelInputSchema = z
   .object({
-    gezel: z.string().optional().describe('Target gezel id or display name'),
-    // `gezelId` is the spelling models reach for; without it the slip
-    // surfaces as a raw MCP -32602 Zod dump and costs a turn. Same
-    // precedent as `ask_user_question`'s `prompt` / `description`.
-    gezelId: z.string().optional().describe('Alias for `gezel`.'),
+    gezel: z.string().min(1).describe('Target gezel id or display name'),
     message: z.string().min(1).describe('What to ask or tell them'),
     project: z
       .string()

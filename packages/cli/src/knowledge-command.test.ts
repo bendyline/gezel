@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import {
   embeddingRuntimeMissingMessage,
   runKnowledgeBuild,
+  runKnowledgeFields,
   runKnowledgeInit,
   runKnowledgeInspect,
   runKnowledgeNearby,
@@ -456,6 +457,133 @@ describe('gezel knowledge build reads the outline a documentation tree already h
     expect(manifest.topics.map((t) => t.name).sort()).toEqual(['General', 'User Guide']);
     const guide = manifest.topics.find((t) => t.name === 'User Guide');
     expect(guide?.sortKey).toBe('2147483649');
+  });
+});
+
+describe('gezel knowledge with typed fields', () => {
+  let root: string;
+  let manuals: string;
+  const configPath = () => join(root, 'catalog.json');
+  const output = (log: { mock: { calls: unknown[][] } }) => log.mock.calls.flat().join('\n');
+
+  beforeAll(async () => {
+    root = join(dir, 'manuals');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runKnowledgeInit(root);
+    const config = JSON.parse(await readFile(configPath(), 'utf8')) as Record<string, unknown>;
+    const fields = [
+      {
+        id: 'manuals.product',
+        type: 'keyword',
+        name: 'Product',
+        many: true,
+        values: [{ id: 'k1', name: 'K1 kiln' }],
+      },
+      { id: 'manuals.published', type: 'date', name: 'Published' },
+    ];
+    await writeFile(configPath(), JSON.stringify({ ...config, fields }));
+    const page = (name: string, front: string) =>
+      writeFile(
+        join(root, 'content', `${name}.md`),
+        `---\nlocations:\n  - id: shop\n    latitude: 10\n    longitude: 10\n    role: subject\nfields:\n${front}\n---\n# ${name}\n\nHow to fire the kiln safely.\n`,
+      );
+    await page('setup', '  manuals.product: [k1, k2]\n  manuals.published: 2019');
+    await page('glazes', '  manuals.product: k2\n  manuals.published: 2021-03-04');
+    await page('safety', '  manuals.product: []');
+    await runKnowledgeBuild(root, {}, deps);
+    expect(output(log)).toContain(
+      'Fields: manuals.product (keyword, several), manuals.published (date)',
+    );
+    log.mockRestore();
+    manuals = join(root, 'manuals-1.0.0.gezk');
+  });
+
+  it('builds them from catalog.json and front matter, and inspect lists them', async () => {
+    const manifest = await readGezkManifest(manuals);
+    expect(manifest.formatVersion).toBe('0.9');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runKnowledgeInspect(manuals);
+    expect(output(log)).toMatch(/^fields +manuals\.product \(keyword, several\)/m);
+  });
+
+  it('search and nearby keep to the documents that pass', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runKnowledgeSearch(manuals, 'kiln', { filter: ['manuals.product=k1'] }, deps);
+    expect(output(log)).toContain('setup');
+    expect(output(log)).not.toMatch(/glazes|safety/);
+    log.mockClear();
+    await runKnowledgeSearch(
+      manuals,
+      'kiln',
+      { semantic: true, filter: ['manuals.published=2020..', 'manuals.product!=k1'] },
+      deps,
+    );
+    expect(output(log)).toContain('glazes');
+    expect(output(log)).not.toMatch(/setup|safety/);
+    log.mockClear();
+    const radius = { latitude: 10, longitude: 10, radiusMeters: 100 };
+    await runKnowledgeNearby(manuals, radius, { json: true, filter: ['!manuals.published'] });
+    const page = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(page.documents.map((document: { title: string }) => document.title)).toEqual(['safety']);
+    await expect(
+      runKnowledgeSearch(archivePath, 'dovetail', { filter: ['manuals.product=k1'] }, deps),
+    ).rejects.toThrow("field-notes has no field 'manuals.product'. It declares no fields.");
+  });
+
+  it('fields lists what there is, and counts the values of one', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await runKnowledgeFields(manuals, undefined);
+    expect(output(log).split('\n')).toEqual([
+      'manuals.product    keyword  Product: 2 of 4 documents, 2 values, several per document',
+      'manuals.published  date     Published: 2 of 4 documents, 2 values',
+    ]);
+    log.mockClear();
+    await runKnowledgeFields(manuals, 'manuals.product');
+    expect(output(log).split('\n')).toEqual([
+      '2  k2',
+      '1  k1  K1 kiln',
+      '2 of 4 documents have a value, 1 say none, 1 say nothing.',
+    ]);
+    log.mockClear();
+    await runKnowledgeFields(manuals, 'manuals.published', {
+      period: 'year',
+      filter: ['manuals.product=k2'],
+      limit: 1,
+      json: true,
+    });
+    expect(JSON.parse(output(log))).toEqual({
+      field: 'manuals.published',
+      documents: 2,
+      answered: 2,
+      none: 0,
+      values: [{ value: '2019', documents: 1 }],
+      more: true,
+    });
+    await expect(
+      runKnowledgeFields(manuals, 'manuals.product', { period: 'year' }),
+    ).rejects.toThrow('is not a date field');
+    await expect(runKnowledgeFields(manuals, 'manuals.color')).rejects.toThrow(
+      'It has: manuals.product, manuals.published.',
+    );
+  });
+
+  it('names a declaration or a value that is wrong', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const bad = join(dir, 'bad-manuals');
+    await mkdir(join(bad, 'content'), { recursive: true });
+    const config = JSON.parse(await readFile(configPath(), 'utf8')) as Record<string, unknown>;
+    await writeFile(join(bad, 'content', 'a.md'), '---\nfields:\n  cone: high\n---\n# A\n');
+    const declare = (fields: unknown) =>
+      writeFile(join(bad, 'catalog.json'), JSON.stringify({ ...config, fields }));
+    await declare([{ id: 'cone', type: 'text', name: 'Cone' }]);
+    await expect(runKnowledgeBuild(bad, {}, deps)).rejects.toMatchObject({
+      name: 'CliError',
+      message: expect.stringContaining('(fields.0.type)'),
+    });
+    await declare([{ id: 'cone', type: 'number', name: 'Cone' }]);
+    await expect(runKnowledgeBuild(bad, {}, deps)).rejects.toThrow(
+      /a\.md: field 'cone': "high" is not a number/,
+    );
   });
 });
 

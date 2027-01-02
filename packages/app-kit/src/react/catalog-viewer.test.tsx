@@ -120,6 +120,49 @@ describe('<KnowledgeCatalogViewer>', () => {
     expect(reader().getByRole('heading', { name: 'Dovetail joints' })).toBeTruthy();
   });
 
+  it('shows what an article says of the fields it is given, and nothing for the rest', async () => {
+    const source = sourceOf(
+      [
+        { ...dovetail, fields: { 'shop.tool': ['saw', 'router'], 'shop.glued': false } },
+        { ...shellac, fields: { 'shop.tool': [], 'shop.coats': 1200.5, 'shop.rank': 0.2 } },
+      ],
+      {
+        fields: async () => [
+          {
+            id: 'shop.tool',
+            type: 'keyword',
+            name: 'Tools',
+            values: [{ id: 'saw', name: 'Dovetail saw' }],
+          },
+          { id: 'shop.glued', type: 'boolean', name: 'Glued' },
+          { id: 'shop.coats', type: 'number', name: 'Coats' },
+        ],
+      },
+    );
+    render(<App source={source} documentId="dovetail" />);
+    const shown = () =>
+      reader()
+        .queryAllByRole('term')
+        .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    await waitFor(() => expect(shown()).toEqual(['Tools: Dovetail saw, router', 'Glued: No']));
+
+    fireEvent.click(await list().findByRole('button', { name: /Shellac/ }));
+    await waitFor(() =>
+      expect(shown()).toEqual(['Tools: None', `Coats: ${(1200.5).toLocaleString()}`]),
+    );
+  });
+
+  it('shows an article all the same when its fields cannot be read', async () => {
+    const source = sourceOf([{ ...dovetail, fields: { 'shop.tool': ['saw'] } }], {
+      fields: async () => {
+        throw new Error('no fields');
+      },
+    });
+    render(<App source={source} documentId="dovetail" />);
+    expect(await reader().findByText('About Dovetail joints.')).toBeTruthy();
+    expect(reader().queryByRole('term')).toBeNull();
+  });
+
   it('shows an address as text unless the app can open it', async () => {
     const source = sourceOf([dovetail]);
     const { unmount } = render(<App source={source} documentId="dovetail" />);

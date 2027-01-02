@@ -174,7 +174,7 @@ await speech.synthesize({ text, voice: 'af_heart', onChunk: play });
 ## Knowledge catalogs
 
 `createMobileKnowledge()` is the App SDK's knowledge client (`state`, `update`,
-`retrieve`) for Gilde knowledge catalogs on the device, with the daemon routes'
+`retrieve`, `articles`, `article`, `places`, `fields`, `counts`) for Gilde knowledge catalogs on the device, with the daemon routes'
 semantics: give it to an embedding connection as `knowledge`, and
 `knowledgeContext()` grounds requests exactly as it does on a desktop.
 

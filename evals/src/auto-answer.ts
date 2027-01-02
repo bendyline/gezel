@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import type { Task } from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { sessionServesFinishedPass } from './stale-step-session.ts';
 
@@ -210,6 +211,50 @@ export function taskPausedAutoChoice(
   return { index: dismiss >= 0 ? dismiss : 0, retry: false };
 }
 
+/**
+ * The task that replaced a paused one: a later task in the same project from
+ * the same craftbook that was not canceled. A started task keeps its gate
+ * scripts, so an author who fixes a broken script starts a fresh run, and
+ * the old task cannot be canceled by a gezel. "Try again" on the old task
+ * then reran the broken script and took the one engine slot from the fresh
+ * run: DeepSeek on craftbook-author-gate-script, 2026-12-31. A person who
+ * saw the newer run would dismiss the old one.
+ */
+export function supersedingTaskRef(
+  paused: Pick<Task, 'num' | 'craftbook' | 'sourceCraftbookIds'>,
+  tasks: ReadonlyArray<Pick<Task, 'num' | 'ref' | 'status' | 'craftbook' | 'sourceCraftbookIds'>>,
+): string | null {
+  const recipe = (task: Pick<Task, 'craftbook' | 'sourceCraftbookIds'>) =>
+    task.sourceCraftbookIds?.find((source) => source.role === 'main')?.catalogId ??
+    task.craftbook.id;
+  const pausedRecipe = recipe(paused);
+  const newer = tasks
+    .filter(
+      (task) =>
+        task.num > paused.num && task.status !== 'canceled' && recipe(task) === pausedRecipe,
+    )
+    .sort((a, b) => b.num - a.num)[0];
+  return newer?.ref ?? null;
+}
+
+async function pausedTaskSuperseded(
+  client: GezelClient,
+  projectId: string,
+  taskRef: string,
+): Promise<string | null> {
+  const num = Number(taskRef.split('/').at(-1));
+  if (!projectId || !Number.isInteger(num)) return null;
+  try {
+    const [paused, { tasks }] = await Promise.all([
+      client.getTask(projectId, num),
+      client.listProjectTasks(projectId),
+    ]);
+    return supersedingTaskRef(paused, tasks);
+  } catch {
+    return null;
+  }
+}
+
 /** Retries per paused task in unattended trials (`GEZEL_EVAL_PAUSE_RETRIES`, default 1). */
 export function evalPauseRetries(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.GEZEL_EVAL_PAUSE_RETRIES?.trim();
@@ -334,12 +379,25 @@ export function createAutoAnswerPoller(opts: AutoAnswerOptions): () => Promise<v
         q.intent && typeof q.intent === 'object' && 'taskRef' in q.intent
           ? String((q.intent as { taskRef?: unknown }).taskRef ?? '')
           : '';
-      const pausedChoice = taskPausedAutoChoice(
+      let pausedChoice = taskPausedAutoChoice(
         q.intent,
         choices,
         pauseRetries.get(pausedTaskRef) ?? 0,
         maxPauseRetries,
       );
+      if (pausedChoice?.retry) {
+        const newer = await pausedTaskSuperseded(opts.client, q.projectId, pausedTaskRef);
+        if (newer) {
+          pausedChoice = taskPausedAutoChoice(q.intent, choices, maxPauseRetries, maxPauseRetries);
+          if (pausedChoice) {
+            await opts.client.answerQuestion(q.id, { selectedChoices: [pausedChoice.index] });
+            opts.log(
+              `[auto-answer] task-paused ${pausedTaskRef} "${promptPreview}" → Dismiss (${newer} replaced it)`,
+            );
+            continue;
+          }
+        }
+      }
       if (pausedChoice) {
         if (pausedChoice.retry) {
           pauseRetries.set(pausedTaskRef, (pauseRetries.get(pausedTaskRef) ?? 0) + 1);

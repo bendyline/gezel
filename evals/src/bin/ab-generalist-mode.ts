@@ -7,6 +7,7 @@ import type { ContinuityFacts } from '../continuity-facts.ts';
 import { acquireEvalDeviceLockIfNeeded } from '../eval-device-lock.ts';
 import { repoRoot } from '../native-bin.ts';
 import { defaultProvider } from '../providers.ts';
+import type { RepairPolicy } from '../repair-policy.ts';
 import { slugifyForDirName } from '../runner.ts';
 import { SCENARIOS } from '../scenarios/index.ts';
 import { getSuite } from '../suites.ts';
@@ -77,9 +78,7 @@ const OWN_FLAGS = [
  * step one. `--repair-policy harness` restores the standard craftbook-matrix
  * behaviour for a deliberate comparison with older runs.
  */
-export function resolveAbRepairPolicy(
-  flags: Record<string, string | boolean>,
-): 'harness' | 'runtime' {
+export function resolveAbRepairPolicy(flags: Record<string, string | boolean>): RepairPolicy {
   return resolveRepairPolicyFlag(flags) ?? 'runtime';
 }
 

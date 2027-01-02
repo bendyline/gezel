@@ -46,6 +46,7 @@ await client.searchKnowledge({ query: 'maritime history', spatial, catalogs: ['r
 ```
 
 `POST /api/knowledge/search` accepts the same optional `spatial` radius.
+Location discovery and every listing also take a [field filter](knowledge-fields.md).
 Catalog filters and geographic eligibility apply before title FTS, passage
 FTS and semantic candidate limits. Every eligible shard is searched and
 noneligible vector rows are masked before stage-1 top-K. Results keep their
@@ -86,10 +87,12 @@ thin by it; do not show it to people.
 
 A catalog can also state a place's `kind` (`museum`), its `advisories`
 (`tragedy`) and its `precision` (`area` when the point is only the middle of
-something). Until the format has fields for them
-([decision 0052](decisions/0052-catalogs-about-places.md)), a producer writes
-all four as `place` in a document's `meta`. An absent advisory means that nobody
-looked, not that the subject is harmless.
+something). From gezk 0.9 on it declares the
+[typed fields](knowledge-fields.md) `gezk.prominence`, `gezk.kind` and
+`gezk.advisories`, which a query can also filter on. An older catalog writes them
+as `place` in a document's `meta`. Fields are read first. `precision` is written in
+`meta` in every version so far ([decision 0052](decisions/0052-catalogs-about-places.md)).
+An absent advisory means that nobody looked, not that the subject is harmless.
 
 `articles` with `passages` returns what the search found, without the relevance
 bar `retrieve` holds passages to. Each says how it matched: by `meaning` (over
@@ -139,7 +142,7 @@ locations:
 
 ```typescript
 const page = handle.nearbyDocuments(spatial, { limit: 50, offset: 0 });
-const eligible = new Set(handle.spatialMatches(spatial).keys());
+const eligible = handle.selectDocuments({ spatial })?.eligible;
 handle.searchDocumentsFts('museum', 10, eligible);
 handle.searchSemantic(vector, { allowedDocumentIds: eligible });
 ```
@@ -175,7 +178,7 @@ uses the same local module for location exports. Use a new output tree and relea
 refused beside sealed catalogs until a new output tree or explicit replacement
 is requested. Export reuse also requires the current export schema version.
 
-Parquet export version 4 adds `document-locations.parquet`, joined to documents
+Parquet export version 4 added `document-locations.parquet`, joined to documents
 by `document_id`, without copying embeddings for each point. It includes
 `location_id`, double-precision coordinates, role and nullable provenance
 JSON. Checksummed export reports list it.

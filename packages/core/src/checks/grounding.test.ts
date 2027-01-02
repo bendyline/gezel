@@ -184,6 +184,60 @@ describe('citationsResolve — knownPaths (task-supplied metadata)', () => {
   });
 });
 
+describe('citationsResolve — labeled sources', () => {
+  const ws = (files: Record<string, string>) => ({
+    read: async (f: string) => files[f] ?? null,
+    list: async () => Object.keys(files),
+  });
+
+  it('counts a `Source:` line that names a file, without its trailing period', async () => {
+    const deck = [
+      '# Refund leakage',
+      'Audience: operations leads. Source: source/brief.md.',
+      '',
+      '## Slide 2',
+      'Leakage fell from 14.2% to 8.9%.',
+      '**Source:** source/data.csv',
+    ].join('\n');
+    const r = await citationsResolve(
+      ws({ 'deck.md': deck, 'source/brief.md': 'b', 'source/data.csv': 'd' }),
+      'deck.md',
+      { minCitations: 2 },
+    );
+    expect(r.ok).toBe(true);
+    expect(r.resolved.sort()).toEqual(['source/brief.md', 'source/data.csv']);
+  });
+
+  it('reports a labeled source that does not exist', async () => {
+    const r = await citationsResolve(
+      ws({ 'deck.md': 'Sources: research/survey-2025.pdf' }),
+      'deck.md',
+    );
+    expect(r.unresolved).toEqual(['research/survey-2025.pdf']);
+  });
+
+  it('leaves labels that name no file, and other words ending in source, alone', async () => {
+    const r = await citationsResolve(
+      ws({
+        'deck.md': 'Source: Node.js docs. Datasource: db/main.sqlite. Open source: see v2/notes',
+      }),
+      'deck.md',
+    );
+    expect(r.ok).toBe(false);
+    expect(r.resolved).toEqual([]);
+    expect(r.unresolved).toEqual([]);
+  });
+
+  it('keeps the parenthesized form a single citation', async () => {
+    const r = await citationsResolve(
+      ws({ 'deck.md': 'Per (source: notes/a.md).', 'notes/a.md': 'a' }),
+      'deck.md',
+    );
+    expect(r.ok).toBe(true);
+    expect(r.resolved).toEqual(['notes/a.md']);
+  });
+});
+
 describe('citationsResolve — directory context', () => {
   const ws = (files: Record<string, string>) => ({
     read: async (f: string) => files[f] ?? null,

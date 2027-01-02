@@ -23,9 +23,13 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { brotliDecompressSync } from 'node:zlib';
 import {
+  GEZK_FIELDS,
   type GezkIndexSchemaVersion,
   type KnowledgeBounds,
   KnowledgeEmbeddingProfileSchema,
+  type KnowledgeField,
+  type KnowledgeFieldFilter,
+  type KnowledgeFieldValues,
   type KnowledgeLocation,
   type KnowledgeRadius,
   assetContentType,
@@ -43,6 +47,14 @@ import {
 } from '../format/constants.js';
 import { centerVector, rerankScore } from '../format/quantize.js';
 import { type ShardBitIndex, asymmetricTopK, hammingTopK } from './bit-scan.js';
+import { ChunkLayout } from './chunk-layout.js';
+import {
+  DocumentSelection,
+  type EligibleDocuments,
+  type RowMask,
+  rankedWithin,
+} from './document-selection.js';
+import { DocumentFieldIndex, type FieldCounts, type NumberCondition } from './field-index.js';
 import {
   compareScores,
   documentFtsTopIds,
@@ -88,6 +100,22 @@ export interface CatalogDocumentMeta {
   /** Producer-defined metadata (`meta_json`), opaque to the reader. */
   meta: Record<string, unknown> | null;
   locations?: KnowledgeLocation[];
+  /** What the document says about the catalog's declared fields (0.9); absent when nothing. */
+  fields?: KnowledgeFieldValues;
+}
+
+/** What limits a search or a listing to some documents. Both must hold. */
+export interface DocumentScope {
+  /** Clauses on the catalog's fields. A catalog that cannot answer one has no matches. */
+  filter?: KnowledgeFieldFilter;
+  spatial?: KnowledgeRadius;
+}
+
+/** Which documents a listing holds: those of a topic, of a scope, or both. */
+export interface DocumentListing extends DocumentScope {
+  topicId?: string;
+  /** Include documents filed under the topic's descendants. Default true. */
+  descendants?: boolean;
 }
 
 /** A document found by where it is: the location that placed it, and how it ranks there. */
@@ -247,6 +275,8 @@ export class CatalogHandle {
   /** `shard path \0 phrase` → rows the phrase matches in that shard's `fts_chunks`. */
   private readonly chunkTermRows = new Map<string, number>();
   private readonly spatial: DocumentSpatialIndex;
+  private readonly fieldIndex: DocumentFieldIndex;
+  private chunkLayout: ChunkLayout | null = null;
   private assetsByPath: Map<string, CatalogAssetInfo> | null = null;
   /** Lazily parsed from the profile echo; `undefined` until first needed. */
   private binaryCenterCache: Float32Array | null | undefined;
@@ -268,6 +298,11 @@ export class CatalogHandle {
     }>) {
       this.meta[row.key] = row.value;
     }
+    this.fieldIndex = new DocumentFieldIndex(
+      router.db,
+      this.schemaVersion >= 6,
+      this.meta.fields_json,
+    );
     this.shards = (
       router.db.prepare('SELECT id, path, chunk_count FROM shards ORDER BY id').all() as Array<{
         id: number | bigint;
@@ -294,11 +329,12 @@ export class CatalogHandle {
     this.connections.clear();
     this.bitIndexes.clear();
     this.mediaIndexes.clear();
+    this.chunkLayout = null;
   }
 
-  /** Bytes of vector data held in memory: shard sign bits and media vectors. */
+  /** Bytes of scan data held in memory: shard sign bits, media vectors and chunk ranges. */
   residentVectorBytes(): number {
-    let bytes = 0;
+    let bytes = this.chunkLayout?.bytes ?? 0;
     for (const index of this.bitIndexes.values()) bytes += index.bits.byteLength;
     for (const index of this.mediaIndexes.values()) bytes += mediaIndexBytes(index);
     return bytes;
@@ -313,6 +349,7 @@ export class CatalogHandle {
     const bytes = this.residentVectorBytes();
     this.bitIndexes.clear();
     this.mediaIndexes.clear();
+    this.chunkLayout = null;
     return bytes;
   }
 
@@ -506,9 +543,11 @@ export class CatalogHandle {
    */
   searchMedia(
     queryVector: Float32Array,
-    opts: { perModality?: number; allowedDocumentIds?: ReadonlySet<string> } = {},
+    opts: { perModality?: number; allowedDocumentIds?: EligibleDocuments } = {},
   ): CatalogChunkHit[] {
     this.assertQueryWidth(queryVector);
+    const eligible = opts.allowedDocumentIds;
+    const eligibleIds = eligible instanceof DocumentSelection ? undefined : eligible;
     const perModality = opts.perModality ?? 4;
     const dims = this.dimensions();
     const best = new Map<
@@ -517,7 +556,11 @@ export class CatalogHandle {
     >();
     for (const shard of this.shards) {
       const index = this.shardMedia(shard);
+      if (index.ids.length === 0) continue;
+      const mask =
+        eligible instanceof DocumentSelection ? this.layout().mask(shard.id, eligible) : undefined;
       for (let i = 0; i < index.ids.length; i++) {
+        if (mask && mask.bytes[(index.ids[i] as number) - 1] !== 1) continue;
         let dot = 0;
         const base = i * dims;
         for (let d = 0; d < dims; d++)
@@ -538,8 +581,7 @@ export class CatalogHandle {
           .prepare(`SELECT ${this.chunkColumns()} FROM chunks WHERE id = ?`)
           .get(BigInt(candidate.id)) as Record<string, unknown> | undefined;
         if (!row) continue;
-        if (opts.allowedDocumentIds && !opts.allowedDocumentIds.has(row.document_id as string))
-          continue;
+        if (eligibleIds && !eligibleIds.has(row.document_id as string)) continue;
         kept++;
         hits.push({
           ...this.hitFromRow(row, candidate.shard.id),
@@ -619,7 +661,8 @@ export class CatalogHandle {
   private documentColumns(documentPrefix = '', placementPrefix = documentPrefix): string {
     const base =
       'id, title, slug, summary, language, topic_id, source_url, source_revision, source_updated_at, attribution_json';
-    const columns = this.schemaVersion >= 3 ? `${base}, ordinal, meta_json` : base;
+    const older = this.schemaVersion >= 3 ? `${base}, ordinal, meta_json` : base;
+    const columns = this.schemaVersion >= 6 ? `${older}, n` : older;
     return columns
       .split(', ')
       .map((column) => {
@@ -637,16 +680,32 @@ export class CatalogHandle {
   }
 
   /**
-   * Every topic with its direct count and a rollup over its subtree. On a
-   * 0.5 catalog every document sits at a root, so both counts agree there.
+   * Every topic with its direct count and a rollup over its subtree, of all
+   * documents or those of a scope. On a 0.5 catalog every document sits at a
+   * root, so both counts agree there.
    */
-  topics(): CatalogTopic[] {
-    const rollup =
+  topics(scope: DocumentScope = {}): CatalogTopic[] {
+    const within = this.scopeCondition(scope, 'd');
+    const placed =
       this.schemaVersion >= 4
+        ? 'SELECT p.topic_id, p.document_id FROM topic_documents p'
+        : 'SELECT p.topic_id, p.id AS document_id FROM documents p';
+    const counted = within
+      ? `counted AS MATERIALIZED (${placed}
+           WHERE ${this.schemaVersion >= 4 ? 'p.document_id' : 'p.id'} IN
+             (SELECT d.id FROM documents d WHERE ${within.sql})),`
+      : '';
+    const rollup = within
+      ? `SELECT sub.root AS id, COUNT(DISTINCT c.document_id) AS total
+         FROM sub LEFT JOIN counted c ON c.topic_id = sub.id GROUP BY sub.root`
+      : this.schemaVersion >= 4
         ? `SELECT sub.root AS id, COUNT(DISTINCT td.document_id) AS total
          FROM sub LEFT JOIN topic_documents td ON td.topic_id = sub.id GROUP BY sub.root`
         : `SELECT sub.root AS id, SUM(t.document_count) AS total
          FROM sub JOIN topics t ON t.id = sub.id GROUP BY sub.root`;
+    const direct = within
+      ? '(SELECT COUNT(*) FROM counted c WHERE c.topic_id = t.id) AS document_count'
+      : 't.document_count';
     return (
       this.router.db
         .prepare(
@@ -656,15 +715,16 @@ export class CatalogHandle {
              SELECT sub.root, t.id, sub.depth + 1 FROM topics t JOIN sub ON t.parent_id = sub.id
              WHERE sub.depth < ${TOPIC_WALK_MAX_DEPTH}
            ),
+           ${counted}
            rollup AS (
              ${rollup}
            )
-           SELECT t.id, t.parent_id, t.name, t.description, t.sort_key, t.document_count,
+           SELECT t.id, t.parent_id, t.name, t.description, t.sort_key, ${direct},
                   rollup.total AS total_document_count
            FROM topics t JOIN rollup ON rollup.id = t.id
            ORDER BY t.sort_key, t.id`,
         )
-        .all() as Array<{
+        .all(...(within?.params ?? [])) as Array<{
         id: string;
         parent_id: string | null;
         name: string;
@@ -684,23 +744,161 @@ export class CatalogHandle {
     }));
   }
 
+  // ── fields (0.9) ──────────────────────────────────────────────────────────
+
+  /** The fields this catalog declares; empty before format 0.9. */
+  get fields(): readonly KnowledgeField[] {
+    return this.fieldIndex.fields;
+  }
+
+  /**
+   * The fields a filter asks for that this catalog does not have, or has with
+   * another type. Any at all means it has no matches, whatever the clause asks,
+   * and that a caller must say it was not searched.
+   */
+  unansweredFields(filter: KnowledgeFieldFilter): string[] {
+    return this.fieldIndex.unanswered(filter);
+  }
+
+  /** Validator support: what is wrong with the numbered documents and their values. */
+  fieldProblems(): string[] {
+    return this.fieldIndex.problems();
+  }
+
+  /** Validator support: documents by shard and first chunk, as schema 6 states them. */
+  chunkRanges(shardId: number): IterableIterator<{ id: string; first: number; count: number }> {
+    const rows = this.router.db
+      .prepare(
+        `SELECT id, chunk_first, chunk_count FROM documents
+         WHERE shard_id = ? AND chunk_count > 0 ORDER BY chunk_first`,
+      )
+      .iterate(shardId) as Iterable<Record<string, unknown>>;
+    return (function* () {
+      for (const row of rows) {
+        yield {
+          id: String(row.id),
+          first: Number(row.chunk_first),
+          count: Number(row.chunk_count),
+        };
+      }
+    })();
+  }
+
+  /**
+   * How many documents of a listing have each value of a field. Exact, however
+   * many there are. Null when the catalog cannot answer: it has no such field,
+   * `period` does not fit it, or the filter asks for something it lacks.
+   */
+  fieldCounts(
+    opts: DocumentListing & { field: string; period?: 'year' | 'month' },
+  ): FieldCounts | null {
+    if (opts.filter?.length && this.unansweredFields(opts.filter).length > 0) return null;
+    const conditions = [this.filterCondition(opts, 'n'), this.numbersInListing(opts)].filter(
+      (condition) => condition !== null,
+    );
+    const within: NumberCondition | null =
+      conditions.length === 0
+        ? null
+        : {
+            sql: conditions.map(({ sql }) => sql).join(' AND '),
+            params: conditions.flatMap(({ params }) => params),
+          };
+    const counts = this.fieldIndex.counts(opts.field, within, opts.period);
+    if (!counts) return null;
+    const documents = within
+      ? Number(
+          (
+            this.router.db
+              .prepare(`SELECT COUNT(*) AS c FROM documents WHERE ${within.sql}`)
+              .get(...within.params) as { c: number | bigint }
+          ).c,
+        )
+      : this.fieldIndex.documents;
+    return { documents, ...counts };
+  }
+
+  /** The numbers of a listing's documents as far as its topic and location go. */
+  private numbersInListing(listing: DocumentListing): NumberCondition | null {
+    const inTopic = listing.topicId
+      ? {
+          sql: `id IN (${this.sharedScope(listing.descendants ?? true)} SELECT document_id FROM scoped)`,
+          params: [listing.topicId],
+        }
+      : null;
+    const near = listing.spatial
+      ? {
+          sql: 'id IN (SELECT value FROM json_each(?))',
+          params: [JSON.stringify([...this.spatialMatches(listing.spatial).keys()])],
+        }
+      : null;
+    const parts = [inTopic, near].filter((part) => part !== null);
+    if (parts.length === 0) return null;
+    return {
+      sql: `n IN (SELECT n FROM documents WHERE ${parts.map(({ sql }) => sql).join(' AND ')})`,
+      params: parts.flatMap(({ params }) => params),
+    };
+  }
+
+  private filterCondition(scope: DocumentScope, column: string): NumberCondition | null {
+    if (!scope.filter?.length) return null;
+    return this.fieldIndex.condition(scope.filter, column) ?? { sql: '0', params: [] };
+  }
+
+  /** A scope as a condition on rows of `documents`, or null when it limits nothing. */
+  private scopeCondition(scope: DocumentScope, documents: string): NumberCondition | null {
+    const filter = this.filterCondition(scope, `${documents}.n`);
+    if (!scope.spatial) return filter;
+    const near = JSON.stringify([...this.spatialMatches(scope.spatial).keys()]);
+    return {
+      sql: `${documents}.id IN (SELECT value FROM json_each(?))${filter ? ` AND ${filter.sql}` : ''}`,
+      params: [near, ...(filter?.params ?? [])],
+    };
+  }
+
+  private layout(): ChunkLayout {
+    this.chunkLayout ??= new ChunkLayout(this.router.db, this.shards);
+    return this.chunkLayout;
+  }
+
+  /**
+   * The documents a search may return under a scope, which the searches below
+   * take; null when the scope limits nothing. `places` has
+   * where each was found, when the scope asks for a place.
+   */
+  selectDocuments(
+    scope: DocumentScope,
+  ): { eligible: EligibleDocuments; places?: ReadonlyMap<string, SpatialMatch> } | null {
+    const near = scope.spatial ? this.spatialMatches(scope.spatial) : undefined;
+    if (!scope.filter?.length)
+      return near ? { eligible: new Set(near.keys()), places: near } : null;
+    const selected = this.fieldIndex.select(scope.filter);
+    if (!near) return { eligible: selected };
+    if (selected.size === 0) return { eligible: selected, places: new Map() };
+    const numbers = this.fieldIndex.numbersOf(near.keys());
+    const places = new Map([...near].filter(([id]) => selected.has(numbers.get(id) ?? 0)));
+    return {
+      eligible: DocumentSelection.of(
+        [...places.keys()].map((id) => numbers.get(id) as number),
+        this.fieldIndex.documents,
+      ),
+      places,
+    };
+  }
+
   /**
    * A page of documents, by default including those filed under the topic's
    * descendants (`descendants: false` lists only the topic's own).
    */
-  documentsPage(
-    opts: { topicId?: string; offset?: number; limit?: number; descendants?: boolean } = {},
-  ): {
+  documentsPage(opts: DocumentListing & { offset?: number; limit?: number } = {}): {
     documents: CatalogDocumentMeta[];
     total: number;
   } {
     const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
     const offset = Math.max(0, opts.offset ?? 0);
-    const descendants = opts.descendants ?? true;
     if (this.schemaVersion >= 4 && opts.topicId) {
-      return this.sharedDocumentsPage(opts.topicId, descendants, limit, offset);
+      return this.sharedDocumentsPage(opts.topicId, opts, limit, offset);
     }
-    const { scope, where, params } = this.plainScope(opts.topicId, descendants);
+    const { scope, where, params } = this.plainScope(opts);
     const total = Number(
       (
         this.router.db
@@ -725,10 +923,8 @@ export class CatalogHandle {
    * with an ordinal are listed first in their curated order, so a fully
    * curated listing has no initials.
    */
-  documentInitials(
-    opts: { topicId?: string; descendants?: boolean } = {},
-  ): CatalogDocumentInitial[] {
-    const { sql, params } = this.listingRows(opts.topicId, opts.descendants ?? true);
+  documentInitials(opts: DocumentListing = {}): CatalogDocumentInitial[] {
+    const { sql, params } = this.listingRows(opts);
     const rows = this.router.db
       .prepare(
         `SELECT initial, MIN(position) AS position, COUNT(*) AS n FROM (
@@ -750,11 +946,8 @@ export class CatalogHandle {
   }
 
   /** A document's zero-based position in `documentsPage` order; null when the listing lacks it. */
-  documentPosition(
-    documentId: string,
-    opts: { topicId?: string; descendants?: boolean } = {},
-  ): number | null {
-    const { sql, params } = this.listingRows(opts.topicId, opts.descendants ?? true);
+  documentPosition(documentId: string, opts: DocumentListing = {}): number | null {
+    const { sql, params } = this.listingRows(opts);
     const row = this.router.db
       .prepare(
         `SELECT position FROM (
@@ -766,19 +959,18 @@ export class CatalogHandle {
   }
 
   /** A listing's documents as `id, slug, ordinal` rows, ordered by LISTING_ORDER. */
-  private listingRows(
-    topicId: string | undefined,
-    descendants: boolean,
-  ): { sql: string; params: unknown[] } {
-    if (this.schemaVersion >= 4 && topicId) {
+  private listingRows(listing: DocumentListing): { sql: string; params: unknown[] } {
+    if (this.schemaVersion >= 4 && listing.topicId) {
+      const within = this.scopeCondition(listing, '+d');
       return {
-        sql: `${this.sharedScope(descendants)}, ${SHARED_PLACEMENT_RANK}
+        sql: `${this.sharedScope(listing.descendants ?? true, within)}, ${SHARED_PLACEMENT_RANK}
           SELECT d.id AS id, d.slug AS slug, p.ordinal AS ordinal
-          FROM documents d JOIN ranked p ON p.document_id = d.id AND p.placement_rank = 1`,
-        params: [topicId],
+          FROM ranked p CROSS JOIN documents d ON d.id = p.document_id
+          WHERE p.placement_rank = 1`,
+        params: [listing.topicId, ...(within?.params ?? [])],
       };
     }
-    const { scope, where, params } = this.plainScope(topicId, descendants);
+    const { scope, where, params } = this.plainScope(listing);
     const ordinal = this.schemaVersion >= 3 ? 'ordinal' : 'NULL';
     return {
       sql: `${scope} SELECT id, slug, ${ordinal} AS ordinal FROM documents ${where}`,
@@ -786,7 +978,22 @@ export class CatalogHandle {
     };
   }
 
-  private plainScope(
+  private plainScope(listing: DocumentListing): {
+    scope: string;
+    where: string;
+    params: unknown[];
+  } {
+    const inTopic = this.topicScope(listing.topicId, listing.descendants ?? true);
+    const within = this.scopeCondition(listing, 'documents');
+    if (!within) return inTopic;
+    return {
+      scope: inTopic.scope,
+      where: `${inTopic.where ? `${inTopic.where} AND` : 'WHERE'} ${within.sql}`,
+      params: [...inTopic.params, ...within.params],
+    };
+  }
+
+  private topicScope(
     topicId: string | undefined,
     descendants: boolean,
   ): { scope: string; where: string; params: unknown[] } {
@@ -806,8 +1013,14 @@ export class CatalogHandle {
     return { scope: '', where: '', params: [] };
   }
 
-  /** The topic's placements (schema 4) as `scoped`; binds the topic id once. */
-  private sharedScope(descendants: boolean): string {
+  /**
+   * The topic's placements (schema 4) as `scoped`, limited to `within` (a
+   * condition on `+d`): binds the topic id, then what `within` binds. The
+   * cross join and the plus keep SQLite walking the topic once and testing each
+   * document. Left to choose, it tries every match against every document: 13
+   * seconds for a topic of 25,000 in a catalog of 300,000.
+   */
+  private sharedScope(descendants: boolean, within?: NumberCondition | null): string {
     const sub = descendants
       ? `SELECT ?, 0 UNION ALL SELECT t.id, sub.depth + 1 FROM topics t
          JOIN sub ON t.parent_id = sub.id WHERE sub.depth < ${TOPIC_WALK_MAX_DEPTH}`
@@ -815,36 +1028,40 @@ export class CatalogHandle {
     return `WITH RECURSIVE sub(id, depth) AS (${sub}), scoped AS (
       SELECT td.document_id, td.topic_id, td.ordinal, t.sort_key
       FROM topic_documents td JOIN topics t ON t.id = td.topic_id
-      WHERE td.topic_id IN (SELECT id FROM sub)
+      ${within ? 'CROSS JOIN documents d ON d.id = td.document_id' : ''}
+      WHERE td.topic_id IN (SELECT id FROM sub) ${within ? `AND ${within.sql}` : ''}
     )`;
   }
 
   /** A reference is a placement, not a duplicate result or a redirect page. */
   private sharedDocumentsPage(
     topicId: string,
-    descendants: boolean,
+    listing: DocumentListing,
     limit: number,
     offset: number,
   ): {
     documents: CatalogDocumentMeta[];
     total: number;
   } {
-    const scope = this.sharedScope(descendants);
+    const within = this.scopeCondition(listing, '+d');
+    const scope = this.sharedScope(listing.descendants ?? true, within);
+    const params = [topicId, ...(within?.params ?? [])];
     const total = Number(
       (
         this.router.db
           .prepare(`${scope} SELECT COUNT(DISTINCT document_id) AS n FROM scoped`)
-          .get(topicId) as { n: number | bigint }
+          .get(...params) as { n: number | bigint }
       ).n,
     );
     const documents = (
       this.router.db
         .prepare(
           `${scope}, ${SHARED_PLACEMENT_RANK} SELECT ${this.documentColumns('d', 'p')}
-        FROM documents d JOIN ranked p ON p.document_id = d.id AND p.placement_rank = 1
+        FROM ranked p CROSS JOIN documents d ON d.id = p.document_id
+        WHERE p.placement_rank = 1
         ORDER BY (p.ordinal IS NULL), p.ordinal, d.slug, d.id LIMIT ? OFFSET ?`,
         )
-        .all(topicId, limit, offset) as Array<Record<string, unknown>>
+        .all(...params, limit, offset) as Array<Record<string, unknown>>
     ).map((row) => this.documentMeta(row));
     return { documents, total };
   }
@@ -1095,7 +1312,12 @@ export class CatalogHandle {
   private documentMeta(row: Record<string, unknown>): CatalogDocumentMeta {
     const document = rowToDocumentMeta(row);
     const locations = this.spatial.locations(document.id);
-    return locations.length ? { ...document, locations } : document;
+    const fields = this.fields.length > 0 ? this.fieldIndex.valuesOf(Number(row.n)) : undefined;
+    return {
+      ...document,
+      ...(locations.length > 0 ? { locations } : {}),
+      ...(fields ? { fields } : {}),
+    };
   }
 
   documentLocations(documentId: string): KnowledgeLocation[] {
@@ -1113,14 +1335,15 @@ export class CatalogHandle {
 
   nearbyDocuments(
     radius: KnowledgeRadius,
-    opts: { offset?: number; limit?: number } = {},
+    opts: { offset?: number; limit?: number; filter?: KnowledgeFieldFilter } = {},
   ): {
     documents: Array<CatalogDocumentMeta & SpatialMatch>;
     total: number;
   } {
     const offset = Math.max(0, Math.trunc(opts.offset ?? 0));
     const limit = Math.max(1, Math.min(500, Math.trunc(opts.limit ?? 50)));
-    const ordered = [...this.spatialMatches(radius)].sort(
+    const scope = this.selectDocuments({ spatial: radius, filter: opts.filter });
+    const ordered = [...(scope?.places ?? [])].sort(
       (a, b) =>
         a[1].distanceMeters - b[1].distanceMeters || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
     );
@@ -1146,14 +1369,28 @@ export class CatalogHandle {
    */
   placesIn(
     area: KnowledgeRadius | readonly KnowledgeBounds[],
-    opts: { order?: 'prominence' | 'distance'; limit?: number } = {},
+    opts: {
+      order?: 'prominence' | 'distance';
+      limit?: number;
+      filter?: KnowledgeFieldFilter;
+    } = {},
   ): { documents: CatalogPlace[]; total: number } {
     const limit = Math.max(1, Math.min(500, Math.trunc(opts.limit ?? 50)));
-    const found: Array<Pick<CatalogPlace, 'id' | 'matchedLocation' | 'distanceMeters'>> =
+    let found: Array<Pick<CatalogPlace, 'id' | 'matchedLocation' | 'distanceMeters'>> =
       'radiusMeters' in area
         ? [...this.spatial.matches(area)].map(([id, match]) => ({ id, ...match }))
         : [...this.spatial.within(area)].map(([id, matchedLocation]) => ({ id, matchedLocation }));
+    if (found.length > 0 && opts.filter?.length) {
+      const selected = this.fieldIndex.select(opts.filter);
+      const numbers =
+        selected.size > 0
+          ? this.fieldIndex.numbersOf(found.map((place) => place.id))
+          : new Map<string, number>();
+      found = found.filter((place) => selected.has(numbers.get(place.id) ?? 0));
+    }
     if (!found.length) return { documents: [], total: 0 };
+    const ids = found.map((place) => place.id);
+    const said = this.fieldIndex.valuesFor(ids, Object.values(GEZK_FIELDS));
     const aliases = this.aliasCounts();
     const stated =
       this.schemaVersion >= 3 ? "json_extract(meta_json, '$.place') AS place" : 'NULL AS place';
@@ -1163,7 +1400,7 @@ export class CatalogHandle {
           `SELECT id, length(body_blob) AS bytes, body_codec AS codec, ${stated} FROM documents
            WHERE id IN (SELECT value FROM json_each(?))`,
         )
-        .all(JSON.stringify(found.map((place) => place.id)))
+        .all(JSON.stringify(ids))
         .map((row) => {
           const id = String(row.id);
           const estimated = estimateProminence({
@@ -1171,7 +1408,8 @@ export class CatalogHandle {
             bodyCodec: String(row.codec),
             aliases: aliases.get(id) ?? 0,
           });
-          return [id, { prominence: estimated, ...placeFacts(parseJsonObject(row.place)) }];
+          const stated = placeFacts(parseJsonObject(row.place), said.get(id));
+          return [id, { prominence: estimated, ...stated }];
         }),
     );
     const ranked = found.map((place) => ({ ...place, prominence: 0, ...facts.get(place.id) }));
@@ -1206,13 +1444,15 @@ export class CatalogHandle {
     return this.aliasCountsCache;
   }
 
-  shardsForDocuments(ids: ReadonlySet<string>): number[] {
-    if (!ids.size) return [];
+  /** The shards that hold any of the documents, in order. */
+  shardsForDocuments(eligible: EligibleDocuments): number[] {
+    if (!eligible.size) return [];
+    if (eligible instanceof DocumentSelection) return this.layout().shardsOf(eligible);
     return this.router.db
       .prepare(
         'SELECT DISTINCT shard_id FROM documents WHERE id IN (SELECT value FROM json_each(?)) ORDER BY shard_id',
       )
-      .all(JSON.stringify([...ids]))
+      .all(JSON.stringify([...eligible]))
       .map((row) => Number(row.shard_id));
   }
 
@@ -1225,15 +1465,13 @@ export class CatalogHandle {
   searchDocumentsFts(
     query: string,
     limit = 10,
-    allowedDocumentIds?: ReadonlySet<string>,
+    eligible?: EligibleDocuments,
   ): Array<{ documentId: string; rank: number }> {
     try {
-      return documentFtsTopIds(this.router.db, query, limit, allowedDocumentIds).map(
-        (documentId, i) => ({
-          documentId,
-          rank: i,
-        }),
-      );
+      return documentFtsTopIds(this.router.db, query, limit, eligible).map((documentId, i) => ({
+        documentId,
+        rank: i,
+      }));
     } catch {
       return [];
     }
@@ -1347,7 +1585,8 @@ export class CatalogHandle {
     opts: {
       shardBudget?: number;
       finalK?: number;
-      allowedDocumentIds?: ReadonlySet<string>;
+      /** Only these (`selectDocuments`), in every shard that holds any. */
+      allowedDocumentIds?: EligibleDocuments;
       /** The raw query text: adds the shard of the page it names (`routeShards`). */
       query?: string;
     } = {},
@@ -1371,7 +1610,7 @@ export class CatalogHandle {
     queryVector: Float32Array,
     shardIds: number[],
     finalK: number,
-    allowedDocumentIds?: ReadonlySet<string>,
+    eligible?: EligibleDocuments,
   ): CatalogChunkHit[] {
     this.assertQueryWidth(queryVector);
     // Centered bits need a centered query; the int8 rerank below always
@@ -1383,25 +1622,14 @@ export class CatalogHandle {
       const shard = this.shards.find((s) => s.id === shardId);
       if (!shard) continue;
       const db = this.shardDb(shard);
-      const eligible = allowedDocumentIds
-        ? new Set(
-            db
-              .prepare(
-                'SELECT id FROM chunks WHERE document_id IN (SELECT value FROM json_each(?))',
-              )
-              .all(JSON.stringify([...allowedDocumentIds]))
-              .map((row) => Number(row.id)),
-          )
-        : undefined;
       const media = this.shardMedia(shard);
-      const k = rerankK(finalK, eligible?.size ?? shard.chunkCount - media.ids.length);
-      const excluded = media.ids.length > 0 ? media.idSet : undefined;
+      const rows = this.eligibleTextChunks(shard, media, eligible);
       const candidates = asymmetricTopK(
         this.shardBits(shard),
         scanQuery,
-        k,
-        eligible,
-        excluded,
+        rerankK(finalK, rows.size),
+        rows.eligible,
+        rows.excluded,
       ).map((hit) => ({
         chunk_id: hit.chunkId,
       }));
@@ -1428,12 +1656,42 @@ export class CatalogHandle {
     return hits;
   }
 
+  /** What the text scan of one shard may return, and how many rows that leaves. */
+  private eligibleTextChunks(
+    shard: ShardInfo,
+    media: ShardMediaIndex,
+    documents: EligibleDocuments | undefined,
+  ): {
+    size: number;
+    eligible?: ReadonlySet<number> | Uint8Array;
+    excluded?: ReadonlySet<number>;
+  } {
+    if (documents instanceof DocumentSelection) {
+      const { bytes, size } = this.layout().mask(shard.id, documents);
+      let left = size;
+      for (const id of media.ids) {
+        left -= bytes[id - 1] as number;
+        bytes[id - 1] = 0;
+      }
+      return { size: left, eligible: bytes };
+    }
+    const excluded = media.ids.length > 0 ? { excluded: media.idSet } : {};
+    if (!documents) return { size: shard.chunkCount - media.ids.length, ...excluded };
+    const eligible = new Set(
+      this.shardDb(shard)
+        .prepare('SELECT id FROM chunks WHERE document_id IN (SELECT value FROM json_each(?))')
+        .all(JSON.stringify([...documents]))
+        .map((row) => Number(row.id)),
+    );
+    return { size: eligible.size, eligible, ...excluded };
+  }
+
   /** Chunk-body FTS over the routed shards (explicit search only). */
   searchChunksFts(
     query: string,
     shardIds: number[],
     limitPerShard = 12,
-    allowedDocumentIds?: ReadonlySet<string>,
+    eligible?: EligibleDocuments,
   ): CatalogChunkHit[] {
     const hits: CatalogChunkHit[] = [];
     for (const shardId of shardIds) {
@@ -1445,6 +1703,13 @@ export class CatalogHandle {
           this.chunkFtsRows(shard, db, phrase),
         );
         if (!match) return hits;
+        if (eligible instanceof DocumentSelection) {
+          const mask = this.layout().mask(shard.id, eligible);
+          for (const row of this.maskedChunksFts(db, match, limitPerShard, mask)) {
+            hits.push({ ...this.hitFromRow(row, shardId), source: 'fts' });
+          }
+          continue;
+        }
         const rows = db
           .prepare(
             `SELECT ${this.chunkColumns()
@@ -1452,11 +1717,11 @@ export class CatalogHandle {
               .map((column) => `c.${column}`)
               .join(', ')}
              FROM fts_chunks f JOIN chunks c ON c.id = f.rowid
-             WHERE fts_chunks MATCH ? ${allowedDocumentIds ? 'AND c.document_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY f.rank LIMIT ?`,
+             WHERE fts_chunks MATCH ? ${eligible ? 'AND c.document_id IN (SELECT value FROM json_each(?))' : ''} ORDER BY f.rank LIMIT ?`,
           )
           .all(
-            ...(allowedDocumentIds
-              ? [match, JSON.stringify([...allowedDocumentIds]), limitPerShard]
+            ...(eligible
+              ? [match, JSON.stringify([...eligible]), limitPerShard]
               : [match, limitPerShard]),
           ) as Array<Record<string, unknown>>;
         for (const row of rows) {
@@ -1467,6 +1732,32 @@ export class CatalogHandle {
       }
     }
     return hits;
+  }
+
+  /** The best chunks a mask lets through. Ranks by row number, then reads the text. */
+  private maskedChunksFts(
+    db: DatabaseSync,
+    match: string,
+    limit: number,
+    mask: RowMask,
+  ): Array<Record<string, unknown>> {
+    const ranked = rankedWithin(
+      mask,
+      limit,
+      (condition, params, reach) =>
+        db
+          .prepare(
+            `SELECT rowid FROM fts_chunks WHERE fts_chunks MATCH ? ${condition}
+             ORDER BY rank LIMIT ?`,
+          )
+          .all(match, ...params, reach),
+      (row) => Number(row.rowid),
+    );
+    const read = db.prepare(`SELECT ${this.chunkColumns()} FROM chunks WHERE id = ?`);
+    return ranked.flatMap((row) => {
+      const chunk = read.get(row.rowid as number | bigint) as Record<string, unknown> | undefined;
+      return chunk ? [chunk] : [];
+    });
   }
 
   /** Rows of one shard's `fts_chunks` an FTS5 phrase matches — what `selectiveFtsQuery` prunes on. */

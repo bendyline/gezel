@@ -34,7 +34,10 @@ function seededTrial(f: MobileCanonicalFixture): MobileTrial {
         title: 'Canonical brief',
         createdAt: '2026-09-20T00:00:00Z',
         lastActivityAt: '2026-09-20T00:00:01Z',
-        messages: [{ id: 'user', role: 'user', at: '2026-09-20T00:00:00Z', content: f.prompts[0] }],
+        messages: [
+          { id: 'user', role: 'user', at: '2026-09-20T00:00:00Z', content: f.prompts[0] },
+          { id: 'reply', role: 'assistant', at: '2026-09-20T00:00:01Z', content: 'Done.' },
+        ],
       },
     ] as MobileTrial['sessions'],
   };

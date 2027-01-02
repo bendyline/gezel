@@ -8,7 +8,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { CatalogDocument, KnowledgeEmbeddingProfile } from '@bendyline/gezk';
+import type {
+  CatalogDocument,
+  KnowledgeEmbeddingProfile,
+  KnowledgeField,
+  KnowledgeFieldValues,
+} from '@bendyline/gezk';
 import type { KnowledgeChunkingProfile } from '@bendyline/gezk';
 import type { CompileAsset, CompileTopic } from '../compiler/compile.js';
 
@@ -50,6 +55,48 @@ export function fixtureOrdinal(i: number): number | undefined {
 }
 export function fixtureMeta(i: number): Record<string, unknown> | undefined {
   return i % 7 === 0 ? { tags: ['fixture', i % 2 ? 'odd' : 'even'], generatedIndex: i } : undefined;
+}
+
+/** One field of every type, and the specification's own (0.9). */
+export const FIXTURE_FIELDS: KnowledgeField[] = [
+  {
+    id: 'manuals.product',
+    type: 'keyword',
+    name: 'Product',
+    description: 'Every product the manual covers.',
+    many: true,
+    values: [
+      { id: 'k1', name: 'K1 kiln' },
+      { id: 'k2', name: 'K2 kiln' },
+    ],
+  },
+  { id: 'manuals.published', type: 'date', name: 'Published' },
+  { id: 'manuals.pages', type: 'number', name: 'Length in pages' },
+  { id: 'manuals.illustrated', type: 'boolean', name: 'Illustrated' },
+  { id: 'gezk.kind', type: 'keyword', name: 'Kind of place' },
+  { id: 'gezk.prominence', type: 'number', name: 'Prominence' },
+  { id: 'gezk.advisories', type: 'keyword', many: true, name: 'Advisories' },
+];
+
+/** What fixture document `i` says: values, "none" (`[]`) and nothing at all, in every mix. */
+export function fixtureFields(i: number): KnowledgeFieldValues {
+  const products = ['k1', 'k2', 'k3'].filter((_, bit) => (i >> bit) & 1);
+  const year = String(2000 + (i % 25));
+  const month = String(1 + (i % 12)).padStart(2, '0');
+  const dates = [
+    year,
+    `${year}-${month}`,
+    `${year}-${month}-${String(1 + (i % 28)).padStart(2, '0')}`,
+  ];
+  return {
+    ...(i % 9 === 8 ? {} : { 'manuals.product': products }),
+    ...(i % 4 === 3 ? {} : { 'manuals.published': dates[i % 3] as string }),
+    ...(i % 5 === 4 ? {} : { 'manuals.pages': i % 10 === 0 ? i / 4 : i }),
+    ...(i % 6 === 5 ? {} : { 'manuals.illustrated': i % 2 === 0 }),
+    ...(i % 8 === 0 ? { 'gezk.kind': ['museum', 'park', 'none'][(i / 8) % 3] as string } : {}),
+    ...(i % 8 === 0 ? { 'gezk.prominence': (i % 100) / 100 } : {}),
+    ...(i % 16 === 0 ? { 'gezk.advisories': i % 32 === 0 ? [] : ['tragedy'] } : {}),
+  };
 }
 
 export function generateFixtureCorpus(count = 1000, seed = 42): CatalogDocument[] {

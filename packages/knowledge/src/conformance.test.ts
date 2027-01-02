@@ -16,9 +16,14 @@ import {
   type GezkFormatVersion,
   type KnowledgeCatalogManifest,
   type KnowledgeEmbeddingProfile,
+  type KnowledgeField,
+  type KnowledgeFieldFilter,
+  type KnowledgeFieldValues,
   canonicalizeJson,
   formatAtLeast,
   formatKnowledgeUri,
+  knowledgeDatePeriod,
+  matchesFieldFilter,
   parseKnowledgeUri,
   profileUnitVector,
   quantizeBinary,
@@ -65,6 +70,12 @@ interface Vectors {
   }>;
   centeredBits: Array<{ input: number[]; center: number[]; bits: number[]; int8: number[] }>;
   signature: { publicKeyPem: string; keyId: string; tamperedField: string };
+  datePeriods: Array<{ date: string; expected: { first: string; last: string } | null }>;
+  filterRules: Array<{
+    values: KnowledgeFieldValues;
+    filter: KnowledgeFieldFilter;
+    expected: boolean;
+  }>;
   fixture: {
     path: string;
     sha256: string;
@@ -101,6 +112,11 @@ interface Vectors {
       startMs?: number;
       endMs?: number;
     };
+    /** 0.9: the declared fields, and what the catalog answers about them. */
+    fields: KnowledgeField[];
+    fieldSamples: Array<{ documentId: string; fields: KnowledgeFieldValues }>;
+    fieldFilters: Array<{ filter: KnowledgeFieldFilter; expectedDocumentIds: string[] }>;
+    fieldCounts: { field: string; expected: ReturnType<CatalogHandle['fieldCounts']> };
   };
   legacy: Array<
     { formatVersion: string } & Pick<
@@ -218,6 +234,18 @@ describe('conformance vectors', () => {
   });
 });
 
+describe('conformance of fields', () => {
+  it('reads dates and decides filters identically', () => {
+    for (const c of vectors.datePeriods) expect(knowledgeDatePeriod(c.date)).toEqual(c.expected);
+    for (const c of vectors.filterRules) {
+      expect(
+        matchesFieldFilter(vectors.fixture.fields, c.values, c.filter),
+        JSON.stringify(c),
+      ).toBe(c.expected);
+    }
+  });
+});
+
 describe('conformance fixture', () => {
   let manifest: KnowledgeCatalogManifest;
   let extracted: string;
@@ -304,6 +332,26 @@ describe('conformance fixture', () => {
       expect(handle.getDocument(vectors.fixture.assetDocument.documentId)?.markdown).toContain(
         `](${vectors.fixture.assetDocument.path})`,
       );
+    } finally {
+      handle.close();
+    }
+  });
+
+  it('answers the recorded filters and counts', () => {
+    expect(manifest.fields).toEqual(vectors.fixture.fields);
+    const handle = CatalogHandle.open(extracted);
+    try {
+      for (const sample of vectors.fixture.fieldSamples) {
+        expect(handle.getDocument(sample.documentId)?.fields).toEqual(sample.fields);
+      }
+      for (const { filter, expectedDocumentIds } of vectors.fixture.fieldFilters) {
+        const page = handle.documentsPage({ filter, limit: 200 });
+        expect(page.documents.map((doc) => doc.id).sort(), JSON.stringify(filter)).toEqual(
+          expectedDocumentIds,
+        );
+      }
+      const { field, expected } = vectors.fixture.fieldCounts;
+      expect(handle.fieldCounts({ field })).toEqual(expected);
     } finally {
       handle.close();
     }

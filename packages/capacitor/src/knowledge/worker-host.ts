@@ -75,6 +75,8 @@ export function createWorkerCatalogHost(
         'prewarm',
         'validate',
         'topics',
+        'fields',
+        'fieldCounts',
         'documentsPage',
         'documentInitials',
         'documentPosition',

@@ -539,4 +539,173 @@ describe('knowledge 0.6 browse surface', () => {
         .status,
     ).toBe(404);
   }, 90_000);
+
+  it('filters by typed fields on every surface, and names the catalogs it could not ask', async () => {
+    const path = join(dir, 'manuals.gezk');
+    await buildTestCatalog({
+      outputPath: path,
+      workDir: join(dir, 'work-manuals'),
+      id: 'manuals',
+      fields: [
+        { id: 'manuals.product', type: 'keyword', many: true, name: 'Product' },
+        { id: 'manuals.published', type: 'date', name: 'Published' },
+      ],
+      manuals: [
+        ['k2', '2019-04'],
+        ['k3', '2021'],
+      ].map(([product, published], i) => ({
+        id: `manual-${product}`,
+        title: `Kiln manual ${product}`,
+        kilometresNorth: i,
+        fields: {
+          'manuals.product': [product as string],
+          'manuals.published': published as string,
+        },
+      })),
+    });
+    const { jobId } = await client.installKnowledgeCatalog({ source: { kind: 'file', path } });
+    expect((await waitForJob(jobId)).error).toBeUndefined();
+
+    const filter = [
+      { field: 'manuals.product', in: ['k2', 'k3'] },
+      { field: 'manuals.published', from: '2020' },
+    ];
+    const both = ['manuals.product', 'manuals.published'];
+    const catalogs = ['manuals', 'test-notes'];
+    const spatial = { latitude: 47.6062, longitude: -122.3321, radiusMeters: 50_000 };
+    const notSearched = [{ publisherId: 'gezel-tests', catalogId: 'test-notes', fields: both }];
+
+    const found = await client.searchKnowledge({ query: 'kiln manual', filter, catalogs });
+    expect([...new Set(found.results.map((hit) => hit.documentId))]).toEqual(['manual-k3']);
+    expect(found.notSearched).toEqual(notSearched);
+    expect(await client.searchKnowledge({ query: 'kiln', catalogs })).not.toHaveProperty(
+      'notSearched',
+    );
+    expect(await client.nearbyKnowledge({ spatial, filter, catalogs })).toMatchObject({
+      total: 1,
+      documents: [{ id: 'manual-k3', fields: { 'manuals.published': '2021' } }],
+      notSearched,
+    });
+
+    const tool = { query: 'kiln manual', sources: ['knowledge' as const], filter, catalogs };
+    const scoped = await client.toolSearch('default', tool);
+    expect(scoped.results[0]?.documentId).toBe('manual-k3');
+    expect(scoped.notSearched).toEqual(notSearched);
+    await expect(client.toolSearch('default', { query: 'kiln', filter })).rejects.toThrow('422');
+
+    const page = await client.knowledgeCatalogDocuments('manuals', { filter });
+    expect(page).toMatchObject({ total: 1, documents: [{ id: 'manual-k3' }], notSearched: [] });
+    expect(await client.knowledgeCatalogDocuments('test-notes', { filter })).toMatchObject({
+      total: 0,
+      notSearched,
+    });
+    const near = { spatial: { ...spatial, radiusMeters: 10 } };
+    expect((await client.knowledgeCatalogDocuments('manuals', near)).total).toBe(1);
+    expect((await client.knowledgeCatalogDocumentInitials('manuals', { filter })).initials).toEqual(
+      [{ initial: 'm', offset: 0, count: 1 }],
+    );
+    const { topics } = await client.knowledgeCatalogTopics('manuals', { filter });
+    expect(topics.map((topic) => topic.documentCount)).toEqual([0, 1]);
+
+    const { fields } = await client.knowledgeFields({ catalogs });
+    expect(fields.map((field) => field.id)).toEqual(both);
+    expect(await client.toolKnowledgeFields('default', { catalogs: ['manuals'] })).toEqual({
+      fields,
+    });
+    const counted = await client.countKnowledge({ field: 'manuals.product', catalogs });
+    expect(counted.values).toEqual([
+      { value: 'k2', documents: 1 },
+      { value: 'k3', documents: 1 },
+    ]);
+    expect(
+      await client.toolKnowledgeCounts('default', { field: 'manuals.product', filter, catalogs }),
+    ).toMatchObject({ documents: 1, values: [{ value: 'k3', documents: 1 }], notSearched });
+
+    const baseUrl = `${svc.cert ? 'https' : 'http'}://127.0.0.1:${svc.port}`;
+    const httpFetch = svc.cert ? createTrustingFetch({ cert: svc.cert.certPem }) : fetch;
+    const headers = {
+      authorization: `Bearer ${svc.context.token}`,
+      'content-type': 'application/json',
+    };
+    const malformed = await httpFetch(
+      `${baseUrl}/api/knowledge/catalogs/manuals/documents?filter=product%3Dk2`,
+      { headers },
+    );
+    expect(malformed.status).toBe(422);
+
+    // The same for connected apps, which know a catalog by its id alone.
+    const app = async (route: string, body: object) => {
+      const response = await httpFetch(`${baseUrl}/v1/knowledge/${route}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as Record<string, unknown>;
+    };
+    const left = [{ catalogId: 'test-notes', fields: both }];
+    const listed = await app('articles', {
+      query: 'kiln manual',
+      maxResults: 5,
+      filter,
+      catalogs,
+      fields: true,
+    });
+    expect(listed).toMatchObject({
+      articles: [{ title: 'Kiln manual k3', fields: { 'manuals.product': ['k3'] } }],
+      notSearched: left,
+    });
+    const [article] = listed.articles as Array<{ uri: string }>;
+    expect(
+      await app('article', { uri: article?.uri, maxCharacters: 50, fields: true }),
+    ).toMatchObject({ fields: { 'manuals.published': '2021' } });
+    expect(await app('article', { uri: article?.uri, maxCharacters: 50 })).not.toHaveProperty(
+      'fields',
+    );
+    const retrieved = await app('retrieve', {
+      query: 'kiln manual',
+      rerank: 'auto',
+      maxResults: 5,
+      maxCharacters: 5000,
+      filter,
+      catalogs,
+    });
+    expect(retrieved.notSearched).toEqual(left);
+    expect(await app('places', { spatial, limit: 5, filter, catalogs })).toMatchObject({
+      places: [{ title: 'Kiln manual k3' }],
+      notSearched: left,
+    });
+    expect(await app('fields', { catalogs })).toEqual({
+      fields: [
+        {
+          id: 'manuals.product',
+          type: 'keyword',
+          name: 'Product',
+          many: true,
+          catalogs: ['manuals'],
+        },
+        {
+          id: 'manuals.published',
+          type: 'date',
+          name: 'Published',
+          many: false,
+          catalogs: ['manuals'],
+        },
+      ],
+    });
+    expect(
+      await app('counts', { field: 'manuals.published', period: 'year', catalogs, limit: 10 }),
+    ).toEqual({
+      type: 'date',
+      documents: 4,
+      answered: 2,
+      none: 0,
+      values: [
+        { value: '2019', documents: 1 },
+        { value: '2021', documents: 1 },
+      ],
+      more: false,
+      notSearched: [{ catalogId: 'test-notes', fields: ['manuals.published'] }],
+    });
+  }, 90_000);
 });

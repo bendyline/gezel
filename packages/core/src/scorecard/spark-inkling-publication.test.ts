@@ -38,7 +38,7 @@ describe('published DGX Spark Inkling 2 Mini vs Qwen 3.8 round', () => {
 
   it('stays listed for both models on this machine after a newer round', () => {
     const qwen = measuredResultFor(SCORECARD, 'qwen3.8-27b-q4', spark);
-    expect(qwen?.run.id).toBe('2026-12-04-spark-native-0-1-66');
+    expect(qwen?.run.id).toBe('2026-12-23-spark-native-0-1-69');
     expect(qwen?.result.label).toContain('DFlash2');
     for (const modelId of ['qwen3.8-27b-q4', 'inkling2-mini-26b-nvfp4']) {
       const rows = measuredRowsFor(SCORECARD, modelId);
