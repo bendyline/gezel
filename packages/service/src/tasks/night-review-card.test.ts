@@ -20,6 +20,7 @@ const night = vi.hoisted(() => ({
   reports: [] as unknown[],
   diffpacks: [] as unknown[],
   oversight: null as unknown,
+  tally: null as unknown,
 }));
 
 vi.mock('./night-review.js', () => ({
@@ -35,7 +36,7 @@ vi.mock('./night-review.js', () => ({
     `projects/${r.projectId}/artifacts/${r.path}`,
 }));
 vi.mock('./night-tally.js', () => ({
-  buildNightShiftTally: async () => null,
+  buildNightShiftTally: async () => night.tally,
   nightShiftTallyPeriod: () => ({}),
 }));
 vi.mock('../digest/weekly-recap.js', () => ({ writeWeeklyRecap: async () => null }));
@@ -70,6 +71,7 @@ interface Scenario {
   config?: Partial<GezelConfig>;
   reason?: NightShiftQuietReason;
   ran?: boolean;
+  keyPermissionHeld?: boolean;
   activeTasks?: unknown[];
   projects?: unknown[];
   packs?: unknown[];
@@ -110,6 +112,7 @@ function deps(scenario: Scenario = {}): NightShiftReviewCardDeps {
         windowKey: WINDOW_KEY,
         ran,
         ...(ran ? {} : { reason: scenario.reason ?? 'asleep' }),
+        ...(scenario.keyPermissionHeld ? { keyPermissionHeld: true } : {}),
       }),
     },
     hasNightSweepProject: async () => scenario.sweep ?? false,
@@ -134,14 +137,19 @@ function earlierCard(
   };
 }
 
-function recordedNight(windowKey: string, at: string, ran = false): HistoryEvent {
+function recordedNight(
+  windowKey: string,
+  at: string,
+  ran = false,
+  more: Record<string, unknown> = {},
+): HistoryEvent {
   return {
     id: `night-${windowKey}`,
     at,
     kind: 'night-shift.window-settled',
     projectId: 'default',
     summary: `Night shift ${windowKey}`,
-    details: { windowKey, ran },
+    details: { windowKey, ran, ...more },
   };
 }
 
@@ -153,6 +161,7 @@ beforeEach(() => {
   night.reports = [];
   night.diffpacks = [];
   night.oversight = null;
+  night.tally = null;
   questions = [];
   written = [];
   published = [];
@@ -345,6 +354,41 @@ describe('a night that produced nothing', () => {
     expect(newCards()).toHaveLength(1);
   });
 
+  // Indexing on this computer turns the shift on, so such a night has run and
+  // the work the person was waiting for has not.
+  it('tells once that work waits for an OK, though the shift ran around it', async () => {
+    const held = { ran: true, keyPermissionHeld: true };
+    await postNightShiftReviewCard(deps(held), WINDOW_KEY);
+    expect(newCards()).toHaveLength(1);
+    expect(newCards()[0]!.prompt).toBe(
+      "Last night's work waited for your OK to spend on an OpenAI or Anthropic API key.",
+    );
+    expect(settledRecords()[0]!.details).toMatchObject(held);
+
+    // Told on the 11th; the nights since ran with it still waiting, and one of
+    // them left a card of its own.
+    const told = [
+      earlierCard('2026-10-11', { quiet: { reason: 'api-key-held' } }, true),
+      earlierCard('2026-10-12', { tasksCompleted: 1 }, true),
+    ];
+    questions = told;
+    written = [];
+    events = [
+      recordedNight('2026-10-11', daysBefore(2), true, { keyPermissionHeld: true }),
+      recordedNight('2026-10-12', daysBefore(1), true, { keyPermissionHeld: true }),
+    ];
+    await postNightShiftReviewCard(deps(held), WINDOW_KEY);
+    expect(written).toEqual([]);
+
+    // A night with nothing waiting: allowed since, and now switched off again.
+    events = [
+      recordedNight('2026-10-11', daysBefore(2), true, { keyPermissionHeld: true }),
+      recordedNight('2026-10-12', daysBefore(1), true),
+    ];
+    await postNightShiftReviewCard(deps(held), WINDOW_KEY);
+    expect(newCards()).toHaveLength(1);
+  });
+
   it('tells about a different reason than the last one', async () => {
     questions = [earlierCard('2026-10-12', { quiet: { reason: 'on-battery' } })];
     await postNightShiftReviewCard(deps({ reason: 'quota-held' }), WINDOW_KEY);
@@ -366,6 +410,42 @@ describe('the first days', () => {
     );
     expect(written).toEqual([]);
     expect(settledRecords()).toHaveLength(1);
+  });
+
+  it('says nothing of a night that only reviewed and indexed, though it is recorded', async () => {
+    const projects = [
+      { id: 'default', name: 'Default' },
+      { id: 'shop', name: 'Shop', status: 'active' },
+    ];
+    const report = (projectId: string, path: string, title: string) => ({
+      projectId,
+      projectName: projectId,
+      path,
+      title,
+      actionCounts: { total: 0, suggested: 0, fired: 0, applied: 0, dismissed: 0 },
+    });
+    night.oversight = { ...OVERSIGHT };
+    night.reports = [report('default', 'night-shift-report.md', 'Night shift report')];
+    night.tally = { filesIndexed: 40, filesReviewed: 3, mediaDescribed: 0 };
+    const young = { firstUseAt: daysBefore(2) };
+    await postNightShiftReviewCard(deps({ ran: true, config: young, projects }), WINDOW_KEY);
+    expect(written).toEqual([]);
+    expect(settledRecords()[0]!.details).toMatchObject({ reports: 1 });
+
+    events = [];
+    await postNightShiftReviewCard(
+      deps({ ran: true, config: { firstUseAt: daysBefore(4) }, projects }),
+      WINDOW_KEY,
+    );
+    expect(newCards()).toHaveLength(1);
+
+    // A report about the person's own folder is theirs on the first morning too.
+    questions = [];
+    written = [];
+    events = [];
+    night.reports = [...night.reports, report('shop', 'reports/photos-2026-10-13.md', 'Photos')];
+    await postNightShiftReviewCard(deps({ ran: true, config: young, projects }), WINDOW_KEY);
+    expect(newCards()).toHaveLength(1);
   });
 
   it('reports a quiet night once a new install is a few days old', async () => {

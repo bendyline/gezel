@@ -421,6 +421,46 @@ describe('app knowledge boundary', () => {
     ])
       expect((await f.request('places', wrong)).status).toBe(400);
   });
+  it('names a catalog that failed its checks in a filtered answer', async () => {
+    const failed = (source: string, catalogId: string) => ({
+      ref: { catalogId, version: '1' },
+      enabled: false,
+      mounted: false,
+      disabledReason: 'verification failed: file:index/router.db',
+      source,
+      updateAvailable: false,
+    });
+    const turnedOff = { ...failed('gilde', 'history'), disabledReason: undefined };
+    const { ctx, request, search } = fixture([
+      catalog,
+      failed('gilde', 'maps'),
+      failed('bundled', 'handboek'),
+      turnedOff,
+    ]);
+    const notSearched = vi.fn(async () => [{ publisherId: 'pub', catalogId: 'maps', fields: [] }]);
+    Object.assign(ctx.knowledge!, { notSearched, getDocument: async () => null });
+    const filter = [{ field: 'places.kind', in: ['hotel'] }];
+    const asked = async (body: object) => {
+      const response = await request('articles', {
+        query: 'hotel',
+        maxResults: 3,
+        filter,
+        ...body,
+      });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { notSearched: unknown }).notSearched;
+    };
+    search.mockResolvedValue([]);
+    expect(await asked({})).toEqual([{ catalogId: 'maps', fields: [] }]);
+    expect(notSearched).toHaveBeenLastCalledWith(filter, { catalogs: ['science', 'maps'] });
+    expect(search).toHaveBeenLastCalledWith(
+      'hotel',
+      expect.objectContaining({ catalogs: ['science'] }),
+    );
+    await asked({ catalogs: ['science'] });
+    expect(notSearched).toHaveBeenLastCalledWith(filter, { catalogs: ['science'] });
+  });
+
   it('passes on an install that leaves the search model out', async () => {
     const f = fixture([]);
     const action = { action: 'install', catalogId: 'science' };

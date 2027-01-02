@@ -6,6 +6,7 @@ import {
   NightShiftQuotaGate,
   type QuotaReserveConfig,
   evaluateQuotaReserve,
+  openRouterModelsInUse,
   quotaReserveEnabled,
 } from './night-quota-gate.js';
 
@@ -280,14 +281,80 @@ describe('NightShiftQuotaGate', () => {
       const mixed = makeGate({ openRouterKey: {}, config: free, openRouterModels: ['a/paid'] });
       expect(await mixed.gate.holdFor('openrouter')).toMatchObject(NO_LIMIT);
     });
+
+    it('judges the one model a caller is about to run, when it says which', async () => {
+      const { gate } = makeGate({ openRouterKey: {}, openRouterModels: ['a/paid'] });
+      expect(await gate.holdFor('openrouter', { model: 'z-ai/glm-5.3:free' })).toBeNull();
+      expect(await gate.holdFor('openrouter', { model: 'a/paid' })).toMatchObject(NO_LIMIT);
+      // A limit that is nearly used up holds whatever the model costs.
+      const low = makeGate({ openRouterKey: { limit: 10, limitRemaining: 1 } });
+      expect(await low.gate.holdFor('openrouter', { model: 'a/paid' })).toMatchObject({
+        rule: 'overall',
+      });
+    });
+
+    it('counts a crew member on the default service, not only one pinned to it', () => {
+      const crew = [
+        { model: 'a/inherits' },
+        { provider: 'openrouter' as const, model: 'a/pinned' },
+        { provider: 'llama-cpp' as const, model: 'local' },
+        { provider: 'openrouter' as const },
+      ];
+      const inUse = (config: unknown) => openRouterModelsInUse(config as GezelConfig, crew);
+      expect(inUse({ provider: 'openrouter' })).toEqual(['a/inherits', 'a/pinned']);
+      expect(inUse({ provider: 'llama-cpp' })).toEqual(['a/pinned']);
+      const night = (enabled: boolean) => ({
+        provider: 'llama-cpp',
+        nightShift: { modelOverride: { enabled, provider: 'openrouter' } },
+      });
+      expect(inUse(night(true))).toEqual(['a/inherits', 'a/pinned']);
+      expect(inUse(night(false))).toEqual(['a/pinned']);
+    });
   });
 
   it('returns null for providers that do not report quota', async () => {
     const claude = vi.fn(async () => null);
     const { gate } = makeGate({ claude });
     expect(await gate.holdFor('llama-cpp')).toBeNull();
-    expect(await gate.holdFor('openai')).toBeNull();
+    expect(await gate.holdFor('openai-compatible')).toBeNull();
     expect(claude).not.toHaveBeenCalled();
+  });
+
+  describe.each(['openai', 'anthropic'] as const)('on an %s API key', (provider) => {
+    const WAITS = { provider, rule: 'needs-permission' };
+
+    it('waits until the person allows it, whatever the quota reserve says', async () => {
+      const reserveOff = { quotaReserve: { overall: { enabled: false } } };
+      for (const nightShift of [undefined, { allowApiKeys: false }, reserveOff]) {
+        const { gate } = makeGate({ config: { nightShift } as GezelConfig });
+        expect(await gate.holdFor(provider)).toMatchObject(WAITS);
+        expect(await gate.holdFor(provider, { model: 'any-model' })).toMatchObject(WAITS);
+        expect(await gate.permissionHoldFor(provider)).toMatchObject(WAITS);
+      }
+      const { gate } = makeGate({ config: { nightShift: { allowApiKeys: true } } as GezelConfig });
+      expect(await gate.holdFor(provider)).toBeNull();
+      expect(await gate.permissionHoldFor(provider)).toBeNull();
+    });
+
+    it('waits when the settings cannot be read', async () => {
+      const gate = new NightShiftQuotaGate({
+        store: { readConfig: () => Promise.reject(new Error('locked')) },
+        usage: new UsageTracker(),
+        home: '/tmp/gezel-test-home',
+      });
+      expect(await gate.holdFor(provider)).toMatchObject(WAITS);
+    });
+  });
+
+  it('asks no service when only permission is in question', async () => {
+    const claude = vi.fn(async () => null);
+    const codex = vi.fn(async () => []);
+    const { gate } = makeGate({ claude, codex, openRouterKey: {} });
+    for (const provider of ['anthropic-cli', 'codex-cli', 'openrouter', 'copilot'] as const) {
+      expect(await gate.permissionHoldFor(provider)).toBeNull();
+    }
+    expect(claude).not.toHaveBeenCalled();
+    expect(codex).not.toHaveBeenCalled();
   });
 
   it('invokes no probe when every rule is explicitly disabled', async () => {

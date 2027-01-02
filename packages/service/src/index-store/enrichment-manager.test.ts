@@ -1,10 +1,18 @@
-import { type GezelDetail, NIGHT_WORK_PROPERTY } from '@bendyline/gezel';
+import {
+  type GezelConfig,
+  type GezelDetail,
+  NIGHT_WORK_PROPERTY,
+  type OpenRouterKeyStatus,
+} from '@bendyline/gezel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatManager } from '../chat/manager.js';
+import { UsageTracker } from '../chat/usage.js';
 import type { Store } from '../fs/store.js';
 import { SystemIdleState } from '../system/idle-state.js';
+import { NightShiftQuotaGate } from '../tasks/night-quota-gate.js';
+import type { AiShadowProducers } from './ai-shadow.js';
 import type { ContentIndex } from './content-index.js';
-import { type EnrichDeps, buildEnrichDeps } from './enrich.js';
+import { type EnrichDeps, type NightSpendHold, buildEnrichDeps } from './enrich.js';
 import { IndexEnrichmentManager } from './enrichment-manager.js';
 
 /** No saved web pages: the synopsis pass finds nothing to do. */
@@ -1113,6 +1121,88 @@ describe('buildEnrichDeps enricher override', () => {
     });
     expect(oneShotCompletion).toHaveBeenCalledTimes(2);
   });
+
+  describe('when the Night Shift holds a service', () => {
+    const PINNED = { ...BOOK, provider: 'openrouter', model: 'a/paid' } as unknown as GezelDetail;
+    const holding = (...providers: string[]): NightSpendHold =>
+      vi.fn(async ({ providerName }) => (providers.includes(providerName) ? {} : null));
+
+    function fixture(defaultModel: Record<string, string> = { mlx: 'day-model' }) {
+      delete process.env.GEZEL_ENRICH_MODEL;
+      delete process.env.GEZEL_ENRICH_PROVIDER;
+      const oneShotCompletion = vi.fn().mockResolvedValue('a summary');
+      const store = {
+        readConfig: async () => ({
+          defaultModel,
+          nightShift: {
+            modelOverride: { enabled: true, provider: 'codex-cli', model: 'night-model' },
+          },
+        }),
+      } as unknown as Store;
+      return { chat: { oneShotCompletion } as unknown as ChatManager, store, oneShotCompletion };
+    }
+
+    it('falls back to the model indexing uses by day', async () => {
+      const { chat, store, oneShotCompletion } = fixture();
+      const nightSpendHold = holding('codex-cli');
+      const deps = await buildEnrichDeps(store, chat, { nightShift: true, nightSpendHold });
+      expect(nightSpendHold).toHaveBeenCalledWith({
+        providerName: 'codex-cli',
+        model: 'night-model',
+      });
+      expect(deps.held).toBeUndefined();
+      await deps.summarize('p');
+      expect(oneShotCompletion).toHaveBeenCalledWith(
+        'p',
+        expect.any(Number),
+        expect.objectContaining({ providerName: 'mlx', model: 'day-model' }),
+      );
+    });
+
+    it('waits, naming no model, when the day model is held too or there is none', async () => {
+      const { chat, store, oneShotCompletion } = fixture();
+      const pinned = await buildEnrichDeps(store, chat, {
+        nightShift: true,
+        nightSpendHold: holding('codex-cli', 'openrouter'),
+        boekwachter: PINNED,
+      });
+      const bare = fixture({});
+      const none = await buildEnrichDeps(bare.store, bare.chat, {
+        nightShift: true,
+        nightSpendHold: holding('codex-cli'),
+      });
+      for (const deps of [pinned, none]) {
+        expect(deps).toMatchObject({ held: true });
+        expect(deps.model).toBeUndefined();
+        expect(deps.review).toBeUndefined();
+        await deps.summarize('p');
+      }
+      expect(oneShotCompletion).not.toHaveBeenCalled();
+      expect(bare.oneShotCompletion).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing by day, when the person is the one spending', async () => {
+      const { chat, store } = fixture();
+      const nightSpendHold = holding('openrouter');
+      const deps = await buildEnrichDeps(store, chat, { nightSpendHold, boekwachter: PINNED });
+      expect(deps).toMatchObject({ model: 'a/paid', provenance: { provider: 'openrouter' } });
+      expect(deps.spendHeld).toBeUndefined();
+      expect(nightSpendHold).not.toHaveBeenCalled();
+    });
+
+    it('can be asked again while the pass runs', async () => {
+      const { chat, store } = fixture();
+      let held = false;
+      const deps = await buildEnrichDeps(store, chat, {
+        nightShift: true,
+        nightSpendHold: async () => (held ? {} : null),
+      });
+      expect(deps.model).toBe('night-model');
+      expect(await deps.spendHeld!()).toBe(false);
+      held = true;
+      expect(await deps.spendHeld!()).toBe(true);
+    });
+  });
 });
 
 /**
@@ -1128,6 +1218,8 @@ describe('night-shift stand-down', () => {
       projects?: Array<{ id: string }>;
       batchesPerProject?: number;
       night?: () => boolean;
+      nightSpendHold?: NightSpendHold;
+      config?: Record<string, unknown>;
     } = {},
   ) {
     const batches = opts.batchesPerProject ?? 1;
@@ -1156,6 +1248,7 @@ describe('night-shift stand-down', () => {
       readConfig: async () => ({
         defaultModel: { mlx: 'day-enricher' },
         nightShift: { modelOverride: { enabled: true, provider: 'mlx', model: 'night-enricher' } },
+        ...opts.config,
       }),
       listIndexRubrics: async () => ({}),
     } as unknown as Store;
@@ -1185,9 +1278,142 @@ describe('night-shift stand-down', () => {
       resolveBoekwachter: async () => BOOK,
       refreshStatic,
       isNightShiftActive: opts.night ?? (() => true),
+      ...(opts.nightSpendHold ? { nightSpendHold: opts.nightSpendHold } : {}),
+      shadowProducers: {} as AiShadowProducers,
     });
-    return { mgr, enrich, refreshStatic, seen };
+    return { mgr, enrich, refreshStatic, seen, contentIndex, oneShotCompletion };
   }
+
+  /** A paid night model, and by day either an engine here or nothing at all. */
+  const paidNight = (defaultModel: Record<string, string>) => ({
+    defaultModel,
+    nightShift: { modelOverride: { enabled: true, provider: 'openrouter', model: 'a/paid' } },
+  });
+
+  // Night tasks waited for a spending limit while the sweep that runs before
+  // them summarized and reviewed whole folders on the same key.
+  it('a held sweep describes media and embeds, but asks no model for anything', async () => {
+    const { mgr, enrich, contentIndex, oneShotCompletion } = makeSweepFixture({
+      projects: [{ id: 'a' }, { id: 'b' }],
+      config: paidNight({}),
+      nightSpendHold: async () => ({ rule: 'no-limit' }),
+    });
+    await mgr.catchUpAll();
+    await mgr.tick();
+    expect(contentIndex.embedOnly).toHaveBeenCalled();
+    expect(contentIndex.aiShadows).toHaveBeenCalled();
+    expect(enrich).not.toHaveBeenCalled();
+    expect(contentIndex.enrichAreas).not.toHaveBeenCalled();
+    expect(contentIndex.review).not.toHaveBeenCalled();
+    expect(oneShotCompletion).not.toHaveBeenCalled();
+  });
+
+  it('spends on an OpenRouter key only once the key has a limit', async () => {
+    const config = paidNight({});
+    let limit: number | null = null;
+    const key = () =>
+      ({ limit, limitRemaining: limit, freeTier: false }) as unknown as OpenRouterKeyStatus;
+    const gate = new NightShiftQuotaGate({
+      store: { readConfig: async () => config as unknown as GezelConfig },
+      usage: new UsageTracker(),
+      home: '/tmp/gezel-test-home',
+      openRouter: { keyStatus: async () => key(), quotaBuckets: async () => [] },
+    });
+    const { mgr, seen } = makeSweepFixture({
+      config,
+      nightSpendHold: ({ providerName, model }) => gate.holdFor(providerName, { model }),
+    });
+    await mgr.catchUpAll();
+    expect(seen).toEqual([]);
+    limit = 10;
+    await mgr.catchUpAll();
+    expect(seen.map((s) => s.model)).toEqual(['a/paid']);
+  });
+
+  it.each(['openai', 'anthropic'] as const)(
+    'spends on an %s key overnight only once the person allows it',
+    async (provider) => {
+      const nightShift: Record<string, unknown> = {
+        modelOverride: { enabled: true, provider, model: 'paid' },
+      };
+      const config = { defaultModel: {}, nightShift };
+      const gate = new NightShiftQuotaGate({
+        store: { readConfig: async () => config as unknown as GezelConfig },
+        usage: new UsageTracker(),
+        home: '/tmp/gezel-test-home',
+      });
+      const { mgr, seen } = makeSweepFixture({
+        config,
+        nightSpendHold: ({ providerName, model }) => gate.holdFor(providerName, { model }),
+      });
+      await mgr.catchUpAll();
+      expect(seen).toEqual([]);
+      nightShift.allowApiKeys = true;
+      await mgr.catchUpAll();
+      expect(seen.map((s) => s.model)).toEqual(['paid']);
+    },
+  );
+
+  it('a sweep that reaches the reserve partway goes on with the day model', async () => {
+    let held = false;
+    const { mgr, enrich, seen } = makeSweepFixture({
+      config: paidNight({ mlx: 'day-enricher' }),
+      nightSpendHold: async ({ providerName }) =>
+        held && providerName === 'openrouter' ? { rule: 'overall' } : null,
+    });
+    enrich.mockImplementation(async (id: string, deps: EnrichDeps) => {
+      seen.push({ projectId: id, model: deps.model });
+      held = true;
+      return seen.length >= 3
+        ? { files: 0, summarized: 0, embedded: 0 }
+        : { files: 1, summarized: 1, embedded: 1 };
+    });
+    await mgr.catchUpAll();
+    expect(seen.map((s) => s.model)).toEqual(['a/paid', 'day-enricher', 'day-enricher']);
+  });
+
+  it('a running batch is told to stop once its model is held, and the rest waits', async () => {
+    let held = false;
+    const { mgr, enrich, contentIndex } = makeSweepFixture({
+      config: paidNight({}),
+      nightSpendHold: async () => (held ? { rule: 'overall' } : null),
+    });
+    const stops: boolean[] = [];
+    enrich.mockImplementation((async (
+      _id: string,
+      _deps: EnrichDeps,
+      _limit: number,
+      driveOpts: { drain: { shouldStop: () => Promise<boolean> } },
+    ) => {
+      stops.push(await driveOpts.drain.shouldStop());
+      held = true;
+      stops.push(await driveOpts.drain.shouldStop());
+      return { files: 25, summarized: 25, embedded: 25 };
+    }) as never);
+    await mgr.catchUpAll();
+    expect(stops).toEqual([false, true]);
+    expect(enrich).toHaveBeenCalledTimes(1);
+    expect(contentIndex.enrichAreas).not.toHaveBeenCalled();
+  });
+
+  it('a drive started by day is held once the shift begins', async () => {
+    let night = false;
+    const { mgr, enrich, seen } = makeSweepFixture({
+      night: () => night,
+      config: { defaultModel: {} },
+      nightSpendHold: async () => ({ rule: 'no-limit' }),
+    });
+    (mgr as unknown as { resolveBoekwachter: () => Promise<GezelDetail> }).resolveBoekwachter =
+      async () => ({ ...BOOK, provider: 'openrouter', model: 'a/paid' }) as unknown as GezelDetail;
+    enrich.mockImplementation(async (id: string, deps: EnrichDeps) => {
+      seen.push({ projectId: id, model: deps.model });
+      night = true;
+      return { files: 1, summarized: 1, embedded: 1 };
+    });
+    mgr.drive('p1', { intensity: 'full' });
+    await vi.waitFor(() => expect(mgr.isDriving('p1')).toBe(false));
+    expect(seen.map((s) => s.model)).toEqual(['a/paid']);
+  });
 
   it('cancelCatchUp stops the sweep before the next project', async () => {
     const { mgr, refreshStatic, enrich } = makeSweepFixture({

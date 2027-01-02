@@ -20,7 +20,7 @@ Links are followed inside the folder of each address: `https://example.com/docs/
 
 ## Save one page
 
-To keep a single page, write its address in a chat, starting with `https://` or `www.`, or press **Save a page** in **Web pages** once the project follows a site. A line above the message box says the page will be saved here and included in the chat. When you send the message, Gezel saves the page first and includes it with your message, so "Can you summarize https://example.com/pricing?" works as you'd expect. Press **×** on that line if you don't want the page fetched, or **Save now** to save it before you finish writing. Under your sent message, a row with the page's title opens the saved copy. A page saved this way isn't refreshed on its own; press **Sync now** on its connection when you want a fresh copy.
+To keep a single page, write its address in a chat, starting with `https://` or `www.`, or press **Save a page** in **Web pages** once the project follows a site. A line above the message box says the page will be saved here and included in the chat. When you send the message, Gezel saves the page first and includes it with your message, so "Can you summarize https://example.com/pricing?" works as you'd expect. Press **×** on that line if you don't want the page fetched, or **Save now** to save it before you finish writing. A file name such as `notes.md` isn't taken for an address, even though `.md` is also a web ending. Under your sent message, a row with the page's title opens the saved copy. A page saved this way isn't refreshed on its own; press **Sync now** on its connection when you want a fresh copy.
 
 ## Read what was saved
 

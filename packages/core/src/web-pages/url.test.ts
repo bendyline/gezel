@@ -6,6 +6,7 @@ import {
   redactPageUrl,
   scopeOfUrl,
   siteScopeFor,
+  unlinkFileNames,
 } from './url.js';
 
 describe('normalizePageUrl', () => {
@@ -92,6 +93,27 @@ describe('redactPageUrl', () => {
   });
 });
 
+describe('unlinkFileNames', () => {
+  it('turns a linked file name back into the word that was typed', () => {
+    expect(
+      unlinkFileNames(
+        'Merge [tea-notes.md](http://tea-notes.md) into [list.md](http://list.md), like [example.com](http://example.com)',
+      ),
+    ).toBe('Merge tea-notes.md into list.md, like [example.com](http://example.com)');
+  });
+
+  it('leaves images, chosen labels and plain text alone', () => {
+    for (const text of [
+      '![a.md](http://a.md)',
+      '[my notes](http://tea-notes.md)',
+      '[tea-notes.md](notes/tea-notes.md)',
+      'tea-notes.md',
+    ]) {
+      expect(unlinkFileNames(text)).toBe(text);
+    }
+  });
+});
+
 describe('findUrlsInText', () => {
   it('finds addresses in a message, trims punctuation and keeps balanced parentheses', () => {
     expect(
@@ -126,6 +148,46 @@ describe('findUrlsInText', () => {
         'See [the guild article](https://en.wikipedia.org/wiki/Guild_(organization) "Guilds") and [www.a.test](https://b.test/page).',
       ),
     ).toEqual(['https://en.wikipedia.org/wiki/Guild_(organization)', 'https://b.test/page']);
+  });
+
+  // The editor links any bare word that could be a site. Send then fetched
+  // `http://tea-notes.md`, a stranger's address, for a file the person named.
+  it.each([
+    'Update [tea-notes.md](http://tea-notes.md) please',
+    'Fix [main.rs](http://main.rs), then run [build.sh](http://build.sh).',
+    'See [README.md#setup](http://README.md#setup)',
+    'In docs/[my\\_notes.md](http://my_notes.md)',
+    'Open [**photos.zip**](http://photos.zip) and [clip.mov](http://clip.mov)',
+  ])('takes a linked file name for a file, not an address: %s', (text) => {
+    expect(findUrlsInText(text)).toEqual([]);
+  });
+
+  it('still finds a site whose ending is also a file ending, when it is written as one', () => {
+    expect(
+      findUrlsInText(
+        [
+          '[https://hackmd.md](https://hackmd.md)',
+          '[www.point.md](http://www.point.md)',
+          '[docs.rs/serde](http://docs.rs/serde)',
+          '[abc.com.py](http://abc.com.py)',
+          '[the notes](http://tea-notes.md)',
+          'https://bun.sh',
+        ].join(' '),
+      ),
+    ).toEqual([
+      'https://hackmd.md/',
+      'http://www.point.md/',
+      'http://docs.rs/serde',
+      'http://abc.com.py/',
+      'http://tea-notes.md/',
+      'https://bun.sh/',
+    ]);
+  });
+
+  it('keeps offering bare sites with an ordinary ending', () => {
+    expect(
+      findUrlsInText('[example.com](http://example.com) [allegro.pl](http://allegro.pl)'),
+    ).toEqual(['http://example.com/', 'http://allegro.pl/']);
   });
 
   it('skips markdown images and finds angle-bracket autolinks', () => {

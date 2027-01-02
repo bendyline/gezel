@@ -36,7 +36,7 @@ export function queuedTaskKindLabel(reason: TaskWaitReason): string {
 export function queuedTaskReasonCopy(
   reason: TaskWaitReason,
   assignee: string,
-  needsSpendingLimit = false,
+  needs: Pick<TaskWaitState, 'needsSpendingLimit' | 'needsKeyPermission'> = {},
 ): string {
   switch (reason) {
     case 'dispatching':
@@ -46,7 +46,10 @@ export function queuedTaskReasonCopy(
     case 'night-shift':
       return "Parked for Night Shift — it starts when tonight's window opens.";
     case 'night-quota':
-      if (needsSpendingLimit) {
+      if (needs.needsKeyPermission) {
+        return 'Waiting for your OK to use an OpenAI or Anthropic API key at night. Allow it in Settings → Night Shift.';
+      }
+      if (needs.needsSpendingLimit) {
         return 'Waiting for a spending limit on your OpenRouter key. Set one, or allow night work without it, in Settings → OpenRouter.';
       }
       return 'Held back by the cloud quota reserve — it starts once the quota frees up.';
@@ -105,7 +108,7 @@ export function QueuedTaskBubble({
               size={14}
             />
           )}
-          {queuedTaskReasonCopy(wait.reason, assignee, wait.needsSpendingLimit)}
+          {queuedTaskReasonCopy(wait.reason, assignee, wait)}
         </p>
         <div className="msg-queued-task-actions">
           {onTaskReference ? (

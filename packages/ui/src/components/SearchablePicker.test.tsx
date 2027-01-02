@@ -58,7 +58,31 @@ describe('SearchablePicker', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('offers what was typed only when nothing matches it', async () => {
+  // "anthropic/claude-sonnet-5" could not be used while a 5.5 was listed.
+  it('offers a typed ID that is only part of a listed one, and keeps Enter for the list', async () => {
+    const onUseTyped = vi.fn();
+    const { onChange, user } = open({ onUseTyped });
+    await user.click(screen.getByRole('button', { name: 'Model: Qwen Large' }));
+    await user.keyboard('qwen/lar');
+    expect(screen.getByRole('option', { name: /Qwen Large/ })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith('qwen/large');
+    expect(onUseTyped).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Model: Qwen Large' }));
+    await user.keyboard('qwen/lar');
+    await user.click(screen.getByRole('button', { name: 'Use “qwen/lar”' }));
+    expect(onUseTyped).toHaveBeenCalledWith('qwen/lar');
+  });
+
+  it('does not offer an ID the list already has', async () => {
+    const { user } = open({ onUseTyped: vi.fn() });
+    await user.click(screen.getByRole('button', { name: 'Model: Qwen Large' }));
+    await user.keyboard('Qwen/Large');
+    expect(screen.queryByRole('button', { name: /^Use/ })).not.toBeInTheDocument();
+  });
+
+  it('takes a plain word as a search, and offers it only when nothing matches', async () => {
     const onUseTyped = vi.fn();
     const { onChange, user } = open({ onUseTyped });
     await user.click(screen.getByRole('button', { name: 'Model: Qwen Large' }));

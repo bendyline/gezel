@@ -33,6 +33,7 @@ import {
 } from '@bendyline/gezel/eval';
 import type { Command } from 'commander';
 import { CliError } from './connection.js';
+import { wholeNumber } from './number-option.js';
 
 /**
  * `gezel bench …`: run the published model scorecard's suites on this
@@ -698,7 +699,7 @@ export function registerBenchCommands(
   bench
     .command('results')
     .description('Show finished runs on this machine')
-    .option('--limit <n>', 'How many runs to show (default 20)', (v) => Number.parseInt(v, 10))
+    .option('--limit <n>', 'How many runs to show (default 20)', wholeNumber(1))
     .action(async (opts: { limit?: number }) => {
       const client = await connect();
       const catalog = await client.getEvalCatalog();

@@ -263,7 +263,7 @@ import { withdrawFinishedPassQuestions } from './tasks/finished-pass-questions.j
 import { GateFaultNotifier } from './tasks/gate-fault-notice.js';
 import { TaskLauncher } from './tasks/launcher.js';
 import { TaskManager, stepOwnerGezelId } from './tasks/manager.js';
-import { NightShiftQuotaGate } from './tasks/night-quota-gate.js';
+import { NightShiftQuotaGate, openRouterModelsInUse } from './tasks/night-quota-gate.js';
 import { postNightShiftReviewCard } from './tasks/night-review-card.js';
 import { NightShiftManager } from './tasks/night-shift-manager.js';
 import { createOutcomeReviewRestore, createOutcomeReviewer } from './tasks/outcome-review.js';
@@ -865,9 +865,10 @@ async function bootProductService(
     tasks.retryStepOnDefaultModel(projectId, num, stepId, reason),
   );
 
-  // Quota reserve for cloud-subscription night work — one verdict source
-  // shared by the runner's per-handoff admission gate and the manager's
-  // activeness/status classification, so the two can never disagree.
+  // Quota reserve for night work on metered services — one verdict source
+  // shared by the runner's per-handoff admission gate, the manager's
+  // activeness/status classification and the night index sweep, so they can
+  // never disagree.
   const openRouterAccount = new OpenRouterAccount({
     secrets,
     readConfig: () => store.readConfig(),
@@ -882,9 +883,7 @@ async function bootProductService(
     home,
     openRouter: openRouterAccount,
     openRouterModelsInUse: async () =>
-      (await store.listGezels()).flatMap((gezel) =>
-        gezel.provider === 'openrouter' && gezel.model ? [gezel.model] : [],
-      ),
+      openRouterModelsInUse(await store.readConfig(), await store.listGezels()),
   });
 
   // NightShiftManager owns the Night Shift ON/OFF state (nightly window +
@@ -1005,6 +1004,7 @@ async function bootProductService(
     isNightShiftPending: (task) => nightShift.isPendingToday(task),
     isIndexCatchUpActive: () => indexEnrichmentRef?.isCatchUpActive() ?? false,
     nightQuotaHold: (provider) => nightQuotaGate.holdFor(provider),
+    nightNeedsKeyPermission: (taskRef) => nightShift.waitsForKeyPermission(taskRef),
     ...(config.taskRunner?.tickIntervalMs
       ? { tickIntervalMs: config.taskRunner.tickIntervalMs }
       : {}),
@@ -1926,6 +1926,11 @@ async function bootProductService(
     contentIndex,
     idle: systemIdle,
     isNightShiftActive: () => nightShift.isActive(),
+    nightSpendHold: async ({ providerName, model }) => {
+      const hold = await nightQuotaGate.holdFor(providerName, { model });
+      if (hold?.rule === 'needs-permission') nightShift.noteKeyPermissionHold();
+      return hold;
+    },
     isPaused: () => indexingJob.isPaused(),
     isBackgroundHeld: () => indexingHold.isActive(),
     events: chatEvents,

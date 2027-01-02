@@ -60,6 +60,18 @@ const searchable =
   (entry: { enabled: boolean; source?: string; ref: { catalogId: string } }): boolean =>
     entry.enabled && appCatalog(entry) && (!named || named.includes(entry.ref.catalogId));
 
+/**
+ * The catalogs an answer to a filter accounts for: also those that failed their
+ * checks, which turned them off. Nobody else would tell the app.
+ */
+const accountable = (named: readonly string[] | undefined) => {
+  const reads = searchable(named);
+  return (entry: Parameters<typeof reads>[0] & { disabledReason?: string }): boolean =>
+    reads({ ...entry, enabled: entry.enabled || entry.disabledReason !== undefined });
+};
+const catalogIds = (entries: ReadonlyArray<{ ref: { catalogId: string } }>): string[] =>
+  entries.map((entry) => entry.ref.catalogId);
+
 const unavailable = (c: Context) =>
   c.json(
     {
@@ -315,8 +327,11 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     const installed = await manager.list();
     const enabled = installed.filter(searchable(query.catalogs));
     if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
-    const catalogs = enabled.map((entry) => entry.ref.catalogId);
-    const notSearched = await leftOut(query.filter, catalogs);
+    const catalogs = catalogIds(enabled);
+    const notSearched = await leftOut(
+      query.filter,
+      catalogIds(installed.filter(accountable(query.catalogs))),
+    );
     if (enabled.length === 0 && own.length === 0)
       return c.json({ reranked: true as const, passages: [], ...notSearched });
     const activeModel = await ctx.relevance.forSurface('search', {
@@ -440,10 +455,14 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
   app.post('/articles', async (c) => {
     const query = AppKnowledgeArticleQuerySchema.parse(await c.req.json());
     const manager = ctx.knowledge!;
-    const enabled = (await manager.list()).filter(searchable(query.catalogs));
+    const installed = await manager.list();
+    const enabled = installed.filter(searchable(query.catalogs));
     if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
-    const catalogs = enabled.map((entry) => entry.ref.catalogId);
-    const notSearched = await leftOut(query.filter, catalogs);
+    const catalogs = catalogIds(enabled);
+    const notSearched = await leftOut(
+      query.filter,
+      catalogIds(installed.filter(accountable(query.catalogs))),
+    );
     if (enabled.length === 0)
       return c.json(AppKnowledgeArticleListSchema.parse({ articles: [], ...notSearched }));
     c.req.raw.signal.throwIfAborted();
@@ -460,14 +479,12 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
   app.post('/places', async (c) => {
     const query = AppKnowledgePlacesQuerySchema.parse(await c.req.json());
     const manager = ctx.knowledge!;
-    const enabled = (await manager.list()).filter(searchable(query.catalogs));
-    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    const installed = await manager.list();
+    if (installed.some((entry) => searchable(query.catalogs)(entry) && !entry.mounted))
+      return unavailable(c);
     return c.json(
       AppKnowledgePlacesSchema.parse(
-        await manager.places(
-          query,
-          enabled.map((entry) => entry.ref.catalogId),
-        ),
+        await manager.places(query, catalogIds(installed.filter(accountable(query.catalogs)))),
       ),
     );
   });
@@ -476,17 +493,18 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
     const manager = ctx.knowledge!;
     const enabled = (await manager.list()).filter(searchable(query.catalogs));
     if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
-    const fields = await manager.fields({ catalogs: enabled.map((entry) => entry.ref.catalogId) });
+    const fields = await manager.fields({ catalogs: catalogIds(enabled) });
     return c.json(AppKnowledgeFieldsSchema.parse(appFields(fields)));
   });
   app.post('/counts', async (c) => {
     const query = AppKnowledgeCountsQuerySchema.parse(await c.req.json());
     const manager = ctx.knowledge!;
-    const enabled = (await manager.list()).filter(searchable(query.catalogs));
-    if (enabled.some((entry) => !entry.mounted)) return unavailable(c);
+    const installed = await manager.list();
+    if (installed.some((entry) => searchable(query.catalogs)(entry) && !entry.mounted))
+      return unavailable(c);
     const counts = await manager.counts({
       ...query,
-      catalogs: enabled.map((entry) => entry.ref.catalogId),
+      catalogs: catalogIds(installed.filter(accountable(query.catalogs))),
     });
     return c.json(AppKnowledgeCountsSchema.parse(appCounts(counts)));
   });

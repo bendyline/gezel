@@ -112,6 +112,7 @@ import {
   parseNativeEngine,
   parseNativeVariant,
 } from '../native-command.js';
+import { measure, wholeNumber } from '../number-option.js';
 import { CHECKING_MODELS_NOTICE, noticeIfSlow, stderrProgress } from '../progress-output.js';
 import { resolveCrewMember, resolveRunGezel } from '../run-gezel.js';
 import {
@@ -1766,11 +1767,11 @@ knowledge
   .command('search <path> <query>')
   .description('Search a catalog file offline (full-text; --semantic adds vector search)')
   .option('--semantic', 'embed the query with the catalog profile (loads the model)')
-  .option('--latitude <degrees>', 'radius center latitude', Number)
-  .option('--longitude <degrees>', 'radius center longitude', Number)
-  .option('--radius-meters <meters>', 'subject radius in meters', Number)
+  .option('--latitude <degrees>', 'radius center latitude', measure(-90, 90))
+  .option('--longitude <degrees>', 'radius center longitude', measure(-180, 180))
+  .option('--radius-meters <meters>', 'subject radius in meters', measure(0))
   .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
-  .option('--limit <n>', 'maximum results', (v: string) => Number.parseInt(v, 10), 10)
+  .option('--limit <n>', 'maximum results', wholeNumber(1), 10)
   .action(
     async (
       path: string,
@@ -1787,7 +1788,7 @@ knowledge
   .description('List the typed fields of a catalog file, or count the values of one')
   .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
   .option('--period <period>', 'count a date field by year or month')
-  .option('--limit <n>', 'maximum values to show', (v: string) => Number.parseInt(v, 10), 50)
+  .option('--limit <n>', 'maximum values to show', wholeNumber(1), 50)
   .option('--json', 'emit the fields or counts as JSON')
   .action(
     async (
@@ -1803,11 +1804,11 @@ knowledge
 knowledge
   .command('nearby <path>')
   .description('Find articles near a coordinate in a catalog file, offline')
-  .requiredOption('--latitude <degrees>', 'center latitude', Number)
-  .requiredOption('--longitude <degrees>', 'center longitude', Number)
-  .requiredOption('--radius-meters <meters>', 'subject radius in meters', Number)
+  .requiredOption('--latitude <degrees>', 'center latitude', measure(-90, 90))
+  .requiredOption('--longitude <degrees>', 'center longitude', measure(-180, 180))
+  .requiredOption('--radius-meters <meters>', 'subject radius in meters', measure(0))
   .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
-  .option('--limit <n>', 'page size (maximum 500)', Number, 50)
+  .option('--limit <n>', 'page size (maximum 500)', wholeNumber(1, 500), 50)
   .option('--json', 'emit document metadata and distances as JSON')
   .action(
     async (
@@ -1956,7 +1957,7 @@ knowledge
   .command('find <query>')
   .description('Search installed catalogs through the running gezel')
   .option('--filter <clause>', KNOWLEDGE_FILTER_HELP, collectFilter)
-  .option('--limit <n>', 'maximum results', (v: string) => Number.parseInt(v, 10), 10)
+  .option('--limit <n>', 'maximum results (at most 50)', wholeNumber(1, 50), 10)
   .action(async (query: string, opts: { limit?: number; filter?: string[] }) => {
     const client = await connectOwned(cliGlobals());
     const filter = await installedKnowledgeFilter(client, opts.filter);
@@ -1966,7 +1967,11 @@ knowledge
       ...(filter ? { filter } : {}),
     });
     for (const { catalogId, fields } of notSearched ?? [])
-      console.error(`Not searched: ${catalogId} (no ${fields.join(', ')}).`);
+      console.error(
+        fields.length
+          ? `Not searched: ${catalogId} (no ${fields.join(', ')}).`
+          : `Not searched: ${catalogId} (it is not open; \`gezel knowledge list\` says why).`,
+      );
     if (results.length === 0) {
       console.log(`No results for "${query}".`);
       process.exitCode = 1;
@@ -2105,7 +2110,7 @@ appCmd
   .description(
     "Serve this folder's applied AI App as a shareable mini-site (`serve status` / `serve stop` manage sites)",
   )
-  .option('--port <n>', 'fixed port (default: ephemeral)', (v: string) => Number.parseInt(v, 10))
+  .option('--port <n>', 'fixed port (default: ephemeral)', wholeNumber(0, 65_535))
   .option('--host <ip>', 'bind address, an IP literal (default 127.0.0.1)')
   .option(
     '--allow-host <name>',

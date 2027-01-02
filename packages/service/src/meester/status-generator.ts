@@ -23,6 +23,7 @@ import {
   type ProjectContext,
   collectProjectContexts,
   hashProjectContexts,
+  holdsPersonsWork,
   renderProjectContextSections,
 } from './collect.js';
 
@@ -228,6 +229,7 @@ export class MeesterStatusGenerator {
     }
 
     const candidates = await this.collectCandidates();
+    if (!candidates.some(holdsPersonsWork)) return false;
     const windowMs =
       (config.meesterStatus?.changeWindowHours ?? DEFAULT_CHANGE_WINDOW_HOURS) * 60 * 60_000;
     const lastRunMs = state.lastRunAt ? Date.parse(state.lastRunAt) : 0;

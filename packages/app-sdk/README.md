@@ -636,7 +636,8 @@ API works through the private in-process host's direct Fetch transport.
 - `filter` on `retrieve`, `articles` and `places` keeps to articles whose typed
   fields pass, such as `[{ field: 'manuals.product', in: ['k2'] }]`.
   `notSearched` in the answer names the catalogs that do not have a field it asks
-  for: say so where you show "nothing found". A Gezel that predates filters
+  for, and with an empty `fields` those Gezel could not open: say so where you
+  show "nothing found". A Gezel that predates filters
   refuses, and the SDK throws an error with the code `unsupported`; it never
   searches without the filter instead. `knowledgeContext(…, { filter })` takes
   one too.

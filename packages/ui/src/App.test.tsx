@@ -1112,6 +1112,52 @@ describe('Night Shift header status', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Molen · waiting for quota')).toBeInTheDocument();
   });
+
+  it('names the API keys night work is waiting to be allowed', async () => {
+    const user = userEvent.setup();
+    const waits = {
+      bucket: 'api_key',
+      remainingPercent: 100,
+      floorPercent: 100,
+      rule: 'needs-permission' as const,
+    };
+    vi.mocked(api.getNightShiftStatus).mockResolvedValue({
+      active: false,
+      source: null,
+      quotaHold: {
+        heldTaskCount: 2,
+        reasons: [
+          { provider: 'openai', ...waits },
+          { provider: 'anthropic', ...waits },
+        ],
+      },
+    });
+    vi.mocked(api.getNightShiftTasks).mockResolvedValue({
+      background: [],
+      active: [],
+      upcoming: [
+        {
+          ref: 'p1/1',
+          title: 'Nightly digest',
+          projectName: 'Molen',
+          quotaHeld: true,
+          needsKeyPermission: true,
+        },
+      ],
+    });
+    render(<App />);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Crew activity: Proactive. Click to change.' }),
+    );
+
+    expect(
+      await screen.findByText(
+        'Holding 2 tasks until you let night work use your OpenAI and Anthropic API keys, in Settings → Night Shift.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Molen · waiting for your OK')).toBeInTheDocument();
+  });
 });
 
 describe('App project deletion navigation', () => {

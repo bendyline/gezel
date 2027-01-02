@@ -67,7 +67,9 @@ date stands for all of its days. So `2019` passes neither `from: '2019-06'` nor 
 
 **A catalog that does not declare a field, or declares it with another type, is
 left out.** Every answer to a filter lists such catalogs in `notSearched`, with the
-fields they lack. Say so where you show "nothing found".
+fields they lack. A catalog that could not be opened is listed too, with no fields:
+its checks failed, or Gezel is still running them. Say so where you show "nothing
+found".
 
 A filtered search looks in every shard that has a match, and returns as many
 documents from one catalog as rank high enough. It combines with a location.

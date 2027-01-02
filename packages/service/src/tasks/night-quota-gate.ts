@@ -8,6 +8,7 @@ import {
 } from '../providers/anthropic-cli/quota.js';
 import { getCliPresence } from '../providers/cli-detection.js';
 import { readCodexQuotaBucketsCached } from '../providers/codex-cli/quota.js';
+import { resolveDefaultProviderName } from '../providers/default-provider.js';
 import { hostedProviderDefaultModel } from '../providers/hosted-default-models.js';
 import { KEY_LIMIT_BUCKET, type OpenRouterAccount } from '../providers/openrouter/account.js';
 import { isFreeOpenRouterModel } from '../providers/openrouter/models.js';
@@ -25,8 +26,20 @@ export const QUOTA_RESERVE_PROVIDERS = [
   'openrouter',
 ] as const;
 
-/** `no-limit` is OpenRouter's own rule, in force whatever the reserve says. */
-export type QuotaReserveRule = 'overall' | 'per-day' | 'no-limit';
+/**
+ * The providers that bill an API key and report neither a quota nor a limit
+ * (`nightShift.allowApiKeys`). A Claude or Codex CLI the person signed in with
+ * an API key is not seen here: the CLI does not say which it is using.
+ */
+export const API_KEY_PROVIDERS = ['openai', 'anthropic'] as const;
+
+const API_KEY_BUCKET = 'api_key';
+
+/**
+ * `no-limit` is OpenRouter's own rule and `needs-permission` the one for
+ * {@link API_KEY_PROVIDERS}; both are in force whatever the reserve says.
+ */
+export type QuotaReserveRule = 'overall' | 'per-day' | 'no-limit' | 'needs-permission';
 
 export type QuotaReserveConfig = NonNullable<
   NonNullable<GezelConfig['nightShift']>['quotaReserve']
@@ -128,6 +141,23 @@ export function evaluateQuotaReserve(
   return worst;
 }
 
+/**
+ * The models crew members would spend on through OpenRouter. A member with a
+ * model and no provider of their own runs it on the install default, or on the
+ * Night Shift's provider, so those count as much as an explicit pin.
+ */
+export function openRouterModelsInUse(
+  config: GezelConfig,
+  gezels: readonly { provider?: ProviderName; model?: string }[],
+): string[] {
+  const night = config.nightShift?.modelOverride;
+  const inherited = night?.enabled && night.provider ? night.provider : undefined;
+  const fallback = inherited ?? resolveDefaultProviderName(config);
+  return gezels.flatMap((gezel) =>
+    gezel.model && (gezel.provider ?? fallback) === 'openrouter' ? [gezel.model] : [],
+  );
+}
+
 export interface NightShiftQuotaGateOptions {
   store: { readConfig(): Promise<GezelConfig> };
   usage: UsageTracker;
@@ -148,9 +178,10 @@ export interface NightShiftQuotaGateOptions {
 
 /**
  * Verdict source for the Night Shift quota reserve. `TaskRunner` asks it
- * per night handoff at admission ("may this provider take another turn?")
- * and `NightShiftManager` asks it per pending night task to tell held
- * work from dispatchable work. Verdicts are recomputed per call — quota
+ * per night handoff at admission ("may this provider take another turn?"),
+ * `NightShiftManager` asks it per pending night task to tell held work from
+ * dispatchable work, and the night index sweep asks it about the model it is
+ * about to summarize with. Verdicts are recomputed per call — quota
  * only decreases until a window resets, and a mid-window reset must
  * reopen the gate on the next tick, so nothing here latches.
  *
@@ -173,8 +204,12 @@ export class NightShiftQuotaGate {
   private readonly openRouterModelsInUse: () => Promise<readonly string[]>;
   private readonly claudeProbe: (runtimeDir: string) => Promise<ClaudeQuotaSnapshot | null>;
   private readonly codexProbe: (opts: { binaryPath: string }) => Promise<QuotaBucket[]>;
-  /** Last verdict key per provider, to log transitions rather than every call. */
-  private readonly lastVerdict = new Map<ProviderName, string | null>();
+  /**
+   * Last verdict per question asked, to log transitions rather than every
+   * call. A free model and the whole crew can get different answers about one
+   * provider, which would otherwise read as a hold that keeps flipping.
+   */
+  private readonly lastVerdict = new Map<string, string | null>();
 
   constructor(opts: NightShiftQuotaGateOptions) {
     this.store = opts.store;
@@ -191,12 +226,26 @@ export class NightShiftQuotaGate {
    * Reserve verdict for one provider. Never throws; unknown or absent
    * quota data allows. Fast-paths to null — before any probe — when no
    * rule is enabled or the provider does not report quota.
+   *
+   * `model` narrows the spending-limit rule to the one model a caller is about
+   * to run; without it, any paid model tonight's work could use counts.
    */
-  async holdFor(provider: ProviderName): Promise<QuotaReserveHold | null> {
+  async holdFor(
+    provider: ProviderName,
+    opts: { model?: string } = {},
+  ): Promise<QuotaReserveHold | null> {
+    if ((API_KEY_PROVIDERS as readonly string[]).includes(provider)) {
+      const hold = await this.permissionHoldFor(provider);
+      this.logTransition(provider, opts.model, hold);
+      return hold;
+    }
     try {
       if (!(QUOTA_RESERVE_PROVIDERS as readonly string[]).includes(provider)) return null;
       const config = await this.store.readConfig();
-      if (provider === 'openrouter' && (await this.openRouterSpendsWithoutLimit(config))) {
+      if (
+        provider === 'openrouter' &&
+        (await this.openRouterSpendsWithoutLimit(config, opts.model))
+      ) {
         const hold: QuotaReserveHold = {
           provider,
           bucket: KEY_LIMIT_BUCKET,
@@ -204,7 +253,7 @@ export class NightShiftQuotaGate {
           floorPercent: 100,
           rule: 'no-limit',
         };
-        this.logTransition(provider, hold);
+        this.logTransition(provider, opts.model, hold);
         return hold;
       }
       const reserve = config.nightShift?.quotaReserve;
@@ -212,11 +261,30 @@ export class NightShiftQuotaGate {
       const buckets = await this.bucketsFor(provider, config);
       const violation = evaluateQuotaReserve(buckets, reserve, this.now());
       const hold = violation ? { provider, ...violation } : null;
-      this.logTransition(provider, hold);
+      this.logTransition(provider, opts.model, hold);
       return hold;
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Whether night work on this provider waits for the person to allow it. Reads
+   * only the setting, never a service, so it can be asked by day about work
+   * queued for tonight. Settings that will not open hold: nobody is watching,
+   * and a wrong yes costs money where a wrong no costs a tick.
+   */
+  async permissionHoldFor(provider: ProviderName): Promise<QuotaReserveHold | null> {
+    if (!(API_KEY_PROVIDERS as readonly string[]).includes(provider)) return null;
+    const config = await this.store.readConfig().catch(() => null);
+    if (config?.nightShift?.allowApiKeys === true) return null;
+    return {
+      provider,
+      bucket: API_KEY_BUCKET,
+      remainingPercent: 100,
+      floorPercent: 100,
+      rule: 'needs-permission',
+    };
   }
 
   /**
@@ -226,10 +294,14 @@ export class NightShiftQuotaGate {
    * that never bought credit has none to spend, and a key OpenRouter will not
    * describe cannot run anything either.
    */
-  private async openRouterSpendsWithoutLimit(config: GezelConfig): Promise<boolean> {
+  private async openRouterSpendsWithoutLimit(
+    config: GezelConfig,
+    model: string | undefined,
+  ): Promise<boolean> {
     if (!this.openRouter || config.openrouter?.nightWorkWithoutLimit) return false;
     const key = await this.openRouter.keyStatus();
     if (!key || key.limit !== null || key.freeTier) return false;
+    if (model !== undefined) return !isFreeOpenRouterModel(model);
     const night = config.nightShift?.modelOverride;
     const models = [
       config.defaultModel?.openrouter ?? hostedProviderDefaultModel('openrouter'),
@@ -283,18 +355,27 @@ export class NightShiftQuotaGate {
     return this.usage.quotaBucketsFor(provider);
   }
 
-  private logTransition(provider: ProviderName, hold: QuotaReserveHold | null): void {
-    const prev = this.lastVerdict.get(provider);
+  private logTransition(
+    provider: ProviderName,
+    model: string | undefined,
+    hold: QuotaReserveHold | null,
+  ): void {
+    const asked = model ? `${provider}:${model}` : provider;
+    const prev = this.lastVerdict.get(asked);
     const key = hold ? `${hold.bucket}:${hold.rule}` : null;
     if (prev === key) return;
-    this.lastVerdict.set(provider, key);
-    if (hold) {
+    this.lastVerdict.set(asked, key);
+    if (hold?.rule === 'needs-permission') {
       log.info(
-        `[night-shift] quota reserve holding ${provider}: ${hold.bucket} at ` +
+        `[night-shift] holding ${asked}: night work may not use this API key until the person allows it`,
+      );
+    } else if (hold) {
+      log.info(
+        `[night-shift] quota reserve holding ${asked}: ${hold.bucket} at ` +
           `${hold.remainingPercent}% remaining (floor ${hold.floorPercent}%, ${hold.rule})`,
       );
     } else if (typeof prev === 'string') {
-      log.info(`[night-shift] quota reserve released ${provider}`);
+      log.info(`[night-shift] quota reserve released ${asked}`);
     }
   }
 }

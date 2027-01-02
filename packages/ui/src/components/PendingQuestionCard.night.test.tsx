@@ -196,44 +196,47 @@ describe('night-shift review card', () => {
 
   // The quota reserve has its own Settings page; the link used to open
   // Settings on General and leave the person to find it.
-  it('opens the Night shift settings page from a night held for quota', async () => {
-    const base = nightCard();
-    const navigations: unknown[] = [];
-    const onNavigate = (e: Event) => navigations.push((e as CustomEvent).detail);
-    window.addEventListener('gezel:navigate', onNavigate);
-    try {
-      render(
-        <PendingQuestionCard
-          question={nightCard({
-            intent: {
-              ...(base.intent as object),
-              windowKey: '2026-08-24',
-              tasksCompleted: 0,
-              reports: [],
-              quiet: { reason: 'quota-held' },
-            } as unknown as Question['intent'],
-          })}
-        />,
-      );
+  it.each(['quota-held', 'api-key-held'])(
+    'opens the Night shift settings page from a night %s',
+    async (reason) => {
+      const base = nightCard();
+      const navigations: unknown[] = [];
+      const onNavigate = (e: Event) => navigations.push((e as CustomEvent).detail);
+      window.addEventListener('gezel:navigate', onNavigate);
+      try {
+        render(
+          <PendingQuestionCard
+            question={nightCard({
+              intent: {
+                ...(base.intent as object),
+                windowKey: '2026-08-24',
+                tasksCompleted: 0,
+                reports: [],
+                quiet: { reason },
+              } as unknown as Question['intent'],
+            })}
+          />,
+        );
 
-      fireEvent.click(await screen.findByRole('button', { name: 'Night Shift settings' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Night Shift settings' }));
 
-      await waitFor(() =>
-        expect(navigations).toContainEqual({ view: 'settings', section: 'nightShift' }),
-      );
-      expect(peekPendingSettingsSection()).toBe('nightShift');
-    } finally {
-      window.removeEventListener('gezel:navigate', onNavigate);
-      clearPendingSettingsSection();
-    }
-  });
+        await waitFor(() =>
+          expect(navigations).toContainEqual({ view: 'settings', section: 'nightShift' }),
+        );
+        expect(peekPendingSettingsSection()).toBe('nightShift');
+      } finally {
+        window.removeEventListener('gezel:navigate', onNavigate);
+        clearPendingSettingsSection();
+      }
+    },
+  );
 });
 
 // The fix for a night the computer slept through used to show in dev builds,
 // where the login item is unsupported, and after both settings were already
 // on — a button that changed nothing and said nothing (2026-10-10).
 describe('night-shift review card for a night spent asleep', () => {
-  const KEEP_RUNNING = 'Keep gezel running at night';
+  const KEEP_RUNNING = 'Keep Gezel running at night';
 
   function asleepCard(): Question {
     const base = nightCard();

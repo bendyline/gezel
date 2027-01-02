@@ -41,7 +41,7 @@ Gezel also talks to both APIs directly, with no CLI involved:
 - **Claude API** — create a key at [platform.claude.com](https://platform.claude.com/settings/keys) and paste it in **Settings → Anthropic Claude**.
 - **OpenAI API**, which serves the models behind ChatGPT — create a key at [platform.openai.com](https://platform.openai.com/api-keys) and paste it in **Settings → OpenAI**. An organization ID is optional.
 
-Gezel runs its own tools in these conversations too, so a conversation on an API key keeps the same craft as one on a CLI. Usage is billed per token by Anthropic or OpenAI, separately from any Claude or ChatGPT subscription. Choose this route on a machine without the CLIs, or when you would rather pay per use than through a subscription.
+Gezel runs its own tools in these conversations too, so a conversation on an API key keeps the same craft as one on a CLI. Usage is billed per token by Anthropic or OpenAI, separately from any Claude or ChatGPT subscription. Choose this route on a machine without the CLIs, or when you would rather pay per use than through a subscription. Night work doesn't use either key until you [allow it](../conceptual/night-shift.md#using-an-api-key-at-night).
 
 ### OpenRouter
 

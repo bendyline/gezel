@@ -21,8 +21,8 @@
     },
     {
       "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/scorecard-details.json",
-      "bytes": 10742205,
-      "sha256": "d869f77a895b0bfeca1e07d0a2c7f8e4ba90fa140ae9138333ca45ee6436b278"
+      "bytes": 10688321,
+      "sha256": "a41ad94aeb4b83981efb24e69b77b22b8da6542b647749d3749daa0766e92756"
     },
     {
       "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/paired-analysis.json",
@@ -56,13 +56,8 @@
     },
     {
       "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/report.md",
-      "bytes": 10620,
-      "sha256": "c6ab5038bc3c416139ff556c740298d26187cd5f2def3adf4c6d50e056be0acb"
-    },
-    {
-      "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/PLAN.md",
-      "bytes": 53236,
-      "sha256": "cfc1695257d2910f7b102346ae274a7b192bb022217b0378e8230a5a953472f8"
+      "bytes": 10512,
+      "sha256": "a10eaf3c0ba145a2fdd66789d40c63e2dada0faf5c94a1fcd6f2f97a5614feec"
     },
     {
       "path": "docs/handboek/assets/scorecards/2026-12-23-spark-native-0-1-69/results.md",

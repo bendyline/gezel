@@ -500,6 +500,8 @@ export interface ConfigResponse {
     pauseOnBattery?: boolean;
     /** One desktop notification when the morning review is ready (absent = on). */
     morningNotification?: boolean;
+    /** Night work may spend on an OpenAI or Anthropic API key (absent = it waits). */
+    allowApiKeys?: boolean;
     /** Optional provider/model defaults used only by Night Shift work. */
     modelOverride?: {
       enabled?: boolean;

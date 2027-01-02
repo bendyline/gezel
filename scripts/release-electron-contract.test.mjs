@@ -761,6 +761,21 @@ test('macOS release installs the finished PKG and exercises recovery', async () 
   assert.match(macPkgSmoke, /trap cleanup EXIT/);
 });
 
+test('the release page names the macOS the package needs', async () => {
+  const [builder, workflow] = await Promise.all([
+    readFile(join(root, 'packages', 'app', 'electron-builder.yml'), 'utf8'),
+    readFile(join(root, '.github', 'workflows', 'release-electron.yml'), 'utf8'),
+  ]);
+  // The v1.27002.121 page offered the .pkg to any Mac with Apple silicon, and
+  // the package then refused macOS 14.
+  const floor = /^ {2}minimumSystemVersion: '(\d+)\.0'$/m.exec(builder)?.[1];
+  assert.ok(floor, 'electron-builder.yml must set a whole macOS version as the floor');
+  assert.ok(
+    workflow.includes(`| Mac with Apple silicon, macOS ${floor} or newer | \`Gezel-`),
+    `the Mac row must say macOS ${floor} or newer`,
+  );
+});
+
 test('Windows ships an installer per arch, each built on its own runner, behind one update feed', async () => {
   const workflow = await readFile(
     join(root, '.github', 'workflows', 'release-electron.yml'),

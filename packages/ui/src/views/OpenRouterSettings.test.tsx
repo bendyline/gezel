@@ -133,6 +133,41 @@ describe('signing in from the desktop app', () => {
     expect(second.onAccountChanged).toHaveBeenCalledTimes(1);
     expect(shell.mailOAuthListen).toHaveBeenCalledTimes(1);
   });
+
+  it('tells a failure to someone who was on another screen when it happened', async () => {
+    const first = show(signedOut);
+    await first.user.click(await screen.findByRole('button', { name: 'Sign in with OpenRouter' }));
+    await screen.findByText('localhost:51234');
+    first.unmount();
+    answer({ error: 'access_denied' });
+    await waitFor(() => expect(shell.mailOAuthCancel).toHaveBeenCalled());
+
+    const { user } = show(signedOut);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'OpenRouter did not give Gezel access. You can try again.',
+    );
+    await user.click(screen.getByRole('button', { name: 'Sign in with OpenRouter' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await screen.findByText('localhost:51234');
+    await user.click(screen.getByRole('button', { name: 'Cancel sign-in' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('lets go of an old failure once a pasted key works', async () => {
+    const { user, unmount } = show(signedOut);
+    await user.click(await screen.findByRole('button', { name: 'Sign in with OpenRouter' }));
+    await screen.findByText('localhost:51234');
+    answer({ error: 'access_denied' });
+    await screen.findByRole('alert');
+    vi.mocked(api.saveOpenRouterKey).mockResolvedValue(signedIn);
+    await user.type(screen.getByLabelText('Or paste a key'), 'sk-or-v1-abc');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('How do you want to start?');
+    unmount();
+    show(signedOut);
+    await screen.findByRole('button', { name: 'Sign in with OpenRouter' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('signing in without the desktop app', () => {

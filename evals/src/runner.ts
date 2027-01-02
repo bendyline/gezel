@@ -1338,9 +1338,15 @@ export async function runTrial(
       // two turns of the provider under test on an unrelated task and mixes a
       // second task into the trial's history (Opus, 2026-09-19: every cell).
       // Only a scenario about the night itself runs one, in a window opened
-      // around the trial so the wall clock does not decide.
+      // around the trial so the wall clock does not decide. A trial on an
+      // OpenAI or Anthropic key has nobody to let the night use it.
       nightShift: scenario.nightShift
-        ? { enabled: true, window: trialNightWindow(new Date()), keepAwakeWhileRunning: true }
+        ? {
+            enabled: true,
+            window: trialNightWindow(new Date()),
+            keepAwakeWhileRunning: true,
+            allowApiKeys: true,
+          }
         : { enabled: false },
       ...(opts.keurmeester
         ? {

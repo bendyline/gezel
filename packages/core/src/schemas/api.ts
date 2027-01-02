@@ -2825,9 +2825,9 @@ const GezelConfigObject = z.object({
    *     Disabled or absent inherits the ordinary install defaults. Per-gezel
    *     provider/model pins still win because this remains a default, not a
    *     forced routing rule.
-   *   - `quotaReserve` — cloud-subscription quota reserve. Night-shift
-   *     handoffs to a quota-reporting provider (Copilot, Claude CLI,
-   *     Codex CLI) are held while any of that provider's non-unlimited
+   *   - `quotaReserve` — quota reserve for metered services. Night-shift
+   *     handoffs and index summaries on a quota-reporting provider (Copilot,
+   *     Claude CLI, Codex CLI, OpenRouter) are held while any of its non-unlimited
    *     buckets sits at or below the effective floor; running turns are
    *     never interrupted, and providers without quota data are allowed.
    *     `overall` holds while a bucket's remaining% <= percent — ON by
@@ -2836,6 +2836,10 @@ const GezelConfigObject = z.object({
    *     disabled, percent 10 when enabled); buckets without a future
    *     resetDate skip it. The strictest applicable floor wins per
    *     bucket, clamped to 0-100. Read by `NightShiftQuotaGate`.
+   *   - `allowApiKeys` — night work may spend on an OpenAI or Anthropic API
+   *     key. Those companies report no quota or limit Gezel can read, so
+   *     nothing would stop a night that runs away: absent or false, night
+   *     tasks and index summaries on either wait for the person's OK.
    *
    * Read by `NightShiftManager` (window/enable), the task/chat and index
    * enrichment paths (model defaults), and the Electron main process
@@ -2855,6 +2859,7 @@ const GezelConfigObject = z.object({
       pauseOnBattery: z.boolean().optional(),
       /** One desktop notification when the morning review is ready. Absent = on. */
       morningNotification: z.boolean().optional(),
+      allowApiKeys: z.boolean().optional(),
       modelOverride: z
         .object({
           enabled: z.boolean().optional(),
@@ -6732,6 +6737,8 @@ export const NightShiftTaskBriefSchema = z.object({
   quotaHeld: z.boolean().optional(),
   /** With `quotaHeld`: it waits for the person to set a spending limit, not for a reset. */
   needsSpendingLimit: z.boolean().optional(),
+  /** With `quotaHeld`: it waits for the person to let night work use their API keys. */
+  needsKeyPermission: z.boolean().optional(),
   /** Latest existing report belonging to this task, including an archived nightly review. */
   latestReport: z.object({ projectId: z.string(), path: z.string() }).optional(),
 });
@@ -6818,8 +6825,12 @@ export const NightShiftQuotaHoldReasonSchema = z.object({
   remainingPercent: z.number(),
   /** Effective floor that triggered the hold, 0-100. */
   floorPercent: z.number(),
-  /** `no-limit`: the key may spend without end, so the night waits for a limit. */
-  rule: z.enum(['overall', 'per-day', 'no-limit']),
+  /**
+   * `no-limit`: the key may spend without end, so the night waits for a limit.
+   * `needs-permission`: Gezel cannot tell what an OpenAI or Anthropic API key
+   * may spend, so the night waits for the person's OK.
+   */
+  rule: z.enum(['overall', 'per-day', 'no-limit', 'needs-permission']),
   resetDate: z.string().optional(),
 });
 export type NightShiftQuotaHoldReason = z.infer<typeof NightShiftQuotaHoldReasonSchema>;

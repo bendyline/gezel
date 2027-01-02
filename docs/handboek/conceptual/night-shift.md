@@ -83,6 +83,32 @@ work resumes on its own when a quota window resets (if the machine is
 awake) or the next night, and the moon menu says what's being protected
 and why. Work on local models spends nothing and is never held.
 
+The nightly read of your folders follows the same rule. If the model it
+would use tonight is being held, it uses its daytime model instead. If
+that one is held too, summaries and reviews wait, and the rest of the
+indexing, which runs on your computer, carries on.
+
+Short upkeep, such as saving memories from finished conversations, is
+never held. It runs day and night.
+
+## Using an API key at night
+
+If your crew works through an **OpenAI or Anthropic API key**, night work
+waits until you allow it. You pay for each request on a key, and Gezel
+can't see how much is left or whether there is a limit, so it has no way
+to stop in time.
+
+To allow it, first set a spending limit in your account with the company.
+Then turn on **Let night work use my OpenAI and Anthropic API keys** in
+Settings → Night Shift. Until you do, tasks set for tonight say they are
+waiting for your OK, and Gezel doesn't write summaries and reviews of your
+folders on those keys overnight. Work during the day isn't affected.
+
+The switch doesn't cover pictures. If you chose OpenAI to make pictures, a
+night task that runs on another model can still make them with your key. A
+Claude or Codex CLI counts as a subscription, even if you signed it in with
+an API key.
+
 ## Fixes that arrive as proposals
 
 A project with both a **Librarian** and a **developer** on its crew gets one
@@ -178,7 +204,9 @@ proposal, a report, or finished work. A night held back for a reason you
 can fix also gets one, once: it ran on battery, or the quota reserve held
 the work. The card says why and offers the fix. A night when the computer
 was asleep, Gezel wasn't running, or there was nothing to do gets no card
-and no notification. A card with reports or finished work stays until you
+and no notification. In your first three days with Gezel, neither does a
+night that only reviewed your projects or read your files. Work that waits for your OK to use an API key gets a
+card once too. A card with reports or finished work stays until you
 dismiss it; a newer card replaces an older one only when it shows the same
 things again. If the nightly project review didn't finish, the card says
 so; it tries again the next night on its own.

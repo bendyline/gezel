@@ -381,6 +381,26 @@ describe('createMobileKnowledge', () => {
     expect(host.fieldCounts).toHaveBeenLastCalledWith([KEY], { ...nothing, filter });
   });
 
+  it('names a catalog it could not open in every filtered answer', async () => {
+    const { knowledge, host } = subject({ [CATALOG.id]: [ARCHIVE] });
+    host.mount.mockRejectedValue(new Error('file is not a database'));
+    const filter = [{ field: 'guide.kind', in: ['hotel'] }];
+    const notSearched = [{ catalogId: CATALOG.id, fields: [] }];
+    const spatial = { latitude: 47.6, longitude: -122.3, radiusMeters: 5000 };
+    expect(await knowledge.articles({ query: 'hotel', maxResults: 3, filter })).toEqual({
+      articles: [],
+      notSearched,
+    });
+    expect(await knowledge.articles({ query: 'hotel', maxResults: 3 })).toEqual({ articles: [] });
+    expect(await knowledge.places({ spatial, limit: 5, filter })).toMatchObject({ notSearched });
+    expect(await knowledge.counts({ field: 'guide.kind', limit: 5 })).toMatchObject({
+      notSearched,
+    });
+    expect(
+      await knowledge.articles({ query: 'hotel', maxResults: 3, filter, catalogs: ['other'] }),
+    ).toEqual({ articles: [], notSearched: [] });
+  });
+
   it('leaves the query model out when asked', async () => {
     const { knowledge, plugin, entry } = subject();
     await knowledge.update({ action: 'install', catalogId: CATALOG.id, searchModel: 'skip' });

@@ -9,6 +9,7 @@ const builderPath = require.resolve('../scripts/build-installer-security.cjs');
 const beforePackPath = require.resolve('../scripts/before-pack.cjs');
 
 interface InstallerSecurity {
+  appCopyright(now?: Date): string;
   compileInstallerSecurity(outFile?: string): string;
   findCompiler(env?: Record<string, string | undefined>): string | null;
   versionAttributesSource(version: string, copyright: string): string;
@@ -105,6 +106,16 @@ describe('findCompiler', () => {
     } finally {
       rmSync(windows, { recursive: true, force: true });
     }
+  });
+});
+
+// v1.27002.121 was built in January 2027 and its Windows file details said 2026.
+describe('the copyright line', () => {
+  it('carries the year of the build, in the helper and in the app', () => {
+    expect(builder.appCopyright(new Date(2027, 0, 2))).toBe('Copyright © 2027 Bendyline LLC');
+    // electron-builder writes the same line itself, unless its config names one.
+    const config = readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8');
+    expect(config).not.toMatch(/^copyright:/m);
   });
 });
 

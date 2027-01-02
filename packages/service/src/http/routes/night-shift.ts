@@ -100,6 +100,7 @@ export function nightShiftRoutes(ctx: ServiceContext): Hono {
           ? {
               quotaHeld: true,
               ...(ctx.nightShift.waitsForSpendingLimit(t.ref) ? { needsSpendingLimit: true } : {}),
+              ...(ctx.nightShift.waitsForKeyPermission(t.ref) ? { needsKeyPermission: true } : {}),
             }
           : {}),
         ...(latestReport ? { latestReport } : {}),

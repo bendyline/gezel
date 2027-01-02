@@ -2453,8 +2453,11 @@ shows or in its id. The list opens on a short **Recommended** group, then goes
 by company. Each row is a name and a few small facts, always in this order:
 price, how much the model reads at once, "images", the date a model is
 withdrawn, and "reasoning" when only some of the list reasons. A price is "Free" or "$3 in, $15 out", and one line under the list
-says what the numbers count. When nothing matches, what was typed can be used as
-it is. A shorter list stays a plain select. The command line follows the same
+says what the numbers count. What was typed can be used as it is when nothing
+matches, and also when it reads as an id no row has (one word with a digit or
+one of `/ : . _ -`), because an id is often the start of a longer listed one. The offer
+sits under the rows and Enter still takes the highlighted row. A shorter list
+stays a plain select. The command line follows the same
 rule: typing narrows its model list, and Escape clears the search before it
 closes.
 
@@ -4574,7 +4577,9 @@ only the first is counted), give it a muted section in the relevant popover
 that leads with *when it runs* rather than how many there are, and let the
 feature's own surface — the Night Shift menu — be where it's browsable.
 The corollary is a duty: once it's out of the chrome, that surface has to
-answer for it all day, not only while the window is open. And when queued
+answer for it all day, not only while the window is open. Work set for tonight
+that the night will not run without the person's OK says so as soon as it is
+queued, never "starts at 10:00 PM". And when queued
 work genuinely *is* stuck, say which of the two it is — a busy engine
 resolves itself, an engagement switch set to Off does not.
 
@@ -4606,10 +4611,13 @@ there is no second place to look for it.
 **The morning leads with decisions.** A night earns a review card when it
 made something (a proposal sealed, a report written, a task finished) or when
 it was held back for a reason the person can fix (on battery, the quota
-reserve), and the same reason is not repeated until a night has run. An
+reserve, an API key night work may not use yet), and the same reason is not
+repeated until a night has run. An
 ordinary quiet night (the computer slept, gezel was closed, nothing to do)
 earns nothing: a card every morning saying nothing happened teaches people to
-ignore the card. A newer card retires an older unanswered one only when it
+ignore the card. On a new install, a night that only wrote the Meester's own
+review or indexed files earns nothing either for the first three days: the person
+has not met the night shift yet and asked for neither. A newer card retires an older unanswered one only when it
 repeats it (an older quiet card, or one showing only proposals, which stay
 on every card until decided); a card with reports or finished work stays until
 dismissed, because no later card lists that night again. While the card

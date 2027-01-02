@@ -85,6 +85,14 @@ OAuth with PKCE ([sign-in.ts](../packages/service/src/providers/openrouter/sign-
 The service exchanges the code and stores the key as the provider credential
 `openrouterApiKey`, pinned to `https://openrouter.ai`. The key never reaches a
 page or a response. A pasted key is checked with OpenRouter before it is saved.
+A key OpenRouter has just issued is saved first and checked after
+(`keepIssuedKey`): its code is spent and OpenRouter shows a key once, so a
+connection lost during the check would leave a live key nobody has. Settings then
+shows the account as connected, with the reason its figures are missing.
+
+The window keeps why the last sign-in failed (`useOpenRouterSignInFailure`)
+until another one starts or a pasted key is saved, because the person has often
+left Settings by the time the browser comes back.
 
 Then the person is asked once: free models or credits
 (`POST /api/openrouter/start`). The answer picks the first recommended model
@@ -132,7 +140,10 @@ cameras and lookouts never ask for a hosted engine.
   the header meter and the night gate read it.
 - **Night work.** With no limit on the key, paid night work is held (`no-limit`)
   until the key has one or the person allows it. This does not depend on the
-  quota reserve settings.
+  quota reserve settings. Tasks and the night index sweep ask the same
+  `NightShiftQuotaGate`; the sweep names the model it is about to use, so a
+  free one runs while the crew is on paid models. Background one-shots (memory
+  extraction, summaries, the Meester status) do not ask it.
 - **Free models** save up memory extraction, as slow local models do, because
   the account has a fixed number of free requests a day.
 

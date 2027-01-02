@@ -208,6 +208,22 @@ describe('MeesterStatusGenerator', () => {
     expect(oneShot).toHaveBeenCalledTimes(1);
   });
 
+  it('stays silent on an install that holds nothing of the person’s yet', async () => {
+    await store.ensureDefaultProject();
+    activity.stamp('default', nowMs - HOUR);
+    const oneShot = vi.fn(async () => modelOutput());
+    expect(await makeGenerator(oneShot).sweep()).toBe(false);
+    expect(oneShot).not.toHaveBeenCalled();
+
+    await tasks.create('default', {
+      title: 'Plan the launch',
+      assignee: { kind: 'user' },
+      steps: [{ id: 'plan', name: 'Plan', prompt: 'Plan it.' }],
+      entryStepId: 'plan',
+    });
+    expect(await makeGenerator(oneShot).sweep()).toBe(true);
+  });
+
   it('manual runNow bypasses idle/budget/change gates but honors engagement off', async () => {
     await seedActiveProject();
     const oneShot = vi.fn(async () => modelOutput());

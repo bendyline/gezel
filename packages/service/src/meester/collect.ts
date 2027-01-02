@@ -6,6 +6,7 @@ import {
   type Task,
   isSharedLibraryProject,
   projectAllowsUnattendedWork,
+  resolvePromptTimeZone,
 } from '@bendyline/gezel';
 import type { ActivityTracker } from '../fs/activity-tracker.js';
 import type { Store } from '../fs/store.js';
@@ -23,6 +24,16 @@ export const MAX_EVENTS_PER_PROJECT = 15;
 export const MAX_TASKS_PER_PROJECT = 8;
 export const MAX_SESSIONS_PER_PROJECT = 5;
 export const EVENT_WINDOW_MS = 48 * 60 * 60_000;
+
+/**
+ * Nothing the person did or would follow up on: bookkeeping about a prompt,
+ * and the night's own tally, which the morning card reports.
+ */
+const RUNTIME_ONLY_KINDS: ReadonlySet<HistoryEventKind> = new Set<HistoryEventKind>([
+  'night-shift.window-settled',
+  'prompt.compiled',
+  'retrieval.context-injected',
+]);
 
 export interface ProjectContext {
   project: Project;
@@ -72,12 +83,28 @@ export async function collectProjectContexts(
       deps.store.listProjectTasks(project.id).catch(() => [] as Task[]),
       deps.store.listProjectQuestions(project.id).catch(() => []),
       deps.history
-        .listEvents({ projectId: project.id, from, limit: MAX_EVENTS_PER_PROJECT * 2 })
+        .listEvents({ projectId: project.id, from, limit: MAX_EVENTS_PER_PROJECT * 4 })
         .catch(() => [] as HistoryEvent[]),
       deps.store.listSessions({ projectId: project.id }).catch(() => []),
     ]);
     // "Your work is ready" cards ask nothing of anyone.
     const pending = questions.filter((q) => !q.answer && q.intent?.kind !== 'task-finished');
+    // The runtime's own night work is not the person's to follow up on. The
+    // status line drafted chores about paused fix sweeps (2026-10-09), and told
+    // a new install that its "night-shift oversight review is ready" from the
+    // task's own creation event (2027-01-02), so its events and chats go too.
+    const nightRefs = new Set(
+      tasks
+        .filter(
+          (t) =>
+            unattendedNightWork(t, tasks.find((p) => p.ref === t.parentTaskRef) ?? null) !== null,
+        )
+        .map((t) => t.ref),
+    );
+    const ownSessions = sessions.filter((s) => !s.taskRef || !nightRefs.has(s.taskRef));
+    const nightSessions = new Set(
+      sessions.filter((s) => s.taskRef && nightRefs.has(s.taskRef)).map((s) => s.id),
+    );
     const voorman = project.voormanGezelId
       ? await deps.store.getGezel(project.voormanGezelId).catch(() => null)
       : null;
@@ -85,30 +112,18 @@ export async function collectProjectContexts(
       project,
       lastActivityAt,
       voormanName: voorman?.name ?? null,
-      // The runtime's own night work is not the person's to follow up on: the
-      // status line drafted chores about paused fix sweeps (2026-10-09).
       openTasks: tasks
         .filter((t) => t.status === 'active' || t.status === 'paused' || t.status === 'draft')
-        .filter(
-          (t) =>
-            unattendedNightWork(t, tasks.find((p) => p.ref === t.parentTaskRef) ?? null) === null,
-        )
+        .filter((t) => !nightRefs.has(t.ref))
         .slice(0, MAX_TASKS_PER_PROJECT),
       pendingQuestions: pending.length,
       pendingQuestionIds: pending.map((q) => q.id),
       events: rawEvents
-        .filter((e) => !opts.excludeEventKinds.includes(e.kind))
-        .filter((e) => {
-          const ref = (e.details as { taskRef?: unknown } | undefined)?.taskRef;
-          const task = typeof ref === 'string' ? tasks.find((t) => t.ref === ref) : undefined;
-          return (
-            !task ||
-            unattendedNightWork(task, tasks.find((p) => p.ref === task.parentTaskRef) ?? null) ===
-              null
-          );
-        })
+        .filter((e) => !opts.excludeEventKinds.includes(e.kind) && !RUNTIME_ONLY_KINDS.has(e.kind))
+        .filter((e) => !eventTaskRefs(e).some((ref) => nightRefs.has(ref)))
+        .filter((e) => !nightSessions.has(String(e.details?.sessionId ?? '')))
         .slice(0, MAX_EVENTS_PER_PROJECT),
-      sessionTitles: sessions
+      sessionTitles: ownSessions
         .slice()
         .sort((a, b) => (a.lastActivityAt < b.lastActivityAt ? 1 : -1))
         .slice(0, MAX_SESSIONS_PER_PROJECT)
@@ -116,6 +131,26 @@ export async function collectProjectContexts(
     });
   }
   return out;
+}
+
+/** The tasks an event is about: TaskManager writes `ref`, everything else `taskRef`. */
+function eventTaskRefs(event: HistoryEvent): string[] {
+  const { ref, taskRef, parentRef } = event.details ?? {};
+  return [ref, taskRef, parentRef].filter((value) => typeof value === 'string');
+}
+
+/**
+ * Whether the person has anything here yet. A new install holds only Default
+ * and what the runtime filed in it, and a status line about that is the app
+ * talking about itself.
+ */
+export function holdsPersonsWork(candidate: ProjectContext): boolean {
+  return (
+    candidate.project.id !== 'default' ||
+    candidate.openTasks.length > 0 ||
+    candidate.pendingQuestions > 0 ||
+    candidate.sessionTitles.length > 0
+  );
 }
 
 /**
@@ -155,12 +190,36 @@ function projectIntro(project: Project): string[] {
 export const PERSON_FACING_IDS_RULE =
   'Never show a project id or task ref (like "default" or "squisq/18") in text the user reads; name projects and work by their titles.';
 
+/**
+ * "Jan 1, 9:31 PM" in the person's zone. History is kept in UTC, and a model
+ * given UTC repeats it: a task drafted at 9:48 PM said "created at 05:31".
+ */
+function localMoment(iso: string, timeZone: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  return (
+    new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    })
+      .format(at)
+      // ICU separates "9:31" from "PM" with a narrow no-break space.
+      .replace(/\u202f/g, ' ')
+  );
+}
+
 /** One markdown section per project — the shared prompt-input body. */
-export function renderProjectContextSections(candidates: ProjectContext[]): string[] {
+export function renderProjectContextSections(
+  candidates: ProjectContext[],
+  timeZone: string = resolvePromptTimeZone(),
+): string[] {
   return candidates.map((c) => {
     const lines: string[] = projectIntro(c.project);
     if (c.voormanName) lines.push(`Crew lead: ${c.voormanName}`);
-    if (c.lastActivityAt) lines.push(`Last activity: ${c.lastActivityAt}`);
+    if (c.lastActivityAt) lines.push(`Last activity: ${localMoment(c.lastActivityAt, timeZone)}`);
     if (c.pendingQuestions > 0) {
       lines.push(`${c.pendingQuestions} question(s) waiting on the user.`);
     }
@@ -168,7 +227,10 @@ export function renderProjectContextSections(candidates: ProjectContext[]): stri
       lines.push('Open tasks:', ...c.openTasks.map((t) => `- [${t.status}] ${t.ref} ${t.title}`));
     }
     if (c.events.length > 0) {
-      lines.push('Recent activity:', ...c.events.map((e) => `- ${e.at.slice(0, 16)} ${e.summary}`));
+      lines.push(
+        'Recent activity:',
+        ...c.events.map((e) => `- ${localMoment(e.at, timeZone)}: ${e.summary}`),
+      );
     }
     if (c.sessionTitles.length > 0) {
       lines.push('Recent chats:', ...c.sessionTitles.map((t) => `- ${t}`));

@@ -483,6 +483,10 @@ export function configRoutes(ctx: ServiceContext): Hono {
       body.nightShift !== undefined &&
       JSON.stringify(previous.nightShift?.modelOverride ?? null) !==
         JSON.stringify(updated.nightShift?.modelOverride ?? null);
+    if (previous.nightShift?.allowApiKeys !== updated.nightShift?.allowApiKeys) {
+      // Work that waited for this says so until the shift looks again.
+      await ctx.nightShift.tick().catch(() => {});
+    }
     const hardReset =
       changedCredentials.length > 0 || hardResetFields.some((f) => body[f] !== undefined);
     if (

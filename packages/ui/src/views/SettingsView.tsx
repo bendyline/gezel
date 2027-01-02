@@ -995,6 +995,7 @@ function DaemonSettingsView() {
       keepAwakeWhileRunning?: boolean;
       wakeOnStart?: boolean;
       pauseOnBattery?: boolean;
+      allowApiKeys?: boolean;
       modelOverride?: {
         enabled?: boolean;
         provider?: ProviderName;
@@ -2174,12 +2175,12 @@ function DaemonSettingsView() {
               </SettingsSection>
               <SettingsSection
                 id="settings-night-shift-quota"
-                title="Night Shift cloud quota"
-                hint="For Claude, Codex, and Copilot plans with usage quotas; check that your plan allows automated use. Work on local models is never held."
+                title="Night Shift spending"
+                hint="What night work may use of the services you pay for. Work on local models costs nothing and is never held."
               >
                 <SettingField
                   label="Hold night work when"
-                  hint="The daily reserve scales with the time left: 10% a day with 4 days until reset keeps the last 40% for you. Work already running finishes; held work resumes when your quota frees up."
+                  hint="For Claude, Codex and Copilot plans, and for an OpenRouter spending limit. Check that your plan allows automated use. The daily reserve scales with the time left: 10% a day with 4 days until reset keeps the last 40% for you. Work already running finishes; held work resumes when your quota frees up."
                 >
                   <label className="gz-setting-inline">
                     <input
@@ -2232,6 +2233,16 @@ function DaemonSettingsView() {
                     <span>% of my quota per day left before it resets</span>
                   </label>
                 </SettingField>
+                <SettingCheck
+                  label="Let night work use my OpenAI and Anthropic API keys"
+                  hint={
+                    config?.nightShift?.allowApiKeys
+                      ? 'Night work can spend on these keys while you sleep, and Gezel can’t see how much is left. Keep a spending limit set in your account with each company.'
+                      : 'Night work on these keys waits. Gezel can’t see how much a key may spend, so set a spending limit in your account with the company before you allow it.'
+                  }
+                  checked={config?.nightShift?.allowApiKeys === true}
+                  onChange={(checked) => void saveNightShift({ allowApiKeys: checked })}
+                />
               </SettingsSection>
             </>
           )}
@@ -3439,7 +3450,7 @@ function DaemonSettingsView() {
                         an <code>OPENAI_API_KEY</code>) so the CLI app is ready to use.
                       </li>
                       <li>
-                        or, optionally pin an explicit binary path under Advanced — gezel uses{' '}
+                        or, optionally pin an explicit binary path under Advanced — Gezel uses{' '}
                         <code>$PATH</code> by default.
                       </li>
                       <li>
@@ -3680,7 +3691,7 @@ function DaemonSettingsView() {
                         confirm it is signed in, so the CLI app is ready to use.
                       </li>
                       <li>
-                        or, optionally pin an explicit binary path under Advanced — gezel uses{' '}
+                        or, optionally pin an explicit binary path under Advanced — Gezel uses{' '}
                         <code>$PATH</code> by default.
                       </li>
                       <li>

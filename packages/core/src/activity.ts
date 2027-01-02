@@ -113,9 +113,11 @@ export function resolveActivity(input: {
           item.scheduled = true;
           break;
         case 'night-quota':
-          item.detail = wait.needsSpendingLimit
-            ? 'Waiting for a spending limit on your OpenRouter key. Set one, or allow night work without it, in Settings → OpenRouter.'
-            : 'Waiting for the cloud quota reserve to free up.';
+          item.detail = wait.needsKeyPermission
+            ? 'Waiting for your OK to use an OpenAI or Anthropic API key at night. Allow it in Settings → Night Shift.'
+            : wait.needsSpendingLimit
+              ? 'Waiting for a spending limit on your OpenRouter key. Set one, or allow night work without it, in Settings → OpenRouter.'
+              : 'Waiting for the cloud quota reserve to free up.';
           item.scheduled = true;
           break;
         case 'provider-busy':

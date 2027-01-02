@@ -851,7 +851,7 @@ export function KnowledgeCatalogManager() {
         <div className="ollama-section ollama-section--flat knowledge-suggested">
           <h4>Suggested for you</h4>
           <p className="muted small" style={{ marginTop: 0 }}>
-            From what you said you use gezel for. Nothing downloads until you choose one.
+            From what you said you use Gezel for. Nothing downloads until you choose one.
           </p>
           <ul className="knowledge-suggested-list">
             {suggested.map((c) => {

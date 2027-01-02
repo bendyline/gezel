@@ -573,8 +573,10 @@ export type KnowledgeDocumentSummary = z.infer<typeof KnowledgeDocumentSummarySc
 
 /**
  * A catalog a filter left out, and the fields it lacks: it does not declare
- * them, or declares them with another type than the filter asks for. Its
- * articles were not looked at, so nobody may read their absence as "none match".
+ * them, or declares them with another type than the filter asks for. No fields
+ * means the catalog itself could not be asked: it failed its checks, or has not
+ * finished opening. Its articles were not looked at either way, so nobody may
+ * read their absence as "none match".
  *
  * Every answer to a filter carries a list of these, empty when every catalog
  * was searched. A Gezel that predates filters ignores the filter and sends no

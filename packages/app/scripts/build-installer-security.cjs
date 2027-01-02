@@ -10,7 +10,7 @@
  * policy or App Control's Constrained Language Mode to refuse.
  *
  * The helper carries a Windows version resource built from the app's own
- * version and the copyright in electron-builder.yml, so Explorer, App Control
+ * version and the copyright line electron-builder writes, so Explorer, App Control
  * event logs and a support conversation can tell which release a copy came
  * from. The release job stamps packages/app/package.json before packaging.
  *
@@ -27,15 +27,13 @@ const SOURCES = ['GezelAcl.cs', 'ResetTreeAcl.cs', 'GrantServiceSid.cs', 'Remove
 const DEFAULT_OUT_FILE = path.join(__dirname, '..', 'dist', 'installer-security', HELPER_NAME);
 const APP_DIR = path.join(__dirname, '..');
 
-function appVersion() {
-  return JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8')).version;
+function appPackage() {
+  return JSON.parse(fs.readFileSync(path.join(APP_DIR, 'package.json'), 'utf8'));
 }
 
-function appCopyright() {
-  const config = fs.readFileSync(path.join(APP_DIR, 'electron-builder.yml'), 'utf8');
-  const match = /^copyright:\s*(.+?)\s*$/m.exec(config);
-  if (!match) throw new Error('[installer-security] electron-builder.yml has no copyright line');
-  return match[1];
+/** The line electron-builder writes on the app itself when its config names none. */
+function appCopyright(now = new Date()) {
+  return `Copyright © ${now.getFullYear()} ${appPackage().author.name}`;
 }
 
 function csharpString(value) {
@@ -88,7 +86,7 @@ function compileInstallerSecurity(outFile = DEFAULT_OUT_FILE) {
       '[installer-security] the .NET Framework 4 C# compiler (csc.exe) was not found',
     );
   }
-  const attributes = versionAttributesSource(appVersion(), appCopyright());
+  const attributes = versionAttributesSource(appPackage().version, appCopyright());
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.rmSync(outFile, { force: true });
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'gezel-acl-version-'));
@@ -128,6 +126,7 @@ module.exports = {
   HELPER_NAME,
   DEFAULT_OUT_FILE,
   SOURCES,
+  appCopyright,
   findCompiler,
   versionAttributesSource,
   compileInstallerSecurity,

@@ -482,7 +482,7 @@ describe('SettingsView', () => {
       within(page)
         .getAllByRole('heading', { level: 3 })
         .map((heading) => heading.textContent),
-    ).toEqual(['Night Shift', 'Night Shift cloud quota']);
+    ).toEqual(['Night Shift', 'Night Shift spending']);
     expect(within(page).getByRole('checkbox', { name: 'Enable Night Shift' })).toBeChecked();
     expect(
       within(page).getByRole('spinbutton', { name: 'Overall quota floor percent' }),
@@ -1216,6 +1216,32 @@ describe('SettingsView', () => {
         },
       }),
     );
+  });
+
+  it('keeps night work off API keys until the person allows it, and says what that means', async () => {
+    const nightShift = { window: { startHour: 23, endHour: 5 } };
+    const config = { provider: 'openai', meesterGezelId: 'gz-meester', hasGithubToken: true };
+    vi.mocked(api.getConfig).mockResolvedValue({ ...config, nightShift } as never);
+    vi.mocked(api.updateConfig).mockResolvedValue({
+      ...config,
+      nightShift: { ...nightShift, allowApiKeys: true },
+    } as never);
+    render(<SettingsView />);
+    await openSection('nightShift');
+
+    const allow = await screen.findByRole('checkbox', {
+      name: 'Let night work use my OpenAI and Anthropic API keys',
+    });
+    expect(allow).not.toBeChecked();
+    expect(allow).toHaveAccessibleDescription(/Night work on these keys waits/);
+    fireEvent.click(allow);
+    await waitFor(() =>
+      expect(api.updateConfig).toHaveBeenCalledWith({
+        nightShift: { ...nightShift, allowApiKeys: true },
+      }),
+    );
+    await waitFor(() => expect(allow).toBeChecked());
+    expect(allow).toHaveAccessibleDescription(/can spend on these keys while you sleep/);
   });
 
   it('clamps a quota percent typed past 100', async () => {

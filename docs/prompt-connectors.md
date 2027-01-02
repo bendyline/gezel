@@ -23,7 +23,10 @@ A rule (`PromptConnectorRule`) has an id, the catalog connector type it
 serves, an **effect**, and `find(draft)`, which returns the subjects it claims
 with a label a person reads. Rules run most specific first, and a subject one
 rule claimed is not offered by a later one. `web-page` claims every web
-address and goes last.
+address and goes last. The composer's editor links any bare word that could
+be a site, so `tea-notes.md` is stored as `[tea-notes.md](http://tea-notes.md)`.
+`findUrlsInText` leaves such a file name out, and the composer sends it as the
+word that was typed (`unlinkFileNames`).
 
 The effect decides what an offer is:
 

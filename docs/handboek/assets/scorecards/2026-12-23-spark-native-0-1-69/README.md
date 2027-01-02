@@ -160,9 +160,8 @@ the setup created two gezels of one name (Inkling). Each flag's note is on its t
   flags and every failure.
 - [Corrections](corrections.json): the regrade ledger, with each corrected trial's raw
   failures, the rule applied and what remained, and the flagged trials.
-- [Reviewed report](report.md): the readout. [PLAN.md](PLAN.md) holds the setup and the
-  round's running log, including every failure investigated; [results.md](results.md) is the
-  study's own tables.
+- [Reviewed report](report.md): the readout. [results.md](results.md) is the study's own
+  tables.
 - [All trials](trials.csv): one row per trial, including the build it ran.
 - Judge ledgers for [round 1](judging/judge-report-r1.json) and
   [round 2](judging/judge-report-r2.json), the

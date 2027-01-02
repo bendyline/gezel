@@ -47,7 +47,7 @@ export interface NightShiftManagerOptions {
   /** Clock override for tests. */
   now?: () => Date;
   /** Quota-reserve verdicts (NightShiftQuotaGate); absent = never hold. */
-  quotaGate?: { holdFor(provider: ProviderName): Promise<QuotaReserveHold | null> };
+  quotaGate?: NightShiftHoldSource;
   /**
    * Night-aware provider resolution — the same `chat.providerForGezel`
    * closure the runner's dispatcher uses, so classification here and
@@ -91,6 +91,12 @@ export interface NightShiftAmbientWork {
  */
 const HOST_SPAWN_GRACE_MS = 45 * 60_000;
 
+export interface NightShiftHoldSource {
+  holdFor(provider: ProviderName): Promise<QuotaReserveHold | null>;
+  /** The part of the verdict that asks no service, for work still waiting for its window. */
+  permissionHoldFor?(provider: ProviderName): Promise<QuotaReserveHold | null>;
+}
+
 /** Why pending night work is parked, summarized for status surfaces. */
 export interface NightShiftQuotaHoldStatus {
   heldTaskCount: number;
@@ -112,6 +118,11 @@ export interface NightWindowOutcome {
   endedAt?: string;
   /** Why the shift sat off, when it never ran. */
   reason?: NightShiftQuietReason;
+  /**
+   * Work waited for the person to let night work use an API key. Set whether or
+   * not the shift ran: indexing on this computer turns it on all the same.
+   */
+  keyPermissionHeld?: true;
 }
 
 interface WindowObservation {
@@ -119,6 +130,7 @@ interface WindowObservation {
   startedAt?: string;
   endedAt?: string;
   offReason?: Exclude<NightShiftQuietReason, 'asleep'>;
+  keyPermissionHeld?: true;
 }
 
 /** How many recent windows' observations to keep. */
@@ -163,9 +175,7 @@ export class NightShiftManager {
   private readonly events: ChatEventBus;
   private readonly intervalMs: number;
   private readonly now: () => Date;
-  private readonly quotaGate?: {
-    holdFor(provider: ProviderName): Promise<QuotaReserveHold | null>;
-  };
+  private readonly quotaGate?: NightShiftHoldSource;
   private readonly resolveProviderName?: (
     gezelId: string,
     opts?: { nightShift?: boolean },
@@ -215,6 +225,8 @@ export class NightShiftManager {
   private quotaHeldRefs = new Set<string>();
   /** The held refs that wait for a spending limit rather than for a reset. */
   private spendingLimitHeldRefs = new Set<string>();
+  /** The held refs that wait for the person to let night work use an API key. */
+  private keyPermissionHeldRefs = new Set<string>();
 
   constructor(opts: NightShiftManagerOptions) {
     this.store = opts.store;
@@ -303,6 +315,24 @@ export class NightShiftManager {
   /** Whether a held task waits for the person to set a spending limit. */
   waitsForSpendingLimit(ref: string): boolean {
     return this.spendingLimitHeldRefs.has(ref);
+  }
+
+  /**
+   * Whether a task for tonight waits for the person to let night work use their
+   * OpenAI or Anthropic API key. Answered by day as well, unlike a quota hold.
+   */
+  waitsForKeyPermission(ref: string): boolean {
+    return this.keyPermissionHeldRefs.has(ref);
+  }
+
+  /**
+   * The index sweep found its model waiting for the same permission. The sweep
+   * is no task, so tonight's morning card would otherwise never mention it.
+   */
+  noteKeyPermissionHold(): void {
+    const windowKey = nightShiftWindowKey(this.now(), this.window);
+    const obs = windowKey === null ? undefined : this.observed.get(windowKey);
+    if (obs) obs.keyPermissionHeld = true;
   }
 
   /**
@@ -422,6 +452,7 @@ export class NightShiftManager {
       ...(obs.startedAt ? { startedAt: obs.startedAt } : {}),
       ...(obs.endedAt ? { endedAt: obs.endedAt } : {}),
       ...(obs.ran ? {} : { reason: obs.offReason ?? 'no-work' }),
+      ...(obs.keyPermissionHeld ? { keyPermissionHeld: true as const } : {}),
     };
   }
 
@@ -512,17 +543,28 @@ export class NightShiftManager {
 
       // Classify only when the outcome can matter — a shift that could
       // otherwise turn ON this tick. Daytime and latched-off windows skip
-      // the gate so no quota probe ever runs outside a shift. Hosts and
-      // ambient work spend no provider quota of their own: a host's child is
-      // classified once it exists.
+      // the gate so no quota probe ever runs outside a shift; they ask only
+      // about the person's permission, which is a setting, so work queued at
+      // noon says what it is missing while they can still act on it. Hosts and
+      // ambient work never hold the shift off: a host's child is classified
+      // once it exists, and the index sweep asks the same gate itself before
+      // it summarizes, because most of a sweep runs on this computer.
       const couldActivate =
         pending &&
         !onBattery &&
         (this.manualRequested || (windowKey !== null && this.latchedOffForWindowKey !== windowKey));
       const { dispatchable, held } = couldActivate
-        ? await this.classifyPending(pendingTasks)
-        : { dispatchable: pendingTasks, held: [] };
+        ? await this.classifyPending(pendingTasks, (provider) => this.quotaGate?.holdFor(provider))
+        : {
+            dispatchable: pendingTasks,
+            held: (
+              await this.classifyPending(pendingTasks, (provider) =>
+                this.quotaGate?.permissionHoldFor?.(provider),
+              )
+            ).held,
+          };
       quotaHeld = held;
+      const keyPermissionHeld = held.some((h) => h.hold.rule === 'needs-permission');
       const runnable = !onBattery && (dispatchable.length > 0 || hostsDue || ambient);
       heldOnBattery = onBattery && work;
 
@@ -573,9 +615,12 @@ export class NightShiftManager {
             : heldOnBattery
               ? ('on-battery' as const)
               : work && !runnable
-                ? ('quota-held' as const)
+                ? keyPermissionHeld
+                  ? ('api-key-held' as const)
+                  : ('quota-held' as const)
                 : ('no-work' as const);
         this.observeWindow(windowKey, active, offReason, now);
+        if (keyPermissionHeld) this.noteKeyPermissionHold();
       }
     }
 
@@ -583,6 +628,9 @@ export class NightShiftManager {
     this.quotaHeldRefs = new Set(quotaHeld.map((h) => h.task.ref));
     this.spendingLimitHeldRefs = new Set(
       quotaHeld.filter((h) => h.hold.rule === 'no-limit').map((h) => h.task.ref),
+    );
+    this.keyPermissionHeldRefs = new Set(
+      quotaHeld.filter((h) => h.hold.rule === 'needs-permission').map((h) => h.task.ref),
     );
     this.quotaHold =
       quotaHeld.length > 0
@@ -672,15 +720,17 @@ export class NightShiftManager {
    * drops it later, and counting it held would wrongly deactivate the
    * shift. Verdicts are memoized per provider per pass.
    */
-  private async classifyPending(tasks: Task[]): Promise<{
+  private async classifyPending(
+    tasks: Task[],
+    holdFor: (provider: ProviderName) => Promise<QuotaReserveHold | null> | undefined,
+  ): Promise<{
     dispatchable: Task[];
     held: Array<{ task: Task; hold: QuotaReserveHold }>;
   }> {
     const dispatchable: Task[] = [];
     const held: Array<{ task: Task; hold: QuotaReserveHold }> = [];
-    const quotaGate = this.quotaGate;
     const resolveProviderName = this.resolveProviderName;
-    if (!quotaGate || !resolveProviderName) {
+    if (!this.quotaGate || !resolveProviderName) {
       return { dispatchable: [...tasks], held };
     }
     const providerByGezel = new Map<string, ProviderName | null>();
@@ -705,7 +755,7 @@ export class NightShiftManager {
       }
       let hold = holdByProvider.get(provider);
       if (hold === undefined) {
-        hold = await quotaGate.holdFor(provider).catch(() => null);
+        hold = (await holdFor(provider)?.catch(() => null)) ?? null;
         holdByProvider.set(provider, hold);
       }
       if (hold) held.push({ task, hold });
